@@ -49,6 +49,12 @@ A configured model needs a context capacity and output allowance, either explici
 
 `daemon.auto_start` is `prompt`, `always`, or `never`. The desktop app starts its bundled daemon when it can't reach one, unless this is `never` (`prompt` and `always` both start it); if the daemon stops later, the app starts it once more. The daemon outlives the window (so Drive and chats keep going), so after an update the one still listening can be an older build: each build carries an id (commit and build time, in `/healthz` as `build`), and when the app finds a daemon from a different build it restarts it from its bundled daemon as soon as nothing is working, never cutting off a turn or Drive (Settings says a newer daemon is waiting meanwhile). A daemon run from source, or managed by a scheduled task, is left alone. With `never`, the window offers **Start daemon** when offline. A `daemon.managed` file in the data directory (the assistant's Windows installer writes one naming its scheduled task) overrides all three: the window waits for that daemon and says who runs it, and **Start daemon** points there too. The daemon binds only to loopback. A client `server` override does not make the daemon a remotely exposed service. To use a daemon on another computer, publish it over a private network (Tailscale Serve) and give the window its `https://` address as `server`, with that daemon's token in `<data_dir>/remote-daemons/<host>_<port>.token`; see [use it from anywhere](assistant.md#step-5-use-it-from-anywhere).
 
+## Connect an OpenAI API key from the desktop
+
+Open **Settings › Accounts › API keys**. Choose **Add API key** beside **OpenAI or compatible endpoint** (or beside an already configured endpoint). Leave the base URL as `https://api.openai.com/v1` for OpenAI, or enter your provider’s API base URL. This is separate from ChatGPT plan sign-in.
+
+Enter the key in the password field and choose **Check key**. This sends it to that endpoint’s `/models` route; it does not send a chat. Select a model that supports streamed Chat Completions and tools, opt in to storing the key in your private local config (not encrypted), then choose **Save & connect**. New endpoints do not replace an existing primary provider. Choose the model in the model picker. **Remove saved key** removes the local copy, not the key issued by the provider.
+
 ## Provider fields
 
 The same fields are supported under `[provider]` and `[additional_providers.NAME]`.

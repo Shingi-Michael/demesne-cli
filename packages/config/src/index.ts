@@ -548,6 +548,11 @@ function applyEnvironment(
 
   setFromEnv(config.provider, "url", env.DEMESNE_PROVIDER_URL, "provider.url", sources, (value, key) => {
     assertProviderUrl(value, key, config.provider.allowHttpEndpoint);
+    // A saved bearer key belongs to its configured base URL, not a new environment destination.
+    if (config.provider.apiKey && (config.provider.url ?? "http://127.0.0.1:1234/v1").replace(/\/+$/, "") !== value.replace(/\/+$/, "")) {
+      delete config.provider.apiKey;
+      delete sources["provider.apiKey"];
+    }
     return value;
   });
   setFromEnv(config.provider, "id", env.DEMESNE_PROVIDER_ID, "provider.id", sources, optionalString);

@@ -193,11 +193,13 @@ export class GoogleAIConnection {
 export function scrubGoogleBackup(path: string | null) {
   scrubProviderBackup(path, url => url.replace(/\/$/, "") === GOOGLE_AI_URL);
 }
-export function scrubProviderBackup(path: string | null, matches: (url: string) => boolean) {
+export function scrubProviderBackup(path: string | null, matches: ((url: string) => boolean) | string) {
   if (!path || !existsSync(path)) return;
   const document = Bun.TOML.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-  const profiles = [document.provider, ...(isRecord(document.additional_providers) ? Object.values(document.additional_providers) : [])];
-  for (const profile of profiles) if (isRecord(profile) && typeof profile.url === "string" && matches(profile.url)) delete profile.api_key;
+  const additional = isRecord(document.additional_providers) ? document.additional_providers : {};
+  for (const [name, profile] of [["provider", document.provider], ...Object.entries(additional)]) {
+    if (isRecord(profile) && (typeof matches === "string" ? name === matches : typeof profile.url === "string" && matches(profile.url))) delete profile.api_key;
+  }
   const temporary = `${path}.google-cleanup.tmp`;
   try { writeFileSync(temporary, renderConfigDocument(document), { mode: 0o600 }); renameSync(temporary, path); }
   finally { if (existsSync(temporary)) rmSync(temporary); }

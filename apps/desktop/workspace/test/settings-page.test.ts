@@ -164,13 +164,21 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
     { key: "new:openrouter", label: "OpenRouter", kind: "openrouter" as const, status: "signed-out" as const, detail: "Not set up · hosted models" },
     { key: "new:google", label: "Google AI Studio", kind: "google" as const, status: "signed-out" as const, detail: "Gemini models · test a key without saving it" },
     { key: "new:anthropic", label: "Anthropic", kind: "anthropic" as const, status: "signed-out" as const, detail: "Claude models · API billing" },
+    { key: "new:compatible", label: "OpenAI or compatible endpoint", kind: "api-key", status: "signed-out", detail: "Connect with an API key" },
   ], signingIn: null, message: null };
   const { found } = settingsSearch(view({ query: "api key", providers }));
   expect(found.map(({ page }) => page.id)).toEqual(["providers"]);
-  expect(found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "Google API keys", "Provider setup"]);
+  expect(found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint", "Google API keys"]);
+  expect(settingsSearch(view({ query: "add api key", providers })).found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
+  const accounts = settingsPage(view({ section: "providers", providers }));
+  expect(accounts.indexOf("<span>API keys</span>")).toBeGreaterThan(-1);
+  expect(accounts.indexOf("<span>API keys</span>")).toBeLessThan(accounts.indexOf("<span>Sign in with your browser</span>"));
+  expect(accounts.match(/>Add API key<\/button>/g)).toHaveLength(3);
+  expect(settingsPage(view({ section: "providers", fold: "compatible:new:compatible", providers }))).toContain('data-compatible-provider="new:compatible"');
   const html = settingsPage(view({ query: "api key", providers }));
   expect(html).toContain("4 settings match");
-  expect(html.indexOf("Google AI Studio")).toBeLessThan(html.indexOf("Provider setup"));
+  expect(html.indexOf("Google AI Studio")).toBeLessThan(html.indexOf("AI Studio ↗"));
+  expect(html).not.toContain('data-action="setup"');
   expect(html).toContain('data-action="google-ai-open"');
   expect(html).not.toContain("New chat");
   // One word still finds everything with it; the shortcuts are among them.
@@ -316,6 +324,7 @@ test("Google API key setup stays separate from browser sign-in and never interpo
   expect(html).toContain("aistudio.google.com/apikey");
   expect(html).toContain("does not revoke");
   const connected = settingsPage(view({ section: "providers", providers: { items: [{ key: "google", label: "Google AI Studio", kind: "google", status: "signed-in", detail: "API key saved locally" }], signingIn: null, message: null } }));
+  expect(connected).toContain(">Manage API key</button>");
   expect(connected).toContain('data-action="google-ai-disconnect"');
   expect(connected).toContain("Remove saved key");
 });

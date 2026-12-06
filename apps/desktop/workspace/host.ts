@@ -208,7 +208,7 @@ export class WorkspaceHost {
   providers: { items: ProviderEntry[]; signingIn: string | null; message: string | null; loading: boolean } = { items: [], signingIn: null, message: null, loading: false };
   private providerAccounts: NonNullable<WorkspaceHostOptions["providerAccounts"]> | null = null;
   private googleConnection: NonNullable<WorkspaceHostOptions["googleAI"]> | null = null;
-  private anthropicOperation?: { id: string; controller: AbortController };
+  private keyOperation?: { id: string; controller: AbortController };
   private googleOperation: string | null = null;
   private providerSignInGeneration = 0;
   /// Settings › Clean up sessions: what's worth deleting, what you ticked,
@@ -1426,15 +1426,17 @@ export class WorkspaceHost {
       : result.switched ? `${done} Switched to ${result.model} (${result.provider}); signing back in returns you to ${result.previous.model}.` : done);
   }
   private async signOutProvider(key: string) {
+    this.keyOperation?.controller.abort();
     ++this.providerSignInGeneration;
     this.googleConnection?.cancel();
     this.providerAccounts?.cancel();
     const { label, revoked, warning } = await this.accounts().signOut(key);
     const message = `Signed out of ${label}.${revoked === false ? " Remove Demesne in ChatGPT settings to confirm remote revocation." : ""}${warning ? ` ${warning}` : ""}`;
     try { await this.applyProviderChange(message); }
-    catch (error) {
-      if (!warning) throw error;
-      await this.refreshProviders(`${message} The daemon could not reload providers and may still hold the old credential.`);
+    catch {
+      // The local removal already committed. Refresh the row even if an older or
+      // offline daemon cannot reload, and don't expose an upstream error body.
+      await this.refreshProviders(`${message} Restart the daemon when idle; it could not reload providers and may still hold the old credential.`);
     }
   }
   private async signInProvider(key: string) {
@@ -1588,7 +1590,7 @@ export class WorkspaceHost {
       // Notes pinned on Foundry and not sent yet, kept by the daemon.
       "foundry-notes",
       "foundry-notes-set",
-      "google-ai-cancel", "anthropic-cancel",
+      "google-ai-cancel", "anthropic-cancel", "compatible-cancel",
       // The sidebar's right-click menu acts on any chat or project.
       "delete-chat",
       "reveal-project",
@@ -1697,22 +1699,23 @@ export class WorkspaceHost {
     }
     if (method.startsWith("breakage-")) return this.breakage.handle(method, args);
     if (method.startsWith("thread-") || method.startsWith("threads-")) return this.threads.handle(method, args);
-    if (method === "anthropic-cancel") {
-      if (this.anthropicOperation?.id === args.operationId) this.anthropicOperation?.controller.abort();
+    if (method === "anthropic-cancel" || method === "compatible-cancel") {
+      if (this.keyOperation?.id === args.operationId) this.keyOperation?.controller.abort();
       return;
     }
-    if (method === "anthropic-check" || method === "anthropic-save") {
-      const { anthropicSettings } = await import("./anthropic-settings.ts");
-      this.anthropicOperation?.controller.abort();
-      const op = this.anthropicOperation = { id: string(args.operationId, "Anthropic operation", 100), controller: new AbortController() };
+    if (["anthropic-check", "anthropic-save", "compatible-check", "compatible-save"].includes(method)) {
+      this.keyOperation?.controller.abort();
+      const op = this.keyOperation = { id: string(args.operationId, "Provider key operation", 100), controller: new AbortController() };
       try {
-        const result = await anthropicSettings(this.settings.configPath, args, method === "anthropic-save", AbortSignal.any([op.controller.signal, AbortSignal.timeout(30000)]));
+        const handler = method.startsWith("compatible-") ? (await import("./compatible-settings.ts")).compatibleSettings : (await import("./anthropic-settings.ts")).anthropicSettings;
+        op.controller.signal.throwIfAborted();
+        const result = await handler(this.settings.configPath, args, method.endsWith("-save"), AbortSignal.any([op.controller.signal, AbortSignal.timeout(30000)]));
         if (result.message) {
           try { await this.applyProviderChange(result.message); }
-          catch { result.message += " Restart Demesne to finish loading the saved connection."; await this.refreshProviders(result.message); }
+          catch { result.message += " The daemon could not load the connection. Check for conflicting model IDs, then restart the daemon when idle."; await this.refreshProviders(result.message); }
         }
         return result;
-      } finally { if (this.anthropicOperation === op) this.anthropicOperation = undefined; }
+      } finally { if (this.keyOperation === op) this.keyOperation = undefined; }
     }
     if (["google-ai-check", "google-ai-test", "google-ai-save"].includes(method)) return this.googleAIRequest(method, args);
     if (method === "google-ai-cancel") {
@@ -2621,7 +2624,7 @@ export class WorkspaceHost {
     this.providerSignInGeneration++;
     this.providerAccounts?.cancel();
     this.googleConnection?.cancel();
-    this.anthropicOperation?.controller.abort();
+    this.keyOperation?.controller.abort();
     if (this.panelWatchTimer) clearInterval(this.panelWatchTimer);
     this.breakage.stop();
     this.threads.stop();

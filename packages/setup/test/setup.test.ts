@@ -64,6 +64,17 @@ enabled = false
     expect(loaded.config.provider.model).toBe("local");
   });
 
+  test("never carries an existing key to a different endpoint", () => {
+    const path = join(temporaryDirectory(), "config.toml");
+    const profile = { providerId: "example", providerUrl: "https://first.example/v1", model: "demo", contextWindow: 8192, maxOutputTokens: 1024 };
+    writeSetupConfig(path, profile, "fixture-key");
+    writeSetupConfig(path, { ...profile, providerUrl: profile.providerUrl + "/" });
+    const saved = () => loadConfig({ userConfigPath: path, includeProject: false, env: {} }).config.provider;
+    expect(saved().apiKey).toBe("fixture-key");
+    writeSetupConfig(path, { ...profile, providerUrl: "https://second.example/v1" });
+    expect(saved().apiKey).toBeUndefined();
+  });
+
   test("rejects an output reserve that does not fit the context window", () => {
     const configPath = join(temporaryDirectory(), "config.toml");
     expect(() => writeSetupConfig(configPath, {

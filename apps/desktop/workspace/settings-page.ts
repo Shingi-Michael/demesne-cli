@@ -194,7 +194,7 @@ export interface SettingsView {
   permissions: { mode: "ask" | "edits" | "plan" | "auto" | null; asks: { thisWeek: number; lastWeek: number } | null };
   drive: { project: string; auto: { on: boolean; quietMinutes: number; perDay: number; usedToday: number } | null };
   model: { words: string; provider: string; reasoning: string; chatgpt: string | null };
-  providers: { items: { key: string; label: string; detail: string; status: string; active?: boolean; kind?: string }[]; signingIn: string | null; message: string | null };
+  providers: { items: { key: string; label: string; detail: string; status: string; active?: boolean; kind?: string; endpoint?: string; model?: string }[]; signingIn: string | null; message: string | null };
   connectors: { servers: { name: string; state: "starting" | "ready" | "failed"; tools: number }[]; heartbeat: boolean };
   agents: NearbyAgent[];
   chats: { here: number; all: number };
@@ -436,25 +436,32 @@ function pages(view: SettingsView): Page[] {
   ] });
   out.push(agentsPage(view));
   const providerRow = (item: SettingsView["providers"]["items"][number]): SettingsRow => {
+    if (item.key === "new:compatible" || item.endpoint) return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
+      control: link("compatible-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
+      fold: view.fold === `compatible:${item.key}` ? `<div data-compatible-provider="${h(item.key)}" data-endpoint="${h(item.endpoint)}" data-model="${h(item.model)}"></div>` : "", keywords: "add manage openai compatible api key model server endpoint base url" };
     if (item.kind === "anthropic") return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
-      control: link("anthropic-open", item.status === "signed-in" ? "Manage" : "Add key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
-      fold: view.fold === `anthropic:${item.key}` ? `<div data-anthropic-provider="${h(item.key)}"></div>` : "", keywords: "anthropic claude api key connect" };
+      control: link("anthropic-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
+      fold: view.fold === `anthropic:${item.key}` ? `<div data-anthropic-provider="${h(item.key)}"></div>` : "", keywords: "add manage anthropic claude api key connect" };
     if (item.kind === "google") return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
-      control: link("google-ai-open", item.status === "signed-in" ? "Manage" : "Add key", { key: item.key }) + (item.status === "signed-in" ? link("google-ai-disconnect", "Remove saved key", { key: item.key }, " quiet") : ""),
-      fold: view.fold === `google:${item.key}` ? `<div data-google-provider="${h(item.key)}"></div>` : "", keywords: "google gemini ai studio api key test connect" };
+      control: link("google-ai-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("google-ai-disconnect", "Remove saved key", { key: item.key }, " quiet") : ""),
+      fold: view.fold === `google:${item.key}` ? `<div data-google-provider="${h(item.key)}"></div>` : "", keywords: "add manage google gemini ai studio api key test connect" };
     const signing = view.providers.signingIn === item.key;
     const action = signing ? "provider-cancel" : item.status === "signed-in" ? "provider-signout" : item.status === "signed-out" ? "provider-signin" : "";
     // Codex, ChatGPT and OpenRouter sign in through the browser: "api key" finds only providers that take one.
     return { title: item.label, line: signing ? "Waiting for your browser…" : `${item.active ? "In use. " : ""}${item.detail}`, control: action ? link(action, signing ? "Cancel" : item.status === "signed-in" ? "Sign out" : "Sign in", { key: item.key }, item.status === "signed-in" || signing ? "" : " key") : "", keywords: `sign in account local provider${item.kind === "api-key" ? " api key" : ""}` };
   };
-  // Accounts sorts itself: what works first, then what you could add.
-  const signedIn = view.providers.items.filter((item) => item.status === "signed-in"), notYet = view.providers.items.filter((item) => item.status !== "signed-in");
+  // Put editable keys together, separate from browser sign-ins and configured servers.
+  const keyEditor = (item: SettingsView["providers"]["items"][number]) => item.kind === "anthropic" || item.kind === "google" || item.kind === "api-key" && Boolean(item.endpoint || item.key === "new:compatible");
+  const keys = view.providers.items.filter(keyEditor), others = view.providers.items.filter((item) => !keyEditor(item));
+  const signedIn = others.filter((item) => item.status === "signed-in"), notYet = others.filter((item) => item.status === "signed-out"), configured = others.filter((item) => item.status !== "signed-in" && item.status !== "signed-out");
   out.push({ id: "providers", title: "Providers", sub: "Where models come from: accounts, API keys and model servers on this computer.", groups: [
+    ...(keys.length ? [{ name: "API keys", rows: keys.map(providerRow) }] : []),
     ...(signedIn.length ? [{ name: "Signed in", rows: signedIn.map(providerRow) }] : []),
-    ...(notYet.length ? [{ name: "Not set up", rows: notYet.map(providerRow) }] : []),
-    { name: "Keys and servers", rows: [
+    ...(notYet.length ? [{ name: "Sign in with your browser", rows: notYet.map(providerRow) }] : []),
+    ...(configured.length ? [{ name: "Configured providers", rows: configured.map(providerRow) }] : []),
+    { name: "Provider setup", rows: [
       { title: "Google API keys", line: "Create or revoke a key in Google AI Studio. Removing a saved key here does not revoke it at Google.", control: link("open-link", "AI Studio ↗", { url: "https://aistudio.google.com/apikey" }), keywords: "google gemini key billing quota" },
-      { title: "Provider setup", line: view.providers.message ?? "Add a local model server, an API key, or an account", control: link("setup", "Open"), keywords: "add provider configure setup" },
+      { title: "Setup wizard", line: view.providers.message ?? "Set up a model server or sign in with your browser", control: link("setup", "Open setup"), keywords: "add provider configure setup" },
     ] },
   ] });
   const running = new Map(view.connectors.servers.map((server) => [server.name, server]));

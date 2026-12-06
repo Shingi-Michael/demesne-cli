@@ -38,9 +38,11 @@ export function writeSetupConfig(configPath: string, choices: SetupChoices, apiK
       url: choices.providerUrl,
       id: choices.providerId,
       model: choices.model,
+      ...(current.provider.allowedModels && !current.provider.allowedModels.includes(choices.model) ? { allowed_models: [choices.model] } : {}),
       context_window: choices.contextWindow,
       max_output_tokens: choices.maxOutputTokens,
-      ...(apiKey ? { api_key: apiKey } : {}),
+      // Never forward a previously saved key to a different endpoint.
+      ...(apiKey ? { api_key: apiKey } : current.provider.url?.replace(/\/+$/, "") !== choices.providerUrl.replace(/\/+$/, "") ? { api_key: null } : {}),
     },
   });
   return { backup };

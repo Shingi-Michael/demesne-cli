@@ -147,7 +147,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       redirect: "manual",
       signal,
     });
-    if (!response.ok) throw await providerHttpError(response, this.id);
+    if (!response.ok) throw await providerHttpError(response, this.id, this.apiKey);
     let body: unknown;
     try {
       body = JSON.parse(await readLimitedText(response, MODEL_RESPONSE_LIMIT));
@@ -245,7 +245,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
             && (discovered?.reasoningLevels?.includes("on") || SWITCHABLE_THINKING.test(request.model))))
           ? { chat_template_kwargs: { enable_thinking: thinkingEnabled === true } }
           : {}),
-        ...(request.maxOutputTokens !== undefined ? { max_tokens: request.maxOutputTokens } : {}),
+        ...(request.maxOutputTokens !== undefined ? { [this.baseUrl.hostname === "api.openai.com" ? "max_completion_tokens" : "max_tokens"]: request.maxOutputTokens } : {}),
         ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
         ...(request.seed !== undefined ? { seed: request.seed } : {}),
         ...(request.tools?.length ? {
@@ -276,7 +276,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
         response = plain;
       } else await plain.body?.cancel().catch(() => {});
     }
-    if (!response.ok) throw await providerHttpError(response, this.id);
+    if (!response.ok) throw await providerHttpError(response, this.id, this.apiKey);
     if (!response.body) throw new ProviderError("Provider returned an empty stream");
 
     let completed = false;
@@ -297,7 +297,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       }
       if (!isRecord(value)) throw new ProviderError("Provider stream contained an invalid event");
       if (isRecord(value.error)) {
-        throw providerResponseError(value.error, this.id);
+        throw providerResponseError(value.error, this.id, undefined, this.apiKey);
       }
 
       const reasoningDelta = readReasoningDelta(value);
@@ -496,23 +496,23 @@ function normalizeBaseUrl(value: string, allowHttpEndpoint?: string): URL {
   return url;
 }
 
-async function providerHttpError(response: Response, provider: string): Promise<ProviderError> {
+async function providerHttpError(response: Response, provider: string, secret?: string): Promise<ProviderError> {
   const text = await readLimitedText(response, ERROR_RESPONSE_LIMIT, false);
   try {
     const value: unknown = JSON.parse(text);
-    if (isRecord(value) && isRecord(value.error)) return providerResponseError(value.error, provider, response.status);
+    if (isRecord(value) && isRecord(value.error)) return providerResponseError(value.error, provider, response.status, secret);
   } catch {
     // Preserve the bounded plain-text response.
   }
-  return providerResponseError({ message: text.trim() || "Provider request failed" }, provider, response.status);
+  return providerResponseError({ message: text.trim() || "Provider request failed" }, provider, response.status, secret);
 }
 
 /** OpenRouter puts the actionable upstream explanation in metadata.raw,
  * underneath a generic message. Retain it in the persisted error and UI. */
-function providerResponseError(error: Record<string, unknown>, provider: string, httpStatus?: number): ProviderError {
+function providerResponseError(error: Record<string, unknown>, provider: string, httpStatus?: number, secret?: string): ProviderError {
   const clean = (value: unknown, limit = 2000) => typeof value === "string"
-    ? value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, limit) : "";
-  const code = typeof error.code === "string" ? error.code
+    ? (secret ? value.split(secret).join("[redacted]") : value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, limit) : "";
+  const code = typeof error.code === "string" ? clean(error.code)
     : typeof error.code === "number" && Number.isSafeInteger(error.code) ? String(error.code) : undefined;
   const numericCode = code && /^\d{3}$/.test(code) ? Number(code) : undefined;
   const status = httpStatus ?? (numericCode !== undefined && numericCode >= 400 && numericCode <= 599 ? numericCode : undefined);

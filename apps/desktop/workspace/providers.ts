@@ -1,3 +1,4 @@
+import { editableEndpoint } from "./compatible-settings.ts";
 import { ChatGPTAuth } from "@demesne/chatgpt-auth";
 import { isAnthropicEndpoint } from "../../../packages/providers/src/index.ts";
 import { scrubProviderBackup, GOOGLE_AI_LABEL, isGoogleAI, scrubGoogleBackup } from "./google-ai.ts";
@@ -22,6 +23,8 @@ export interface ProviderEntry {
   detail: string;
   /// The provider serving the selected model.
   active: boolean;
+  endpoint?: string;
+  model?: string;
 }
 
 const isOpenRouter = (settings: ProviderConfig) => (settings.url ?? "").replace(/\/$/, "") === OPENROUTER_URL;
@@ -72,7 +75,9 @@ export class ProviderAccounts {
       if (isOpenRouter(settings)) return settings.apiKey
         ? { key, label, kind: "openrouter", status: "signed-in", detail: "Signed in", active }
         : { key, label, kind: "openrouter", status: "signed-out", detail: "Signed out", active };
-      if (isLocal(settings)) return { key, label, kind: "local", status: "local", detail: `Local · ${settings.model} · no sign-in needed`, active };
+      const endpoint = editableEndpoint(settings);
+      if (endpoint && (!isLocal(settings) || settings.apiKey || settings.auth === "api-key")) return { key, label, kind: "api-key", endpoint, model: settings.model, status: settings.apiKey ? "signed-in" : "signed-out", detail: `${settings.apiKey ? "Saved key" : "No saved key"} · ${settings.model}`, active };
+      if (isLocal(settings)) return { key, label, kind: "local", status: "local", ...(endpoint ? { endpoint, model: settings.model } : {}), detail: `Local · ${settings.model} · no sign-in needed`, active };
       return { key, label, kind: "api-key", status: "key", detail: settings.apiKey ? "API key in config" : "No sign-in", active };
     });
     if (!entries.some((entry) => entry.kind === "codex"))
@@ -84,6 +89,7 @@ export class ProviderAccounts {
     if (!entries.some(entry => entry.kind === "google"))
       entries.push({ key: "new:google", label: GOOGLE_AI_LABEL, kind: "google", status: "signed-out", detail: "Gemini models · test a key without saving it", active: false });
     if (!entries.some(entry => entry.kind === "anthropic")) entries.push({ key: "new:anthropic", label: "Anthropic", kind: "anthropic", status: "signed-out", detail: "Claude models · API billing", active: false });
+    entries.push({ key: "new:compatible", label: "OpenAI or compatible endpoint", kind: "api-key", status: "signed-out", detail: "Use an OpenAI API key or connect another model server by URL", active: false });
     return entries;
   }
 
@@ -117,6 +123,15 @@ export class ProviderAccounts {
       // null removes the key; the rest of the provider stays for signing back in.
       updateUserConfig(this.options.configPath, key === "provider" ? { provider: { api_key: null } } : { additional_providers: { [key]: { api_key: null } } });
       return { label: settings.id ?? "OpenRouter" };
+    }
+    const endpoint = editableEndpoint(settings);
+    if (endpoint && settings.apiKey) {
+      const patch = { api_key: null };
+      const { backup } = updateUserConfig(this.options.configPath, key === "provider" ? { provider: patch } : { additional_providers: { [key]: patch } });
+      const label = settings.id ?? "OpenAI-compatible";
+      try { scrubProviderBackup(backup, key); }
+      catch { return { label, warning: "The old key may remain in the local configuration backup." }; }
+      return { label };
     }
     throw new Error("This provider has no account to sign out of.");
   }

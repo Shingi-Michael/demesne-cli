@@ -2414,7 +2414,7 @@ html.mac-chrome #desktop-toolbar #drive-sheet * { -webkit-app-region: no-drag; }
 /* API credentials stay in a stable form, outside Settings' HTML snapshots. */
 .st-google { display: grid; gap: 12px; max-width: 560px; padding: 8px 0; }
 .st-google > label { display: grid; gap: 8px; color: var(--t2); font-size: 12px; }
-.st-google input[type="password"], .st-google select { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--hair2); border-radius: var(--r-sm); background: var(--surface); color: var(--t1); font: inherit; }
+.st-google input[type="password"], .st-google input[type="url"], .st-google select { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--hair2); border-radius: var(--r-sm); background: var(--surface); color: var(--t1); font: inherit; }
 .st-google input:focus-visible, .st-google select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .st-google .st-google-consent { display: flex; align-items: flex-start; gap: 8px; }
 .st-google-consent input { flex-shrink: 0; }

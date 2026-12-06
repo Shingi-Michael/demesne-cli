@@ -92,6 +92,18 @@ describe("OpenAICompatibleProvider", () => {
     }
   });
 
+  test("OpenAI chat uses the completion token cap and scrubs echoed keys from errors", async () => {
+    const key = "fixture-never-log";
+    let body: Record<string, unknown> = {};
+    const provider = new OpenAICompatibleProvider({ baseUrl: "https://api.openai.com/v1", apiKey: key, fetch: (async (_url, init) => {
+      body = JSON.parse(String(init?.body));
+      return Response.json({ error: { message: `Rejected ${key}`, code: key } }, { status: 401 });
+    }) as typeof fetch });
+    const consume = async () => { for await (const _ of provider.stream({ model: "fixture-chat", messages: [], maxOutputTokens: 128 }, AbortSignal.timeout(2000))) {} };
+    await expect(consume()).rejects.toMatchObject({ code: "[redacted]", message: expect.stringContaining("Rejected [redacted]") });
+    expect(body.max_completion_tokens).toBe(128); expect(body.max_tokens).toBeUndefined();
+  });
+
   test("prefers Ollama's loaded runtime context length", async () => {
     let showRequest: unknown;
     const server = Bun.serve({

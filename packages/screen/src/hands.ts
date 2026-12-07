@@ -317,6 +317,13 @@ func post(_ event: CGEvent?) {
   e.post(tap: .cghidEventTap)
 }
 
+/// A mouse event with no modifier keys held, whatever the keyboard last said.
+func mouse(_ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left) -> CGEvent? {
+  let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: button)
+  event?.flags = CGEventFlags()
+  return event
+}
+
 let SYSTEM_OVERLAYS: Set<String> = ["Dock", "Window Server", "SystemUIServer", "Control Center", "Notification Center", "WindowManager", "Spotlight", "Wallpaper"]
 
 /// Whose window is under a point, front to back, past Demesne's own light.
@@ -369,19 +376,35 @@ func tapKey(_ code: CGKeyCode, _ flags: CGEventFlags) {
   pause(0.02)
 }
 
+let MODIFIER_KEYS: [String: CGKeyCode] = ["cmd": 55, "command": 55, "shift": 56, "option": 58, "alt": 58, "ctrl": 59, "control": 59, "fn": 63]
+
+/// A modifier key itself going down or up, so the system's own idea of which
+/// modifiers are held stays true (a Cmd left "held" turns later clicks into Cmd-clicks).
+func modifierKey(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
+  let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+  event?.type = .flagsChanged
+  event?.flags = flags
+  post(event)
+}
+
 func pressKeys(_ combo: String) throws {
   for chord in combo.lowercased().split(separator: " ") {
     var flags = CGEventFlags()
+    var held: [(CGKeyCode, CGEventFlags)] = []
     var key: CGKeyCode?
     for part in chord.split(separator: "+", omittingEmptySubsequences: false).map(String.init) {
       let word = part.isEmpty ? "+" : part
-      if let flag = MODIFIERS[word] { flags.insert(flag) }
+      if let flag = MODIFIERS[word] { flags.insert(flag); held.append((MODIFIER_KEYS[word] ?? 55, flag)) }
       else if let code = KEYS[word] { key = code }
       else { throw Fail(message: "\(word) isn't a key Demesne knows; use names like cmd+s, return, tab, escape, up, f5") }
     }
     guard let code = key else { throw Fail(message: "\(chord) has no key besides modifiers") }
     if halted { throw Fail(message: "stopped") }
+    var now = CGEventFlags()
+    for (modifier, flag) in held { now.insert(flag); modifierKey(modifier, true, now) }
     tapKey(code, flags)
+    for (modifier, flag) in held.reversed() { now.remove(flag); modifierKey(modifier, false, now) }
+    pause(0.02)
   }
 }
 
@@ -404,15 +427,15 @@ func typeText(_ words: String) throws {
 func click(_ point: CGPoint, _ button: String, _ count: Int) {
   let kinds: (CGEventType, CGEventType, CGMouseButton) = button == "right" ? (.rightMouseDown, .rightMouseUp, .right)
     : button == "middle" ? (.otherMouseDown, .otherMouseUp, .center) : (.leftMouseDown, .leftMouseUp, .left)
-  post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+  post(mouse(.mouseMoved, point))
   pause(0.06)
   for n in 1...max(1, min(count, 3)) {
-    let down = CGEvent(mouseEventSource: source, mouseType: kinds.0, mouseCursorPosition: point, mouseButton: kinds.2)
+    let down = mouse(kinds.0, point, kinds.2)
     down?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
     post(down)
     // A press, like a finger's: apps that track the button see it held.
     pause(0.05)
-    let up = CGEvent(mouseEventSource: source, mouseType: kinds.1, mouseCursorPosition: point, mouseButton: kinds.2)
+    let up = mouse(kinds.1, point, kinds.2)
     up?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
     post(up)
     pause(0.04)
@@ -420,21 +443,21 @@ func click(_ point: CGPoint, _ button: String, _ count: Int) {
 }
 
 func drag(_ from: CGPoint, _ to: CGPoint) {
-  post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: from, mouseButton: .left))
+  post(mouse(.mouseMoved, from))
   pause(0.05)
-  post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left))
+  post(mouse(.leftMouseDown, from))
   pause(0.05)
   for step in 1...16 {
     let t = CGFloat(step) / 16
     let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
-    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left))
+    post(mouse(.leftMouseDragged, p))
     pause(0.015)
   }
-  post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: to, mouseButton: .left))
+  post(mouse(.leftMouseUp, to))
 }
 
 func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int) {
-  post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
+  post(mouse(.mouseMoved, point))
   pause(0.05)
   for _ in 0..<max(abs(dx), abs(dy)) {
     if halted { return }
@@ -523,7 +546,7 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     bringForward(app)
     let p = try point(command)
     try checkPoint(p, app)
-    post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
+    post(mouse(.mouseMoved, p))
     return ["moved": true]
   case "drag":
     let app = try target(command)
@@ -561,7 +584,10 @@ application.setActivationPolicy(.accessory)
 setvbuf(stdout, nil, _IOLBF, 0)
 DispatchQueue.global().async {
   while let line = readLine() {
-    guard let data = line.data(using: .utf8), let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+    guard let data = line.data(using: .utf8), let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      if !line.trimmingCharacters(in: .whitespaces).isEmpty { emit(["error": "that line isn't a JSON command", "id": 0]) }
+      continue
+    }
     // One command at a time: the next waits until this one has answered,
     // even while this one pauses (a pause lets the main run loop turn).
     DispatchQueue.main.sync {

@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { browserSiteKey, isRecord, openAppKey, siteCovers } from "@demesne/protocol";
+import { browserSiteKey, computerAppKey, isRecord, openAppKey, siteCovers } from "@demesne/protocol";
 import { parseConfigFile } from "@demesne/config";
 
 /// Persistent approval allowlists.
@@ -57,6 +57,8 @@ export function allowRuleMatches(rule: AllowRule, toolName: string, input: unkno
   if (rule.tool !== toolName) return false;
   // `open:figma` allows opening Figma, and nothing else (pass 210 A).
   if (toolName === "open" && rule.pathPrefix !== undefined) return rule.pathPrefix.toLowerCase() === openAppKey(input);
+  // `computer:textedit` lets Demesne use TextEdit, and nothing else (pass 283).
+  if (toolName === "computer" && rule.pathPrefix !== undefined) return rule.pathPrefix.toLowerCase() === computerAppKey(input);
   // `browser:github.com` lets its browser onto that site, and nothing else.
   if (toolName === "browser" && rule.pathPrefix !== undefined) return siteCovers(rule.pathPrefix, browserSiteKey(input));
   if (rule.argv) {
@@ -83,7 +85,7 @@ export function allowRuleMatches(rule: AllowRule, toolName: string, input: unkno
 export function allowRulesCover(rules: AllowRule[], toolName: string, input: unknown): boolean {
   const toolRules = rules.filter((rule) => rule.tool === toolName);
   if (toolRules.length === 0) return false;
-  if (toolName === "run_command" || toolName === "open") return toolRules.some((rule) => allowRuleMatches(rule, toolName, input));
+  if (toolName === "run_command" || toolName === "open" || toolName === "computer") return toolRules.some((rule) => allowRuleMatches(rule, toolName, input));
   const paths = pathsOf(input);
   if (paths.length === 0) return toolRules.some((rule) => allowRuleMatches(rule, toolName, input));
   return paths.every((path) => toolRules.some((rule) => pathUnderPrefix(path, rule)));

@@ -13,6 +13,7 @@ import { PAGE_LOOK_PREFIX } from "./page-look.ts";
 import { BROWSER_PICTURE_PREFIX } from "./browser.ts";
 import { WINDOW_CAPTURE_FILE } from "./window-capture.ts";
 import { OPEN, SHOW, SHOWN_FILE } from "./open-show.ts";
+import { COMPUTER, COMPUTER_FILE } from "./computer.ts";
 import { ProviderError, type ProviderMessage, type ProviderToolCall, type ProviderToolDefinition } from "@demesne/providers";
 import { DemesneStore, NotFoundError, type SnapshotFile } from "@demesne/storage";
 import { createHash } from "node:crypto";
@@ -327,7 +328,7 @@ export class AgentEngine {
         ...(handoffAgents.length ? [handoffDefinition(handoffAgents)] : [])]
         .filter((definition) => (askable || definition.name !== "ask_user") && !(plain && PROJECT_ONLY_TOOLS.has(definition.name)))
       : this.tools.definitions().filter(definition =>
-        FOUNDRY_TOOL_NAMES.has(definition.name) || WEB_TOOL_NAMES.has(definition.name) || definition.name === UPDATE_PLAN || definition.name === OPEN || definition.name === SHOW || (askable && definition.name === "ask_user"));
+        FOUNDRY_TOOL_NAMES.has(definition.name) || WEB_TOOL_NAMES.has(definition.name) || definition.name === UPDATE_PLAN || definition.name === OPEN || definition.name === SHOW || definition.name === COMPUTER || (askable && definition.name === "ask_user"));
     // Opening apps on the computer, and showing things on the right, are for
     // a chat you're in: never Drive, a routine or a turn nobody watches. The
     // assistant's list is cut here; a chat's stays whole and open and show
@@ -1278,7 +1279,7 @@ export class AgentEngine {
     // turn can't use is refused here: nobody to show things to, or to answer.
     if (!themefy && !assistant) {
       const unattended = permissionMode !== "ask" || running?.fromDrive === true || Boolean(running?.fromRoutine);
-      const refused = unattended && (call.name === OPEN || call.name === SHOW)
+      const refused = unattended && (call.name === OPEN || call.name === SHOW || call.name === COMPUTER)
         ? `Error: ${call.name} is for a chat the person is in, and nobody is watching this turn. Carry on without it.`
         : call.name === "ask_user" && permissionMode !== "ask" && this.options.mayAsk?.(sessionId) !== true
           ? "Error: nobody is here to answer, this turn runs on its own. Decide it yourself, say what you chose, and carry on."
@@ -1642,7 +1643,7 @@ export function delegateGuidance({ often, onAgents }: { often: SubagentOften; on
 }
 
 /// Tool pictures a model that sees always gets, even without provider.vision.
-export const seenToolPicture = (filename: string) => filename.startsWith(FOUNDRY_LOOK_PREFIX) || filename.startsWith(PAGE_LOOK_PREFIX) || filename.startsWith(BROWSER_PICTURE_PREFIX) || filename === WINDOW_CAPTURE_FILE || filename === SHOWN_FILE;
+export const seenToolPicture = (filename: string) => filename.startsWith(FOUNDRY_LOOK_PREFIX) || filename.startsWith(PAGE_LOOK_PREFIX) || filename.startsWith(BROWSER_PICTURE_PREFIX) || filename === WINDOW_CAPTURE_FILE || filename === SHOWN_FILE || filename === COMPUTER_FILE;
 /// A chat's instructions. Nothing here may depend on the turn (plan mode,
 /// approvals, who is at the window, Drive): those are notes (chat-notes.ts),
 /// so the instructions are the same for every request of a chat.

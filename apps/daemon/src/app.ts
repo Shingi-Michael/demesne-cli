@@ -25,6 +25,7 @@ import { browserAddress, BrowserHandovers, browserProfile, browserTool, electron
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
+import { computerTool, macComputer, type ComputerDriver } from "./computer.ts";
 import { AskLimits, askOnce } from "./foundry-ask.ts";
 import {
   encodeServerSentEvent,
@@ -243,6 +244,8 @@ export function createDaemonApp(options: {
   now?: () => Date;
   /// The open and show tools (pass 210 A); on unless false.
   openShow?: boolean;
+  /// Computer use (pass 283): the Mac's own hands by default there, a fake in tests, false for none.
+  computer?: ComputerDriver | false;
   /// Name chats from their first answer (the daemon on; tests off).
   nameChats?: boolean;
   /// Where chats with no project work, changing files and running commands:
@@ -446,6 +449,19 @@ export function createDaemonApp(options: {
   if (browser && browser.frame && outsideSignins) browser.onOutside = (chat, site) => outsideSignins.start(chat, site, browserProfile(store.getSession(chat)?.workspace?.root));
   // Open it behind Demesne, and show it on the right (pass 210 A).
   if (options.openShow !== false) { tools.register(openTool()); tools.register(showTool(pageLook)); }
+  // Using an app on the Mac (pass 283): asked per app, Esc stops the turn.
+  const computer = options.computer === false ? null : options.computer ?? (process.platform === "darwin" && options.openShow !== false ? macComputer() : null);
+  if (computer) tools.register(computerTool(computer, {
+    turnActive: (turnId) => activeControllers.has(turnId),
+    stopTurn: (turnId) => {
+      const controller = activeControllers.get(turnId);
+      if (!controller) return;
+      store.cancelTurn(turnId);
+      controller.abort(new DOMException("Stopped with Esc", "AbortError"));
+      permissions.cancelTurn(turnId, controller.signal.reason);
+      questions.cancelTurn(turnId, controller.signal.reason);
+    },
+  }));
   // The assistant's shared folders: a tool to read them, and a search index
   // over them, brought up to date at start and every ten minutes.
   let personalIndex: PersonalIndex | undefined;

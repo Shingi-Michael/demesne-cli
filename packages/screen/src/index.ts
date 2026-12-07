@@ -179,20 +179,24 @@ if mode == "list" {
 }
 `;
 
-async function macHelper(options: ScreenOptions): Promise<{ command: string; prefix: string[] }> {
+/// A Swift helper compiled once (a few seconds) into the cache folder and kept,
+/// so every later run starts at once; `swift <file>` runs it if compiling fails.
+export async function swiftHelper(code: string, stem: string, options: ScreenOptions): Promise<{ command: string; prefix: string[] }> {
   const run = options.run ?? runCommand;
   const dir = options.cacheDir ?? join(tmpdir(), "demesne-screen");
-  const hash = createHash("sha256").update(MAC_HELPER).digest("hex").slice(0, 12);
-  const binary = join(dir, `demesne-screen-${hash}`), source = join(dir, `demesne-screen-${hash}.swift`);
+  const hash = createHash("sha256").update(code).digest("hex").slice(0, 12);
+  const binary = join(dir, `${stem}-${hash}`), source = join(dir, `${stem}-${hash}.swift`);
   if (existsSync(binary)) return { command: binary, prefix: [] };
   await mkdir(dir, { recursive: true });
-  await writeFile(source, MAC_HELPER);
+  await writeFile(source, code);
   // Compiled once (a few seconds) so every later capture starts at once.
   for (const [command, args] of [["/usr/bin/xcrun", ["swiftc", "-O", "-o", binary, source]], ["/usr/bin/swiftc", ["-O", "-o", binary, source]]] as const) {
     try { const result = await run(command, [...args], { timeoutMs: 180_000, maxBytes: 1024 * 1024 }); if (result.code === 0 && existsSync(binary)) return { command: binary, prefix: [] }; } catch {}
   }
   return { command: "/usr/bin/swift", prefix: [source] };
 }
+
+const macHelper = (options: ScreenOptions) => swiftHelper(MAC_HELPER, "demesne-screen", options);
 
 async function macRun(mode: string[], options: ScreenOptions) {
   const helper = await macHelper(options);

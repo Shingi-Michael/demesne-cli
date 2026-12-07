@@ -3488,14 +3488,12 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .fd-bar-back:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 1px; }
 .fd-bar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); font-size: 13px; font-weight: 500; }
 .fd-ver-pill { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; color: var(--t3); background: var(--tone); box-shadow: inset 0 0 0 1px var(--hair); font-variant-numeric: tabular-nums; transition: background 140ms var(--ease), color 140ms var(--ease); }
-button.fd-ver-pill { cursor: pointer; }
-button.fd-ver-pill:hover { color: var(--t1); background: var(--tone2); }
-button.fd-ver-pill:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 1px; }
-.fd-ver-list { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 99px; background: var(--tone); box-shadow: inset 0 0 0 1px var(--hair); }
-.fd-ver-list button { all: unset; box-sizing: border-box; height: 20px; padding: 0 7px; border-radius: 99px; font-size: 12px; color: var(--t3); font-variant-numeric: tabular-nums; cursor: pointer; transition: background 140ms var(--ease), color 140ms var(--ease); }
-.fd-ver-list button:hover { color: var(--t1); }
-.fd-ver-list button.on { background: var(--tone2); color: var(--t1); font-weight: 500; }
-.fd-ver-list button:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 1px; }
+.fd-ver-of { color: var(--t3); opacity: .8; }
+/* Every generation of the opened mockup, stacked under it newest first at real size (never behind a picker). */
+.fd-gens { margin-top: 28px; }
+.fd-gen { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--hair); }
+.fd-gen > .fd-stage { margin-top: 10px; }
+.fd-gen .fd-stage:not(.fd-s), .fd-gen .fd-stage.graphic { height: max(420px, calc(100vh - 220px)); }
 .fd-bar-mid { display: flex; align-items: center; justify-content: center; height: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
 .fd-bar-mid .fd-tabs { margin: 0; gap: 2px; height: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .fd-bar-mid .fd-tabs::-webkit-scrollbar { display: none; }

@@ -175,7 +175,8 @@ test("pass 262 C: the mockup you open grows under one calm canvas bar, with rare
   expect(open).toContain(`fd-open" data-fd="${shelfKey("a1", 2)}"`);
   expect(open.match(/class="fd-ln fd-bar"/g)?.length).toBe(1);
   expect(open).toContain('data-action="foundry-shrink"');
-  expect(open).toContain('<button type="button" class="fd-ver-pill" data-action="foundry-versions" aria-expanded="false" aria-label="Switch version" title="Switch version">v2</button>');
+  expect(open).toContain('<span class="fd-ver-pill" aria-live="polite" title="1 other generation below">v2<span class="fd-ver-of"> of 2</span></span>');
+  expect(open).not.toContain("foundry-versions");
   expect(open).toContain('<div class="fd-bar-mid"></div>');
   expect(open).toContain('data-action="select-session"');
   expect(open).toContain(">Reply in chat ↗</button>");
@@ -185,16 +186,22 @@ test("pass 262 C: the mockup you open grows under one calm canvas bar, with rare
     expect(bar).not.toContain(`data-action="${rare}"`);
     expect(open).toContain(`data-action="${rare}"`);
   }
-  // Expanding the version pill reveals inline version pills newest-first.
-  const expanded = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 2, versionsOpen: true } });
-  expect(expanded).toContain('class="fd-ver-list"');
-  expect(expanded).toMatch(/data-action="foundry-shown" data-args="\{&quot;version&quot;:1\}"/);
-  // Stepping back shows v1 in the same place, with v1's own line; notes stay with the newest version.
-  const back = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 1 } });
-  expect(back).toContain(`fd-open" data-fd="${shelfKey("a1", 2)}"`);
+  // Every other generation stacks inline right under the open one, at real size: none hidden behind a picker.
+  const gens = open.split('<section class="fd-item fd-open"')[1]!;
+  expect(gens).toContain('<div class="fd-gens" aria-label="1 other generation">');
+  expect(gens).toContain(`class="fd-item fd-gen" data-fd="${shelfKey("a1", 1)}"`);
+  expect(gens).toContain("foundry://artifact/a1?v=1&amp;stack=1");
+  expect(gens).toMatch(/data-action="foundry-shown" data-args="\{&quot;version&quot;:1\}"[^>]*>v1 · First</);
+  // It left yesterday's day: each generation shows once, and the day with nothing left drops out.
+  expect(open.match(new RegExp(`data-fd="${shelfKey("a1", 1)}"`, "g"))?.length).toBe(1);
+  expect(open).not.toContain(">Yesterday<");
+  // Bringing v1 to the top opens it in place, with v2 stacked under it; notes stay with the newest version.
+  const back = foundryPage({ ...view, open: { id: "a1", at: 1, shown: 1 } });
+  expect(back).toContain(`fd-open" data-fd="${shelfKey("a1", 1)}"`);
+  expect(back.indexOf(`fd-open" data-fd="${shelfKey("a1", 1)}"`)).toBeLessThan(back.indexOf(`fd-gen" data-fd="${shelfKey("a1", 2)}"`));
   expect(back).toContain("<b>v1 · First</b>");
-  expect(back).toContain("foundry://artifact/a1?v=1&amp;stack=1");
-  expect(back.split(`data-fd="${shelfKey("a1", 2)}"`)[1]!.split("</section>")[0]).not.toContain("fd-notes");
+  expect(back.split(`data-fd="${shelfKey("a1", 1)}"`)[1]!.split("</section>")[0]).not.toContain("fd-notes");
+  expect(back.split(`data-fd="${shelfKey("a1", 2)}"`)[1]!.split("</section>")[0]).toContain("fd-notes");
   // The code view replaces the page with its source, escaped; the top bar offers Show design to return.
   const code = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 2, code: "<div class=\"x\">hi</div>" } });
   expect(code).toContain('<pre class="fd-code"');

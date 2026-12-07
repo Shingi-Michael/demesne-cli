@@ -78,14 +78,18 @@ test("in its own full-screen Space the Milky Way themes put the ringed planet un
     expect(css).toContain(`url("assets/${name}")`);
     expect(statSync(join(assets, name)).size).toBeLessThan(120_000);
   }
-  // only in full screen, only for Demesne's own themes; other themes keep their plain ground
+  // in every window (not only full screen, 2026-12-07), only for Demesne's own themes (or before the
+  // theme is known); other themes keep their plain ground
   const rules = css.split("\n").filter((line) => line.includes("--full-sky"));
   expect(rules.length).toBeGreaterThan(2);
-  for (const rule of rules) expect(rule).toMatch(/^html\.glass\.fullscreen(:is\(\[data-theme="demesne"\], \[data-theme="demesne-light"\]\)|\[data-theme="demesne-light"\]) /);
+  for (const rule of rules) {
+    expect(rule).not.toContain("fullscreen");
+    expect(rule).toMatch(/^html(:is\(\.glass, :not\(\.glass\)\))?(:is\((:not\(\[data-theme\]\), )?\[data-theme="demesne"\], \[data-theme="demesne-light"\]\)|\[data-theme="demesne-light"\]) /);
+  }
   // pinned to the window, so the sidebar, the page and the open tab (pass 278) show one sky
   expect(rules.filter((rule) => rule.includes("var(--full-sky) center / cover fixed"))).toHaveLength(3);
-  // Home's own galaxy steps aside for it
-  expect(css).toContain('html.glass.fullscreen:is([data-theme="demesne"], [data-theme="demesne-light"]) .mw-sky { opacity: 0; }');
+  // Home's old galaxy band is gone, so everyone sees the one sky
+  expect(css).toContain('html:is([data-theme="demesne"], [data-theme="demesne-light"]) .mw-sky { display: none; }');
 });
 
 test("the open tab is one piece with the page in the Milky Way themes (pass 278 A)", () => {

@@ -21,11 +21,11 @@ const h = (value: unknown) =>
   String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 const toolsOf = (run: PileRun) => run.entries.filter((entry): entry is PileTool & { type: "tool" } => entry.type === "tool");
 
-/// The one picture a step took: a window the chat captured, or what open and
-/// show pictured (pass 210 A). Null for every other step. A page look has
+/// The one picture a step took: a window the chat captured, what open and
+/// show pictured (pass 210 A), or the app computer use left (pass 283). Null for every other step. A page look has
 /// several and draws them itself (page-look-row.ts).
 export function stepPicture(tool: { name: string; state: string; message?: string }): PileShot | null {
-  if (tool.state !== "done" || !tool.message || !["capture_window", "open", "show"].includes(tool.name)) return null;
+  if (tool.state !== "done" || !tool.message || !["capture_window", "open", "show", "computer"].includes(tool.name)) return null;
   try {
     const value = JSON.parse(tool.message) as { name?: string; title?: string; app?: string; picture?: { id?: string } };
     if (typeof value.picture?.id !== "string" || !/^[0-9a-f-]{36}$/.test(value.picture.id)) return null;

@@ -1254,6 +1254,7 @@ export function derivePersistedRule(toolName: string | undefined, rawArguments: 
     return `run_command:${argv.join(" ")}`;
   }
   if (toolName === "open") { const key = openAppKey(input); return key ? `open:${key}` : null; }
+  if (toolName === "computer") { const key = computerAppKey(input); return key ? `computer:${key}` : null; }
   if (toolName === "browser") { const site = browserSiteKey(input); return site ? `browser:${site}` : null; }
   const target = pathFrom(input, toolName === "move_path" ? "from" : "path");
   if (!target) return null;
@@ -1304,6 +1305,14 @@ export function openAppKey(input: unknown): string | null {
   const name = target.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
   const ending = /\.([a-z0-9]{1,12})$/i.exec(name);
   return ending ? `.${ending[1]!.toLowerCase()} files` : "folders";
+}
+
+/// What a `computer` call is approved by (pass 283): the app it acts in, so
+/// "Always" covers that app and nothing else.
+export function computerAppKey(input: unknown): string | null {
+  const args = parseRuleArguments(input);
+  const app = typeof args.app === "string" ? args.app.trim().toLowerCase() : "";
+  return app || null;
 }
 
 function pathFrom(input: Record<string, unknown>, key: string): string | null {

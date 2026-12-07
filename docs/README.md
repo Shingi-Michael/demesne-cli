@@ -14,6 +14,7 @@ These guides describe the current implementation. They were last audited on **20
 | [Desktop app](desktop.md) | The Electron window: layout, development, bundles, lifecycle |
 | [Memory](memory.md) | What the model learns about you and each project, the silver pill, and how chats read it |
 | [Foundry](foundry.md) | Mockups and pages the model makes, and the design guide they follow |
+| [Computer use](computer-use.md) | The model using an app on your Mac: per-app asks, the soft edge, Esc to stop |
 | [Subagents and concurrency](subagents.md) | Routing, read-only tools, provider slots, Qwen sizing |
 | [Agent Drive](agent-drive.md) | NEXT, missions, project memory, check-ins, loop protection |
 | [Threads](threads.md) | An orchestrator chat and the threads it splits a job into, side by side |

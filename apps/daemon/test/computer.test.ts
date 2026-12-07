@@ -1,0 +1,129 @@
+import { expect, test } from "bun:test";
+import { computerAppKey, derivePersistedRule } from "@demesne/protocol";
+import { allowRulesCover, parseAllowRule } from "../src/allowlist.ts";
+import { appKind, COMPUTER_FILE, computerTool, parseComputer, type ComputerDriver } from "../src/computer.ts";
+import { PermissionBroker } from "../src/permissions.ts";
+import type { StructuredToolResult } from "../src/artifacts.ts";
+
+/// A fake Mac: TextEdit's window at 100,50, 800×600 points, pictured at half size.
+function fakeMac() {
+  const calls: Record<string, unknown>[] = [];
+  const pictures: unknown[] = [];
+  let stop: ((by: string) => void) | undefined;
+  const driver: ComputerDriver = {
+    settleMs: 1,
+    call: async (command) => {
+      calls.push(command);
+      if (command.do === "access") return { screen: true, accessibility: true };
+      if (command.do === "look") return { app: "TextEdit", title: "Notes", window: 42, front: false, x: 100, y: 50, width: 800, height: 600, outline: ["[1] button \"Save\"", "[2] text area"] };
+      if (command.do === "type") return { typed: true, how: command.front ? "keys" : "inserted", front: command.front === true };
+      if (command.do === "key") return { pressed: true, how: command.front ? ["keys"] : ["menu \"Save…\""], front: command.front === true };
+      if (command.do === "press") return { how: "pressed" };
+      if (command.do === "click" && Number(command.x) > 2000) return { error: "that point is over Finder, not TextEdit" };
+      return { ok: true };
+    },
+    picture: async (bounds, _signal, window) => { pictures.push(window); return { png: new Uint8Array([1, 2]), width: bounds.width / 2, height: bounds.height / 2, scale: 0.5 }; },
+    onStop: (listener) => { stop = listener; },
+  };
+  return { driver, calls, pictures, stop: (by = "esc") => stop?.(by) };
+}
+
+const active = new Set(["t1", "t2"]);
+const stopped: string[] = [];
+const options = { turnActive: (turnId: string) => active.has(turnId), stopTurn: (turnId: string) => { stopped.push(turnId); active.delete(turnId); } };
+const context = (sessionId: string, turnId: string) => ({ workspaceRoot: "/tmp", signal: new AbortController().signal, sessionId, turnId });
+const run = (tool: ReturnType<typeof computerTool>, input: unknown, ctx = context("s1", "t1")) => tool.executeWithArtifacts!(input, ctx) as Promise<StructuredToolResult>;
+
+test("each app is asked for once: Always is that app", async () => {
+  expect(computerAppKey({ app: "TextEdit", action: "look" })).toBe("textedit");
+  expect(derivePersistedRule("computer", JSON.stringify({ app: "Figma", action: "click", x: 1, y: 2 }))).toBe("computer:figma");
+  const rules = [parseAllowRule("computer:figma")!];
+  expect(allowRulesCover(rules, "computer", { app: "Figma", action: "type", text: "hi" })).toBe(true);
+  expect(allowRulesCover(rules, "computer", { app: "Finder", action: "look" })).toBe(false);
+  const broker = new PermissionBroker();
+  const waiter = broker.wait("p", "t", "s", "computer", JSON.stringify({ app: "Figma", action: "look" }), new AbortController().signal);
+  broker.resolve("p", "allow_session");
+  await waiter;
+  expect(broker.preapproved("s", "computer", { app: "figma", action: "click", element: 2 })).toBe(true);
+  expect(broker.preapproved("s", "computer", { app: "Notes", action: "look" })).toBe(false);
+  const tool = computerTool(fakeMac().driver, options);
+  expect(tool.permission({ app: "Finder", action: "look" })?.summary).toBe("Use Finder on your computer · Finder can open, move or delete any file");
+});
+
+test("browsers are looked at, shells clicked, password apps never", async () => {
+  expect(appKind("Safari")).toBe("look");
+  expect(appKind("Terminal")).toBe("click");
+  expect(appKind("1Password")).toBe("never");
+  expect(appKind("Demesne")).toBe("never");
+  expect(appKind("TextEdit")).toBe("full");
+  const tool = computerTool(fakeMac().driver, options);
+  await expect(run(tool, { app: "Safari", action: "type", text: "x" })).rejects.toThrow("only looks");
+  await expect(run(tool, { app: "Terminal", action: "type", text: "rm -rf ~" })).rejects.toThrow("run_command");
+  await expect(run(tool, { app: "Keychain Access", action: "look" })).rejects.toThrow("never uses");
+});
+
+test("look returns the window's picture and its numbered outline, and lights the sign", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  const result = await run(tool, { app: "TextEdit", action: "look" });
+  const text = JSON.parse(result.text) as { outline: string; picture_size: { width: number } };
+  expect(text.outline).toContain("[1] button \"Save\"");
+  expect(text.picture_size.width).toBe(400);
+  expect(result.images[0]!.filename).toBe(COMPUTER_FILE);
+  expect(mac.calls.map((call) => call.do)).toEqual(["access", "sign", "look"]);
+  expect(mac.calls[1]).toMatchObject({ on: true, app: "TextEdit" });
+});
+
+test("a point in the picture becomes a point on the screen; an element is pressed", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  await expect(run(tool, { app: "TextEdit", action: "click", x: 10, y: 10 })).rejects.toThrow("look first");
+  await run(tool, { app: "TextEdit", action: "look" });
+  await run(tool, { app: "TextEdit", action: "click", x: 200, y: 100 });
+  expect(mac.calls.find((call) => call.do === "click")).toMatchObject({ x: 500, y: 250 });
+  const pressed = JSON.parse((await run(tool, { app: "TextEdit", action: "click", element: 1 })).text) as { did: string };
+  expect(pressed.did).toBe("pressed [1]");
+  await expect(run(tool, { app: "TextEdit", action: "click", x: 900, y: 10 })).rejects.toThrow("outside the last picture");
+  await run(tool, { app: "TextEdit", action: "type", element: 2, text: "Hello\nthere" });
+  expect(mac.calls.slice(-3).map((call) => call.do)).toEqual(["focus", "type", "look"]);
+});
+
+test("its own pointer works from behind; in_front borrows the person's", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  await run(tool, { app: "TextEdit", action: "look" });
+  // The window is pictured by its number, so it may sit behind other windows.
+  expect(mac.pictures[0]).toEqual({ id: 42, front: false });
+  const typed = JSON.parse((await run(tool, { app: "TextEdit", action: "type", text: "hi" })).text) as { did: string; next: string };
+  expect(typed.did).toBe("typed 2 characters straight into the focused field");
+  expect(typed.next).toContain("in_front: true");
+  expect(mac.calls.find((call) => call.do === "type")).not.toHaveProperty("front");
+  const saved = JSON.parse((await run(tool, { app: "TextEdit", action: "key", keys: "cmd+s" })).text) as { did: string };
+  expect(saved.did).toBe("pressed cmd+s (through the app's menu \"Save…\")");
+  const front = JSON.parse((await run(tool, { app: "TextEdit", action: "type", text: "hi", in_front: true })).text) as { did: string; next: string };
+  expect(front.did).toBe("typed 2 characters in front");
+  expect(front.next).not.toContain("in_front: true");
+  expect(mac.calls.filter((call) => call.do === "type").at(-1)).toMatchObject({ front: true });
+  expect(() => parseComputer({ app: "TextEdit", action: "look", in_front: true })).toThrow("no in_front");
+  expect(() => parseComputer({ app: "TextEdit", action: "key", keys: "cmd+s", in_front: "yes" })).toThrow("true or false");
+});
+
+test("one chat at a time; Esc stops the turn and the computer is let go", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  await run(tool, { app: "TextEdit", action: "look" }, context("s1", "t1"));
+  await expect(run(tool, { app: "TextEdit", action: "look" }, context("s2", "t2"))).rejects.toThrow("Another chat");
+  mac.stop("esc");
+  expect(stopped).toEqual(["t1"]);
+  expect(mac.calls.at(-1)).toMatchObject({ do: "sign", on: false });
+  await expect(run(tool, { app: "TextEdit", action: "look" }, context("s1", "t1"))).rejects.toThrow("pressed Esc");
+  // The other chat may now have it.
+  await run(tool, { app: "TextEdit", action: "look" }, context("s2", "t2"));
+});
+
+test("bad input is refused with a hint", () => {
+  expect(() => parseComputer({ app: "TextEdit", action: "fly" })).toThrow("start with look");
+  expect(() => parseComputer({ app: "TextEdit", action: "click" })).toThrow("element or x and y");
+  expect(() => parseComputer({ app: "TextEdit", action: "drag", x: 1, y: 1 })).toThrow("to_x");
+  expect(() => parseComputer({ app: "/Applications/x", action: "look" })).toThrow("application's name");
+});

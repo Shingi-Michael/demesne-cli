@@ -226,8 +226,9 @@ function modelLevel(model: ModelDescriptor): string | undefined {
 }
 /// A provider with more models than this (OpenRouter) collapses in /model.
 const LARGE_CATALOG = 25;
-/// How many models the picker lists before "More models".
-const SHORT_MODELS = 4;
+/// How many models the picker numbers first (current + two most used).
+/// The current model and the two you use most (pass 282 A).
+const SHORT_MODELS = 3;
 /// Menus draw at most this many rows; the filter narrows the rest.
 const MAX_MENU_ROWS = 60;
 const btn = (
@@ -361,8 +362,8 @@ let overlay: OverlayName | null = null,
   modelsLoading = false,
   /// The model picker opens on the current model once the list arrives.
   modelIndexPending = false,
-  /// The picker's "More models" list is unfolded in its panel.
-  modelsMore = false,
+  /// The tool (provider) whose models are open in the picker, one at a time (pass 282 A).
+  modelsOpen: string | null = null,
   modelsQuery = "",
   overlayRows: {
     label: string;
@@ -372,8 +373,9 @@ let overlay: OverlayName | null = null,
     group?: string;
     hint?: string;
     description?: string;
-    /// The model picker's rows: the short list, its "More models" row, the rest.
-    kind?: "short" | "more" | "rest";
+    /// The model picker's rows: the short list, one row per tool, the open
+    /// tool's models (and a search's matches).
+    kind?: "short" | "tool" | "rest";
   }[] = [];
 let completionItems: {
     label: string;
@@ -6258,7 +6260,7 @@ async function openOverlay(name: OverlayName, query = "") {
   if (name === "models") {
     modelLevels.clear();
     modelIndexPending = true;
-    modelsMore = false;
+    modelsOpen = null;
     modelsLoading = true;
   }
   renderOverlay();
@@ -6301,7 +6303,7 @@ function placeOverlay() {
   box.style.left = box.style.right = box.style.top = box.style.bottom = box.style.maxHeight = "";
   const main = box.parentElement!.getBoundingClientRect();
   if (!anchor) return;
-  // Its right edge lines up with the chip; "More models" opens to the left.
+  // Its right edge lines up with the chip; a tool row opens its models in place.
   box.style.right = `${Math.max(12, main.right - anchor.right)}px`;
   box.style.bottom = `${main.bottom - anchor.top + 8}px`;
   box.style.maxHeight = `${Math.max(160, anchor.top - main.top - 20)}px`;
@@ -6317,7 +6319,7 @@ const marked = (text: string, query: string) => {
 };
 /// The model picker is one panel anchored to the model word: search on top,
 /// your models, then how hard the highlighted one thinks, as a track with a
-/// stop per level. More models unfolds in the same panel.
+/// stop per level. Each tool is one row that opens in place.
 function renderModelPopover(hidden: number) {
   modelHighlightSignature = "";
   let lastGroup = "";
@@ -6325,33 +6327,34 @@ function renderModelPopover(hidden: number) {
   for (const model of models) counts.set(model.provider, (counts.get(model.provider) ?? 0) + 1);
   const item = (row: (typeof overlayRows)[number], index: number) => {
     const current = row.action === "model" && row.data.id === pickerModelId();
+    const open = row.kind === "tool" && modelsOpen === row.group;
     const right = current ? '<span class="mp-tick" aria-label="current">✓</span>'
       : row.kind === "short" ? `<span class="mp-key">${index + 1}</span>`
-      : row.kind === "more" ? `<span class="mp-key">${h(row.value)} ${modelsMore ? "‹" : "›"}</span>`
+      : row.kind === "tool" ? `<span class="mp-key">${h(row.value)}</span><span class="mp-chev" aria-hidden="true">${open ? "⌄" : "›"}</span>`
       : row.value ? `<span class="mp-key">${h(row.value)}</span>` : "";
+    // A search's matches keep their tool's name above them.
     let label = "";
-    if (row.kind === "rest" && row.group !== lastGroup) {
+    if (overlayQuery && row.kind === "rest" && row.group !== lastGroup) {
       const all = counts.get(row.group ?? "") ?? 0, shown = overlayRows.filter((other) => other.kind === "rest" && other.group === row.group && other.action === "model").length;
-      const count = overlayQuery ? `${shown} of ${all}` : row.action === "focus-filter" ? String(all) : `${shown} more`;
-      label = `<div class="mp-group"><span>${h(row.group ?? "")}</span><span>${count}</span></div>`;
+      label = `<div class="mp-group"><span>${h(row.group ?? "")}</span><span>${shown} of ${all}</span></div>`;
     }
     if (row.kind === "rest") lastGroup = row.group ?? "";
-    const title = row.action === "model" ? "" : [row.data.id !== row.label ? row.data.id : "", row.description].filter(Boolean).join(" · ");
+    const title = row.action === "model" || row.kind === "tool" ? "" : [row.data.id !== row.label ? row.data.id : "", row.description].filter(Boolean).join(" · ");
     const name = overlayQuery && row.action === "model" ? marked(row.label, overlayQuery) : h(row.label);
-    return label + btn("choose-row", `<span class="name">${name}</span>${right}`, { index }, `mp-row${index === overlayIndex ? " selected" : ""}${row.kind === "more" || row.action === "focus-filter" ? " dim" : ""}`)
-      .replace("<button ", `<button data-index="${index}" ${title ? `title="${h(String(title))}" ` : ""}`);
+    const kind = row.kind === "tool" ? ` mp-tool${open ? " open" : ""}` : row.kind === "rest" && !overlayQuery ? " mp-in" : "";
+    return label + btn("choose-row", `<span class="name">${name}</span>${right}`, { index }, `mp-row${kind}${index === overlayIndex ? " selected" : ""}${row.action === "focus-filter" ? " dim" : ""}`)
+      .replace("<button ", `<button data-index="${index}" ${title ? `title="${h(String(title))}" ` : ""}${row.kind === "tool" ? `aria-expanded="${open}" ` : ""}`);
   };
   const rows = overlayRows.map((row, index) => [row, index] as const);
   const thinking = modelThinkingHTML();
   const short = rows.filter(([row]) => row.kind === "short").map(([row, index]) => item(row, index)).join("");
-  const rest = rows.filter(([row]) => row.kind === "rest").map(([row, index]) => item(row, index)).join("");
-  const more = rows.filter(([row]) => row.kind === "more").map(([row, index]) => item(row, index)).join("");
+  const rest = rows.filter(([row]) => row.kind !== "short").map(([row, index]) => item(row, index)).join("");
   const empty = modelsLoading && !models.length ? "Loading models…" : overlayQuery ? "No matches." : "No models.";
-  const list = (overlayQuery ? rest : short + (rest ? `<div class="mp-sep"></div>${rest}` : "")) || `<div class="mp-empty">${empty}</div>`;
+  const list = (overlayQuery ? rest : short + (short && rest ? `<div class="mp-sep"></div>` : "") + rest) || `<div class="mp-empty">${empty}</div>`;
   el("overlay").innerHTML =
     `<div class="mp"><label class="mp-search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="chooser-filter" placeholder="Search ${models.length || ""} models" aria-label="Filter models" value="${h(overlayQuery)}" autocomplete="off" spellcheck="false"></label>` +
     `<div class="mp-list">${list}${hidden ? `<div class="mp-empty">${hidden} more · keep typing</div>` : ""}</div>` +
-    `<div class="mp-sep"></div>${thinking}${more ? `<div class="mp-sep"></div>${more}` : ""}` +
+    `<div class="mp-sep"></div>${thinking}` +
     (overlayQuery ? `<div class="mp-hint">${k("↵")} switch ${k("↑↓")} choose ${k("Esc")} close</div>` : "") + `</div>`;
   el("overlay").querySelector(".mp-row.selected")?.scrollIntoView({ block: "nearest" });
   if (modelCardOpen) placeModelCard(overlayIndex);
@@ -6554,7 +6557,7 @@ function renderOverlay() {
     hasFocus = focused === document.activeElement,
     selection = focused?.selectionStart;
   const signature = overlay === "models"
-    ? JSON.stringify([overlay, overlayQuery, pickerModelId(), models, modelsMore, modelsLoading])
+    ? JSON.stringify([overlay, overlayQuery, pickerModelId(), models, modelsOpen, modelsLoading])
     : JSON.stringify([
     overlay,
     overlayQuery,
@@ -6569,7 +6572,7 @@ function renderOverlay() {
     state.cleanup,
     state.themeOptions,
     state.themeCanUndo,
-    modelsMore,
+    modelsOpen,
   ]);
   if (signature === overlaySignature) {
     if (overlay === "models") updateModelHighlight();
@@ -6591,7 +6594,8 @@ function renderOverlay() {
       const level = modelLevel(model), score = scoreOf(model);
       return {
         label: modelWords(model),
-        value: model.contextWindow ? tokensShort(model.contextWindow) : "",
+        // Sizes stay on the hover card: a column of "400k"s is noise (pass 282).
+        value: "",
         group: model.provider,
         action: "model",
         data: { id: model.id, ...(level ? { reasoning: level } : {}) },
@@ -6600,8 +6604,9 @@ function renderOverlay() {
       };
     };
     // The models you use most (the one in use always among them) make the
-    // short list; the rest unfold under "More models", by provider. A search
-    // looks through every provider at once, in place of the list.
+    // short list; under it, one row per tool (pass 282 A) opens that tool's
+    // models in place, one tool at a time. A search looks through every
+    // provider at once, in place of the list.
     const inUse = models.find((model) => model.id === pickerModelId());
     const sizes = new Map<string, number>();
     for (const model of models) sizes.set(model.provider, (sizes.get(model.provider) ?? 0) + 1);
@@ -6611,21 +6616,22 @@ function renderOverlay() {
     let short = [...models].sort((a, b) => turns(b) - turns(a) || mine(b) - mine(a)).slice(0, SHORT_MODELS);
     if (inUse && !short.includes(inUse)) short = [inUse, ...short.slice(0, SHORT_MODELS - 1)];
     const query = overlayQuery.toLowerCase();
-    if (!query) overlayRows = short.map((model) => rowOf(model, "short"));
-    if (query || modelsMore) {
-      const rest = (query ? [...models] : models.filter((model) => !short.includes(model)))
-        .sort((a, b) => a.provider.localeCompare(b.provider) || turns(b) - turns(a))
+    if (query) {
+      overlayRows = [...models].sort((a, b) => a.provider.localeCompare(b.provider) || turns(b) - turns(a))
         .map((model) => rowOf(model, "rest"))
-        .filter((row) => !query || matchesWords(`${row.label} ${row.group} ${row.data.id}`, query));
-      // A large catalog (OpenRouter's hundreds) stays behind one row until
-      // a search looks through it.
-      const large = [...sizes].filter(([, size]) => size > LARGE_CATALOG).map(([provider]) => provider);
-      overlayRows.push(...(query ? rest : rest.filter((row) => !large.includes(row.group))));
-      if (!query)
-        for (const group of large)
-          overlayRows.push({ label: `Search all ${sizes.get(group)}`, value: "", group, action: "focus-filter", data: {}, kind: "rest" });
+        .filter((row) => matchesWords(`${row.label} ${row.group} ${row.data.id}`, query));
+    } else {
+      overlayRows = short.map((model) => rowOf(model, "short"));
+      // Tools in the order they first appear (the providers', then Claude Code's and Antigravity's).
+      for (const tool of [...sizes.keys()]) {
+        const open = modelsOpen === tool;
+        overlayRows.push({ label: tool, value: String(sizes.get(tool)), group: tool, action: "open-tool", data: { tool }, kind: "tool" });
+        if (!open) continue;
+        // A large catalog (OpenRouter's hundreds) opens onto its search.
+        if ((sizes.get(tool) ?? 0) > LARGE_CATALOG) overlayRows.push({ label: `Search all ${sizes.get(tool)}`, value: "", group: tool, action: "focus-filter", data: {}, kind: "rest" });
+        else overlayRows.push(...models.filter((model) => model.provider === tool).sort((a, b) => turns(b) - turns(a)).map((model) => rowOf(model, "rest")));
+      }
     }
-    if (!query && models.length > short.length) overlayRows.push({ label: modelsMore ? "Fewer models" : "More models", value: String(models.length - short.length), action: "more-models", data: {}, kind: "more" });
     // A new search highlights its first match.
     if (overlayQuery !== modelsQuery) {
       modelsQuery = overlayQuery;
@@ -8377,10 +8383,14 @@ async function dispatch(
       el("overlay").querySelector<HTMLInputElement>("input")?.focus();
       return;
     }
-    if (row?.action === "more-models") {
-      modelsMore = !modelsMore || Boolean(args.open);
-      // Unfolding from the keyboard steps onto the first of the rest.
-      if (modelsMore && args.step) overlayIndex = SHORT_MODELS;
+    if (row?.action === "open-tool") {
+      const tool = String(row.data.tool);
+      // One tool open at a time: opening another shuts the last; → only opens.
+      modelsOpen = modelsOpen === tool && !args.open ? null : tool;
+      renderOverlay();
+      const at = overlayRows.findIndex((item) => item.kind === "tool" && item.group === tool);
+      // Opening from the keyboard steps onto its first model.
+      overlayIndex = Math.max(0, at + (modelsOpen === tool && args.step ? 1 : 0));
       renderOverlay();
       el("overlay").querySelector<HTMLInputElement>("input")?.focus();
       return;
@@ -9459,7 +9469,7 @@ document.addEventListener("keydown", (event) => {
     }
   }
   if (overlay) {
-    // 1–9 pick from the model picker's short list; → opens "More models".
+    // 1–9 pick from the model picker's short list; → opens a tool, ← shuts it.
     if (overlay === "models" && !overlayQuery && !ctrl && !event.altKey) {
       const short = overlayRows.filter((row) => row.kind === "short").length;
       const pick = /^[1-9]$/.test(key) ? Number(key) - 1 : -1;
@@ -9468,9 +9478,14 @@ document.addEventListener("keydown", (event) => {
         run(() => dispatch("choose-row", { index: pick }));
         return;
       }
-      if (key === "arrowright" && overlayRows[overlayIndex]?.kind === "more") {
+      if (key === "arrowright" && overlayRows[overlayIndex]?.kind === "tool") {
         event.preventDefault();
         run(() => dispatch("choose-row", { index: overlayIndex, open: true, step: true }));
+        return;
+      }
+      if (key === "arrowleft" && overlayRows[overlayIndex]?.kind === "tool" && modelsOpen === overlayRows[overlayIndex]!.group) {
+        event.preventDefault();
+        run(() => dispatch("choose-row", { index: overlayIndex }));
         return;
       }
     }

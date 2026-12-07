@@ -244,6 +244,7 @@ let KINDS: [String: String] = [
   "AXDateField": "date field", "AXSearchField": "search field", "AXSegmentedControl": "segments",
 ]
 var outlines: [pid_t: [AXUIElement]] = [:]
+var windowFrames: [pid_t: CGRect] = [:]
 
 func outline(_ pid: pid_t, _ window: AXUIElement, _ bounds: CGRect) -> [String] {
   var lines: [String] = []
@@ -289,7 +290,17 @@ func outline(_ pid: pid_t, _ window: AXUIElement, _ bounds: CGRect) -> [String] 
   }
   walk(window, 0)
   outlines[pid] = found
+  windowFrames[pid] = bounds
   return lines
+}
+
+/// Where to click an element: the middle of the part of it inside the window,
+/// so a tall text area or a long list is clicked where it can be seen.
+func visibleMiddle(_ pid: pid_t, _ e: AXUIElement) throws -> CGPoint {
+  guard let f = frameOf(e), f.width > 0, f.height > 0 else { throw Fail(message: "that element has no place on screen; use a point in the picture") }
+  let seen = windowFrames[pid].map { f.intersection($0) } ?? f
+  if seen.isNull || seen.width < 1 || seen.height < 1 { throw Fail(message: "that element is scrolled out of view; scroll to it first") }
+  return CGPoint(x: seen.midX, y: seen.midY)
 }
 
 func element(_ pid: pid_t, _ number: Int) throws -> AXUIElement {
@@ -478,8 +489,7 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     if button == "right" && actions.contains(kAXShowMenuAction) && AXUIElementPerformAction(e, kAXShowMenuAction as CFString) == .success {
       return ["how": "menu"]
     }
-    guard let f = frameOf(e), f.width > 0, f.height > 0 else { throw Fail(message: "that element can't be pressed and has no place on screen") }
-    let p = CGPoint(x: f.midX, y: f.midY)
+    let p = try visibleMiddle(app.processIdentifier, e)
     try checkPoint(p, app)
     click(p, button, count)
     return ["how": "clicked", "x": p.x, "y": p.y]
@@ -487,8 +497,8 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     let app = try target(command)
     bringForward(app)
     let e = try element(app.processIdentifier, (command["element"] as? NSNumber)?.intValue ?? 0)
-    if AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue) != .success, let f = frameOf(e) {
-      let p = CGPoint(x: f.midX, y: f.midY)
+    if AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue) != .success {
+      let p = try visibleMiddle(app.processIdentifier, e)
       try checkPoint(p, app)
       click(p, "left", 1)
     }

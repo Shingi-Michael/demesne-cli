@@ -410,6 +410,8 @@ func click(_ point: CGPoint, _ button: String, _ count: Int) {
     let down = CGEvent(mouseEventSource: source, mouseType: kinds.0, mouseCursorPosition: point, mouseButton: kinds.2)
     down?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
     post(down)
+    // A press, like a finger's: apps that track the button see it held.
+    pause(0.05)
     let up = CGEvent(mouseEventSource: source, mouseType: kinds.1, mouseCursorPosition: point, mouseButton: kinds.2)
     up?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
     post(up)

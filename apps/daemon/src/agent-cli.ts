@@ -115,9 +115,10 @@ export interface AgentCliOptions {
   home?: string;
   /// `agy models` output, for Gemini's model picker (runs the tool by default).
   agyModels?: (path: string) => string;
-  /// Demesne's own tools served to a Claude Code chat's run (computer-bridge.ts):
-  /// its MCP config and the tools it may call. Null where there are none.
-  bridge?: (chatId: string) => { config: string; allow: string[] } | null;
+  /// Demesne's own tools served to a Claude Code or Codex chat's run
+  /// (computer-bridge.ts): the chat's address and the tools it may call.
+  /// Null where there are none.
+  bridge?: (chatId: string) => { url: string; allow: string[] } | null;
 }
 
 /// The model you picked for an agent (pass 143 B), saved per agent and
@@ -184,7 +185,8 @@ export function agyModelList(output: string): AgentModelOption[] {
 /// the tool's session to carry on (or, for Claude Code, the id to start).
 /// `choice` is the model (and Codex thinking level) you picked, if any.
 /// `allow` is Antigravity's permission rules for this run (agyAllow).
-export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fresh: boolean } | null, choice: AgentChoice = {}, allow: string[] = [], mcpConfig?: string): string[] {
+export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fresh: boolean } | null, choice: AgentChoice = {}, allow: string[] = [], bridgeUrl?: string): string[] {
+  const mcpConfig = bridgeUrl ? JSON.stringify({ mcpServers: { demesne: { type: "http", url: bridgeUrl } } }) : undefined;
   const model = choice.model && MODEL_NAME.test(choice.model) ? choice.model : null;
   // --allowedTools takes several values: one comma-joined value, before the other flags.
   const level = id === "claude" && choice.level && (CLAUDE_EFFORTS as readonly string[]).includes(choice.level) ? choice.level : null;
@@ -194,7 +196,10 @@ export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fre
   if (id === "codex") {
     // Config overrides (-c) hold for `exec resume` too.
     const effort = choice.effort && AGENT_EFFORTS.includes(choice.effort) ? choice.effort : null;
-    const overrides = [...(model ? ["-c", `model="${model}"`] : []), ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : [])];
+    // Demesne's computer tool (computer-bridge.ts): Codex calls it without
+    // asking, since nobody can answer in exec; Demesne asks per app itself.
+    const bridge = bridgeUrl ? ["-c", `mcp_servers.demesne.url="${bridgeUrl}"`, "-c", `mcp_servers.demesne.default_tools_approval_mode="approve"`] : [];
+    const overrides = [...(model ? ["-c", `model="${model}"`] : []), ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []), ...bridge];
     return ["exec", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check", ...overrides, ...(resume ? ["resume", resume.id] : []), prompt];
   }
   const guided = "You are running headlessly in the project folder. Prefer list_dir, grep_search and view_file for inspection and the project's file tools for edits. If you need a permitted command, run it directly, one command at a time, without a shell wrapper, pipes or chaining. If the task needs a command you lack permission for, report what remains instead of attempting it.\n\n" + prompt;
@@ -778,10 +783,10 @@ export class AgentCli {
     const prompt = agentPrompt(messages, !known);
     let root = cwd;
     try { root = realpathSync(cwd); } catch { /* as given */ }
-    // A Claude Code chat gets Demesne's computer tool through the bridge.
-    const bridged = kind.id === "claude" ? this.bridge?.(chatId) ?? null : null;
-    const allow = kind.id === "gemini" ? agyAllow(root, this.home) : bridged?.allow ?? [];
-    const child = this.spawn([path, ...agentArgs(kind.id, prompt, resume, choice, allow, bridged?.config)], cwd);
+    // Claude Code and Codex chats get Demesne's computer tool through the bridge.
+    const bridged = kind.id !== "gemini" ? this.bridge?.(chatId) ?? null : null;
+    const allow = kind.id === "gemini" ? agyAllow(root, this.home) : kind.id === "claude" ? bridged?.allow ?? [] : [];
+    const child = this.spawn([path, ...agentArgs(kind.id, prompt, resume, choice, allow, bridged?.url)], cwd);
     const stop = () => child.kill();
     signal.addEventListener("abort", stop, { once: true });
     const stderr = tail(child.stderr);

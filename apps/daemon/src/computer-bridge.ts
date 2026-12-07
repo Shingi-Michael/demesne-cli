@@ -1,7 +1,7 @@
-/// Demesne's computer tool for Claude Code chats (computer use, step 4). A
-/// chat on a Claude Code model runs `claude -p`, which only uses its own
-/// tools, so Demesne serves its computer tool to it as a small local MCP
-/// server: Claude Code calls `mcp__demesne__computer`, the daemon runs it as a
+/// Demesne's computer tool for Claude Code and Codex chats (computer use,
+/// step 4). Those chats run `claude -p` or `codex exec`, which only use their
+/// own tools, so Demesne serves its computer tool to them as a small local
+/// MCP server: the agent calls `demesne`'s `computer`, the daemon runs it as a
 /// step of that chat's turn, with the same per-app asks, the same soft edge
 /// and Esc, and sends back the picture. Each chat gets its own unguessable
 /// address; it only works while that chat has a turn running.
@@ -33,7 +33,7 @@ export class ComputerBridge {
 
   /// What a Claude Code run in this chat is started with: its MCP config and
   /// the tool it may use without asking (Demesne asks, per app, itself).
-  forChat(chatId: string): { config: string; allow: string[] } | null {
+  forChat(chatId: string): { url: string; allow: string[] } | null {
     if (!this.host.definition()) return null;
     let token = this.chats.get(chatId);
     if (!token) {
@@ -41,7 +41,7 @@ export class ComputerBridge {
       this.chats.set(chatId, token);
       this.tokens.set(token, chatId);
     }
-    return { config: JSON.stringify({ mcpServers: { [BRIDGE_SERVER]: { type: "http", url: `${this.baseUrl}/v1/mcp/${token}` } } }), allow: [BRIDGE_TOOL] };
+    return { url: `${this.baseUrl}/v1/mcp/${token}`, allow: [BRIDGE_TOOL] };
   }
 
   /// Is this a bridge address? (Checked before the daemon's own sign-in: the token is the key.)

@@ -317,6 +317,8 @@ func post(_ event: CGEvent?) {
   e.post(tap: .cghidEventTap)
 }
 
+let SYSTEM_OVERLAYS: Set<String> = ["Dock", "Window Server", "SystemUIServer", "Control Center", "Notification Center", "WindowManager", "Spotlight", "Wallpaper"]
+
 /// Whose window is under a point, front to back, past Demesne's own light.
 func ownerAt(_ point: CGPoint) -> (pid: pid_t, name: String)? {
   let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -329,7 +331,11 @@ func ownerAt(_ point: CGPoint) -> (pid: pid_t, name: String)? {
     let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
     let rect = CGRect(x: (b["X"] as? NSNumber)?.doubleValue ?? 0, y: (b["Y"] as? NSNumber)?.doubleValue ?? 0,
                       width: (b["Width"] as? NSNumber)?.doubleValue ?? 0, height: (b["Height"] as? NSNumber)?.doubleValue ?? 0)
-    if rect.contains(point) { return (pid, w[kCGWindowOwnerName as String] as? String ?? "another app") }
+    let owner = w[kCGWindowOwnerName as String] as? String ?? "another app"
+    // The Dock and other system parts keep see-through windows the size of
+    // the whole screen above every app; they don't take clicks there.
+    if SYSTEM_OVERLAYS.contains(owner), NSScreen.screens.contains(where: { screen in rect.width * rect.height >= screen.frame.width * screen.frame.height * 0.9 }) { continue }
+    if rect.contains(point) { return (pid, owner) }
   }
   return nil
 }

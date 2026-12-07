@@ -8,7 +8,7 @@ A provider saved before this change with only its default model in `allowed_mode
 
 ### Why an API key and not a Google AI plan
 
-Google AI Pro and Ultra plans don't reach third-party apps, and Google ended Gemini CLI sign-in for personal accounts in June 2026. An AI Studio key is the supported way in. To use Antigravity on your Google account, run it as the Google agent from the sidebar.
+Google AI Pro and Ultra plans don't reach third-party apps, and Google ended Gemini CLI sign-in for personal accounts in June 2026. An AI Studio key is the supported way in. To use your Google account, pick an Antigravity model in the model picker (see [plan-models.md](plan-models.md)).
 
 ### Read more
 

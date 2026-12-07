@@ -13,6 +13,7 @@ import { dirname, join, relative } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { ProviderMessage, ProviderStreamEvent } from "@demesne/providers";
+import type { ModelDescriptor } from "@demesne/protocol";
 import type { TurnInference } from "./processor.ts";
 
 export const AGENT_MODEL_PREFIX = "agent:";
@@ -37,6 +38,60 @@ export function agentIdOf(model: string | null | undefined): AgentId | null {
   if (!model?.startsWith(AGENT_MODEL_PREFIX)) return null;
   const id = model.slice(AGENT_MODEL_PREFIX.length);
   return AGENT_KINDS.some((kind) => kind.id === id) ? id as AgentId : null;
+}
+
+/// Pass 281: Claude Code's and Antigravity's models in the main picker. A
+/// chat on one runs that tool (as an agent chat does) with that model, on
+/// your own plan: Anthropic allows Claude plan sign-ins only in Claude Code
+/// and claude.ai, and Google has none for other apps, so their own tools are
+/// how a plan reaches Demesne. Their ids carry the tool's name first.
+export const HARNESS_PREFIX: Readonly<Partial<Record<AgentId, string>>> = { claude: "claude-code/", gemini: "antigravity/" };
+export const HARNESS_NAME: Readonly<Partial<Record<AgentId, string>>> = { claude: "Claude Code", gemini: "Antigravity" };
+/// Claude Code's `--effort` levels.
+export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/// The Claude models Claude Code runs (platform.claude.com models overview,
+/// December 2026). Claude Code has no command that lists them.
+export const CLAUDE_CODE_MODELS: readonly { id: string; name: string; effort: string }[] = [
+  { id: "claude-fable-5-2", name: "Claude Fable 5.2", effort: "high" },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", effort: "medium" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", effort: "high" },
+  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", effort: "medium" },
+];
+
+/// A picker model that runs through an agent tool: which tool, and the
+/// model it is given. Null for any other model.
+export function harnessOf(model: string | null | undefined): { id: AgentId; model: string } | null {
+  for (const [id, prefix] of Object.entries(HARNESS_PREFIX) as [AgentId, string][]) {
+    if (model?.startsWith(prefix)) {
+      const rest = model.slice(prefix.length);
+      return MODEL_NAME.test(rest) ? { id, model: rest } : null;
+    }
+  }
+  return null;
+}
+
+/// Antigravity bakes the thinking level into its ids ("gemini-4-argon-high"):
+/// one picker row per model, its levels on the Thinking groove.
+const AGY_LEVELS = ["minimal", "low", "medium", "high"] as const;
+export function agyGroups(options: AgentModelOption[]): { base: string; name: string; levels: string[] }[] {
+  const groups = new Map<string, { base: string; name: string; levels: string[] }>();
+  for (const option of options) {
+    const match = /^(.*)-(minimal|low|medium|high)$/.exec(option.id);
+    const base = match ? match[1]! : option.id;
+    const name = option.label === option.id ? option.id : option.label.replace(/\s*\((?:minimal|low|medium|high)\)\s*$/i, "").trim();
+    const group = groups.get(base) ?? { base, name, levels: [] };
+    if (match) group.levels.push(match[2]!);
+    groups.set(base, group);
+  }
+  for (const group of groups.values()) group.levels.sort((a, b) => AGY_LEVELS.indexOf(a as never) - AGY_LEVELS.indexOf(b as never));
+  return [...groups.values()];
+}
+
+/// What one turn passes to the tool for a picker model and its thinking level.
+export function harnessChoice(id: AgentId, model: string, level: string | null | undefined, agyIds: string[] = []): AgentChoice {
+  if (id === "claude") return { model, ...(level && (CLAUDE_EFFORTS as readonly string[]).includes(level) ? { level } : {}) };
+  const withLevel = level ? `${model}-${level}` : "";
+  return { model: withLevel && agyIds.includes(withLevel) ? withLevel : model };
 }
 
 /// How far back a chat's earlier words go when an agent joins it without a
@@ -67,7 +122,9 @@ export interface AgentCliOptions {
 /// The tools' own config files are only read, never changed.
 export type AgentEffort = "low" | "medium" | "high";
 export const AGENT_EFFORTS: readonly AgentEffort[] = ["low", "medium", "high"];
-export interface AgentChoice { model?: string; effort?: AgentEffort }
+export interface AgentChoice { model?: string; effort?: AgentEffort;
+  /// Claude Code's own effort (`--effort`), for a chat on one of its models (pass 281).
+  level?: string }
 export interface AgentModelOption { id: string; label: string; note: string }
 /// What an agent runs on, for its profile: your pick, the tool's own
 /// default, the line to show, and what you can pick from.
@@ -127,8 +184,9 @@ export function agyModelList(output: string): AgentModelOption[] {
 export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fresh: boolean } | null, choice: AgentChoice = {}, allow: string[] = []): string[] {
   const model = choice.model && MODEL_NAME.test(choice.model) ? choice.model : null;
   // --allowedTools takes several values: one comma-joined value, before the other flags.
+  const level = id === "claude" && choice.level && (CLAUDE_EFFORTS as readonly string[]).includes(choice.level) ? choice.level : null;
   if (id === "claude") return ["-p", ...(allow.length ? ["--allowedTools", allow.join(",")] : []), "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-    ...(model ? ["--model", model] : []), ...(resume ? [resume.fresh ? "--session-id" : "--resume", resume.id] : []), prompt];
+    ...(model ? ["--model", model] : []), ...(level ? ["--effort", level] : []), ...(resume ? [resume.fresh ? "--session-id" : "--resume", resume.id] : []), prompt];
   if (id === "codex") {
     // Config overrides (-c) hold for `exec resume` too.
     const effort = choice.effort && AGENT_EFFORTS.includes(choice.effort) ? choice.effort : null;
@@ -438,11 +496,13 @@ export class AgentCli {
     this.modelsPath = join(dataDirectory, "agent-models.json");
     this.home = options.home ?? homedir();
     this.whichGiven = Boolean(options.which);
+    this.agyGiven = Boolean(options.agyModels);
     this.agyModels = options.agyModels ?? ((path) => {
       try { return new TextDecoder().decode(Bun.spawnSync([path, "models"], { stdout: "pipe", stderr: "ignore", timeout: 8_000 }).stdout); } catch { return ""; }
     });
   }
   private readonly whichGiven: boolean;
+  private readonly agyGiven: boolean;
   private readonly agyModels: (path: string) => string;
   private agyListed: AgentModelOption[] | null = null;
 
@@ -498,11 +558,7 @@ export class AgentCli {
     const choice = this.choice(id);
     const tool = toolDefault(id, this.home);
     const fromTool = id === "claude" ? "your Claude Code settings" : id === "codex" ? "your Codex config" : "your Antigravity settings";
-    if (id === "gemini" && !this.agyListed?.length) {
-      const path = this.find("agy");
-      this.agyListed = path ? agyModelList(this.agyModels(path)) : [];
-    }
-    const extra = id === "gemini" ? this.agyListed ?? [] : ALIASES[id];
+    const extra = id === "gemini" ? this.agyOptions() : ALIASES[id];
     const fallback: AgentModelOption = { id: "", label: "Tool default", note: tool.model ? `${modelLabel(id, tool.model)}, from ${fromTool}` : `${AGENT_KINDS.find((kind) => kind.id === id)!.name} picks` };
     const listed = id === "codex"
       ? [...new Set([...plan, ...(tool.model ? [tool.model] : []), ...(choice.model ? [choice.model] : [])])].map((slug) => ({ id: slug, label: slug, note: plan.includes(slug) ? "on your Codex plan" : "from your Codex config" }))
@@ -512,6 +568,60 @@ export class AgentCli {
     const named = choice.model ? extra.find((option) => option.id === choice.model)?.label : undefined;
     const label = (named ?? (model ? modelLabel(id, model) : "Tool default")) + (effort ? ` · ${capital(effort)}` : "");
     return { model: choice.model ?? null, effort: choice.effort ?? null, toolModel: tool.model, toolEffort: tool.effort, label, options: [fallback, ...listed], efforts: id === "codex" ? [...AGENT_EFFORTS] : null };
+  }
+
+  /// Pass 281: the picker rows for Claude Code's and Antigravity's models,
+  /// for the tools installed here (and allowed, by `allowed`).
+  harnessModels(allowed: (id: AgentId) => boolean = () => true): ModelDescriptor[] {
+    const rows: ModelDescriptor[] = [];
+    const here = new Set(this.agents().map((agent) => agent.id));
+    if (here.has("claude") && allowed("claude")) for (const model of CLAUDE_CODE_MODELS)
+      rows.push({ id: `${HARNESS_PREFIX.claude}${model.id}`, displayName: model.name, provider: HARNESS_NAME.claude!, contextWindow: 1_000_000, maxOutputTokens: 128_000, reasoningLevels: [...CLAUDE_EFFORTS], defaultReasoningLevel: model.effort });
+    if (here.has("gemini") && allowed("gemini")) {
+      for (const group of agyGroups(this.agyGiven ? this.agyOptions() : this.agyListed ?? [])) rows.push({ id: `${HARNESS_PREFIX.gemini}${group.base}`, displayName: group.name, provider: HARNESS_NAME.gemini!,
+        ...(group.levels.length ? { reasoningLevels: group.levels, defaultReasoningLevel: group.levels.includes("high") ? "high" : group.levels.at(-1)! } : {}) });
+    }
+    return rows;
+  }
+
+  /// The picker rows, once Antigravity has named its models (in the
+  /// background, so the daemon never waits on it; at most `wait` ms here).
+  async harnessModelsSoon(allowed: (id: AgentId) => boolean = () => true, wait = 3_000): Promise<ModelDescriptor[]> {
+    if (!this.agyListed?.length && !this.agyGiven && allowed("gemini")) {
+      const path = this.find("agy");
+      if (path) {
+        this.agyLoading ??= (async () => {
+          try {
+            const child = Bun.spawn([path, "models"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", env: { ...process.env, PATH: toolPath(), NO_COLOR: "1" } });
+            const timer = setTimeout(() => child.kill(), 8_000);
+            const listed = agyModelList(await new Response(child.stdout).text());
+            clearTimeout(timer);
+            if (listed.length) this.agyListed = listed;
+          } catch { /* no list: Antigravity's rows wait for the next look */ }
+          finally { this.agyLoading = null; }
+        })();
+        await Promise.race([this.agyLoading, Bun.sleep(wait)]);
+      }
+    }
+    return this.harnessModels(allowed);
+  }
+  private agyLoading: Promise<void> | null = null;
+
+  /// `agy models`, asked once per daemon (it takes a few seconds).
+  private agyOptions(): AgentModelOption[] {
+    if (!this.agyListed?.length) {
+      const path = this.find("agy");
+      this.agyListed = path ? agyModelList(this.agyModels(path)) : [];
+    }
+    return this.agyListed;
+  }
+
+  /// A chat's turn on one of those models (harnessOf), at its thinking level.
+  harnessInference(model: string, level: string | null | undefined, chatId: string, cwd: string | undefined): TurnInference | null {
+    const harness = harnessOf(model);
+    if (!harness) return null;
+    const choice = harnessChoice(harness.id, harness.model, level, harness.id === "gemini" ? this.agyOptions().map((option) => option.id) : []);
+    return this.inference(harness.id, chatId, cwd, { choice, modelId: model, providerId: HARNESS_NAME[harness.id]! });
   }
 
   /// The agent tools on this machine, looked up each time (one installed
@@ -622,12 +732,14 @@ export class AgentCli {
 
   /// A turn's call to the agent: the engine streams it like a model, and it
   /// never asks for Demesne's tools (the agent runs its own).
-  inference(id: AgentId, chatId: string, cwd: string | undefined): TurnInference {
+  /// `as` runs it for a picker model instead (pass 281): that model and level,
+  /// under the tool's name and the model's id.
+  inference(id: AgentId, chatId: string, cwd: string | undefined, as?: { choice: AgentChoice; modelId: string; providerId: string }): TurnInference {
     const kind = AGENT_KINDS.find((item) => item.id === id)!;
-    const run = (messages: ProviderMessage[], signal: AbortSignal) => this.run(kind, chatId, cwd, messages, signal);
+    const run = (messages: ProviderMessage[], signal: AbortSignal) => this.run(kind, chatId, cwd, messages, signal, as?.choice);
     return Object.freeze({
-      providerId: kind.name,
-      modelId: agentModel(id),
+      providerId: as?.providerId ?? kind.name,
+      modelId: as?.modelId ?? agentModel(id),
       profile: null,
       thinkingEnabled: true,
       preservesPromptCache: false,
@@ -637,7 +749,7 @@ export class AgentCli {
     });
   }
 
-  private async *run(kind: AgentKind, chatId: string, cwd: string | undefined, messages: ProviderMessage[], signal: AbortSignal): AsyncGenerator<ProviderStreamEvent> {
+  private async *run(kind: AgentKind, chatId: string, cwd: string | undefined, messages: ProviderMessage[], signal: AbortSignal, choice = this.choice(kind.id)): AsyncGenerator<ProviderStreamEvent> {
     const path = this.find(kind.command);
     if (!path) throw new Error(`${kind.name} isn't installed on this machine (no \`${kind.command}\` on PATH).`);
     if (!cwd) throw new Error(`${kind.name} works in a project: open one and start it there.`);
@@ -648,7 +760,7 @@ export class AgentCli {
     let root = cwd;
     try { root = realpathSync(cwd); } catch { /* as given */ }
     const allow = kind.id === "gemini" ? agyAllow(root, this.home) : [];
-    const child = this.spawn([path, ...agentArgs(kind.id, prompt, resume, this.choice(kind.id), allow)], cwd);
+    const child = this.spawn([path, ...agentArgs(kind.id, prompt, resume, choice, allow)], cwd);
     const stop = () => child.kill();
     signal.addEventListener("abort", stop, { once: true });
     const stderr = tail(child.stderr);

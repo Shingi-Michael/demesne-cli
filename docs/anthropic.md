@@ -21,7 +21,7 @@ The native Messages adapter asks for automatic five-minute prompt caching. Anthr
 
 ### Why an API key and not a Claude plan
 
-Claude Free, Pro and Max sign-ins are only for Claude Code and claude.ai: Anthropic's Consumer Terms don't allow other tools to use them, so Demesne can't bill a Claude plan the way it bills a Codex plan. To use your Claude plan inside Demesne, run Claude Code as an agent from the sidebar.
+Claude Free, Pro and Max sign-ins are only for Claude Code and claude.ai: Anthropic's Consumer Terms don't allow other tools to use them, so Demesne can't bill a Claude plan the way it bills a Codex plan. To use your Claude plan inside Demesne, pick a Claude Code model in the model picker (see [plan-models.md](plan-models.md)).
 
 ### Read more
 

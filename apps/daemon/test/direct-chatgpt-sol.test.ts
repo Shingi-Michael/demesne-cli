@@ -78,7 +78,7 @@ test("unlisted configured direct Sol preserves Codex history and waits for Demes
     const router = new MultiProviderProcessor([
       new ProviderTurnProcessor(direct, SOL, { maxOutputTokens: 1536 }, undefined, 262_144, undefined, true),
     ], []);
-    const running = app = createDaemonApp({ databasePath, processor: router, agent: { maxModelRounds: 3, maxToolCalls: 6 } });
+    const running = app = createDaemonApp({ databasePath, processor: router, agent: { maxModelRounds: 3, maxToolCalls: 6 }, agentCli: { which: () => null } });
     const client = new DemesneClient({ server: "http://localhost", fetch: ((input, init) =>
       Promise.resolve(running.fetch(new Request(input, init)))) as typeof fetch });
     const models = await client.listModels();

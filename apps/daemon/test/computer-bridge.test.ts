@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { agentArgs, parseAgentLine } from "../src/agent-cli.ts";
+import { AGY_BRIDGE_RULE, agentArgs, agyBridgePlugin, parseAgentLine } from "../src/agent-cli.ts";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BRIDGE_TOOL, ComputerBridge } from "../src/computer-bridge.ts";
 
 function bridge(turn: string | null = "t1") {
@@ -64,4 +67,16 @@ test("codex exec gets the same address as config overrides, called without askin
   expect(args).toContain("mcp_servers.demesne.default_tools_approval_mode=\"approve\"");
   expect(args.at(-1)).toBe("do it");
   expect(agentArgs("codex", "do it", null)).not.toContain("-c");
+});
+
+test("Antigravity finds it as a plugin in Demesne's own folder, allowed by its one rule", () => {
+  const data = mkdtempSync(join(tmpdir(), "agy-bridge-"));
+  const dir = agyBridgePlugin(data, "chat/1", "http://127.0.0.1:7337/v1/mcp/abc");
+  expect(dir.startsWith(join(data, "agy-bridge"))).toBe(true);
+  expect(JSON.parse(readFileSync(join(dir, ".agents", "plugins", "demesne", "mcp_config.json"), "utf8"))).toEqual({ mcpServers: { demesne: { url: "http://127.0.0.1:7337/v1/mcp/abc" } } });
+  const args = agentArgs("gemini", "do it", null, {}, ["read_file(/p)"], "http://127.0.0.1:7337/v1/mcp/abc", dir);
+  expect(args[args.indexOf("--add-dir") + 1]).toBe(dir);
+  expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toEqual({ permissions: { allow: ["read_file(/p)", AGY_BRIDGE_RULE] } });
+  const line = JSON.stringify({ event: "step_update", step_update: { step_type: "tool", state: "DONE", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "demesne_demesne", ToolName: "computer" } } } });
+  expect(parseAgentLine("gemini", line, "/tmp")).toEqual([]);
 });

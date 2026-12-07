@@ -1459,7 +1459,7 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .ap-card.on .ap-name { color: var(--t1); }
 /* Settings › Appearance › Home's sky: each choice is its own picture over the galaxy. */
 .sky-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sky-cards .ap-art { height: 74px; background: #05060a url("assets/milky-way-night.jpg") 18% 40% / cover; }
+.sky-cards .ap-art { height: 74px; background: #05060a url("assets/milky-way-full-night.jpg") 70% 30% / cover; }
 .sky-cards .ap-art img { position: absolute; inset: 6px 8px 6px 30%; width: calc(70% - 8px); height: calc(100% - 12px); object-fit: contain; object-position: right center; }
 
 .us-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 4px; }
@@ -1587,19 +1587,19 @@ html.glass[data-appearance="light"] body.desktop { --rim: rgb(255 255 255 / 0.6)
    it are the same colour at every height. */
 html.glass #desktop-shell { background: linear-gradient(180deg, var(--sheen), transparent 340px), var(--shell-glass, var(--ink)); box-shadow: inset 0 1px 0 var(--rim); }
 html.glass #desktop-shell > :is(.live-app, #desktop-home, #desktop-error) { background: linear-gradient(180deg, var(--sheen), transparent 30%), var(--panel-glass, var(--panel)); box-shadow: 0 0 0 1px var(--rim-edge), inset 0 1px 0 var(--rim), var(--float); }
-/* Milky Way in full screen (pass 275 C). A full-screen Space has nothing behind the window, so the
+/* Milky Way's sky (pass 275 C, in every window since 2026-12-07 so everyone sees the same one). The
    theme brings its own sky for the glass to frost: a ringed planet rising at the lower left, lit from
    behind, with the Milky Way above it (dawn in the light theme). The picture is frosted already and
    pinned to the window (fixed), so the sidebar and the page line up as one sky and nothing is blurred
    while the app runs. The glass is never clearer than 28% (sidebar) and 60% (page) here, so words
    stay easy to read over the sky; a more solid Glass setting still wins. The tints are gradients
    because a colour may only be a background's last layer.
-   Home's own galaxy steps aside and the flagship flies in front of this sky. */
-html.glass.fullscreen:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop { --full-sky: url("assets/milky-way-full-night.jpg"); }
-html.glass.fullscreen[data-theme="demesne-light"] body.desktop { --full-sky: url("assets/milky-way-full-dawn.jpg"); }
-html.glass.fullscreen:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell { background: linear-gradient(180deg, var(--sheen), transparent 340px), linear-gradient(rgb(var(--ink-base) / max(var(--shell-a, 0.325), 0.28)), rgb(var(--ink-base) / max(var(--shell-a, 0.325), 0.28))), var(--full-sky) center / cover fixed, var(--ink); }
-html.glass.fullscreen:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(.live-app, #desktop-home, #desktop-error) { background: linear-gradient(180deg, var(--sheen), transparent 30%), linear-gradient(rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6)), rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6))), var(--full-sky) center / cover fixed, var(--panel); }
-html.glass.fullscreen:is([data-theme="demesne"], [data-theme="demesne-light"]) .mw-sky { opacity: 0; }
+   Home's old galaxy band is gone and the flagship flies in front of this sky. */
+html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) body.desktop { --full-sky: url("assets/milky-way-full-night.jpg"); }
+html[data-theme="demesne-light"] body.desktop { --full-sky: url("assets/milky-way-full-dawn.jpg"); }
+html:is(.glass, :not(.glass)):is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) body.desktop #desktop-shell { background: linear-gradient(180deg, var(--sheen, transparent), transparent 340px), linear-gradient(rgb(var(--ink-base) / max(var(--shell-a, 0.325), 0.28)), rgb(var(--ink-base) / max(var(--shell-a, 0.325), 0.28))), var(--full-sky) center / cover fixed, var(--ink); }
+html:is(.glass, :not(.glass)):is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) body.desktop #desktop-shell > :is(.live-app, #desktop-home, #desktop-error) { background: linear-gradient(180deg, var(--sheen, transparent), transparent 30%), linear-gradient(rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6)), rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6))), var(--full-sky) center / cover fixed, var(--panel); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) .mw-sky { display: none; }
 html.glass body.desktop .answer .markdown { position: relative; isolation: isolate; }
 /* Its soft edge is a spread shadow, not a blur filter: a filter makes every
    answer its own blurred layer, which scrolling repaints, and at full screen
@@ -3582,7 +3582,7 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > .
 .page-edge { display: none; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop { --page-fill: var(--panel, var(--ink)); --edge-ring: var(--panel-edge, var(--hair)); }
 html.glass:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop { --page-fill: linear-gradient(var(--sheen), var(--sheen)), var(--panel-glass, var(--panel)); --edge-ring: var(--rim-edge); }
-html.glass.fullscreen:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop { --page-fill: linear-gradient(var(--sheen), var(--sheen)), linear-gradient(rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6)), rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6))), var(--full-sky) center / cover fixed, var(--panel); }
+html:is(.glass, :not(.glass)):is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop { --page-fill: linear-gradient(var(--sheen, transparent), var(--sheen, transparent)), linear-gradient(rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6)), rgb(var(--ink-deep) / max(var(--panel-a, 0.5), 0.6))), var(--full-sky) center / cover fixed, var(--panel); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > #app.live-app { box-shadow: var(--panel-inset); }
 html.glass:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > #app.live-app { box-shadow: var(--float); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > .live-app > .page-edge { display: block; position: absolute; inset: 0; z-index: 29; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px var(--edge-ring);
@@ -3610,13 +3610,11 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .
    screens, so an unset data-theme counts as Demesne's own. */
 html:not([data-theme]) body.desktop { --blossom: #d5dbf0; }
 html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
-html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { content: ""; position: absolute; inset: 0 0 auto 0; height: clamp(170px, 27%, 300px); z-index: -1; pointer-events: none; border-radius: inherit; opacity: 1; background: url("assets/milky-way-night.jpg") left top / cover no-repeat; -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent); }
-html[data-theme="demesne-light"] #desktop-shell > :is(#desktop-home, #desktop-error)::before { background: url("assets/milky-way-dawn.jpg") left top / cover no-repeat; }
+html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
 /* The browser's home (a new tab, and before the model opens a page): the same sky over the top of the
    page, the logo under it. */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home { position: relative; overflow: hidden; }
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 38%; pointer-events: none; background: url("assets/milky-way-night.jpg") left top / cover no-repeat; -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent); }
-html[data-theme="demesne-light"] .desktop #browser-split.home .bs-home::before { background-image: url("assets/milky-way-dawn.jpg"); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home::before { display: none; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home svg { position: relative; }
 /* Setup: its own bands step back so the page's edge of stars runs across the top. */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #setup, html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #setup header { background: transparent; }

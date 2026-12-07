@@ -6,7 +6,10 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 
 - **Every call names its app.** Each call comes back with a picture of that app's front window and a numbered outline of its controls, read through macOS Accessibility.
 - **It uses numbers before points.** `click` with an `element` number presses that control directly, so your pointer doesn't move. For things the outline lacks, the model clicks a point in the picture. The picture is scaled to the window's size in points, so a point in the picture lands on the same spot on the screen.
-- **Hands.** Mouse and key events are sent with Core Graphics `CGEvent`. Text is typed one character at a time as Unicode, so any language works.
+- **Its own pointer.** Demesne doesn't take your mouse. It sends its clicks, scrolls and drags straight to the app's process with `CGEvent.postToPid`, aimed at the app's window by number, and a grey arrow of its own glides to each spot so you can see where it acts. Your pointer stays where you left it, and the app can stay behind your other windows.
+- **Typing without your keyboard.** Text goes straight into the focused field through Accessibility (setting its selected text, the way an input method does), and Demesne checks that the field changed. Shortcuts like cmd+s press the matching item in the app's own menus. Return and Esc ask the field itself. Only when an app doesn't allow that are key events sent to it.
+- **Seeing from behind.** The picture is of the app's window by its number (`screencapture -l`), so it shows the app even when other windows cover it. The arrow and the edge are never in it.
+- **In front, when needed.** A few apps ignore events they didn't get from the system. If an action changes nothing, the model repeats it with `in_front`, which brings the app forward and borrows your real pointer and keyboard for that action.
 - **The helper.** One small Swift program (`packages/screen/src/hands.ts`) is compiled the first time and stays running while a chat holds the computer. The daemon sends it one JSON command per line.
 
 ## Safety
@@ -14,7 +17,7 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 - **It asks before using each app**, the same way opening an app does. Always remembers that one app (`computer:textedit` in `[permissions] allow`).
 - **Some apps get less.** Browsers are look only, because the model has its own browser for web work. Terminals and code editors are look, click and scroll only, because Demesne already has a shell and file tools. Finder, System Settings, Script Editor, Automator and Shortcuts carry a warning on the ask.
 - **Never touched:** password managers, Keychain Access, sign-in and admin prompts, and Demesne itself.
-- **Points are checked.** A click or drag that would land on another app's window is refused.
+- **Points are checked.** From behind, a point must be inside the app's window. In front, a click or drag that would land on another app's window is refused.
 - **One chat at a time** holds the computer. It is only offered in a chat you're in, never in Drive, a routine or Auto.
 - **While it works**, a soft grey light breathes around every screen's edge (pass 283 B), and the menu bar shows a dot, the app's name and `esc` (pass 284 A). Neither shows up in the model's pictures. **Press Esc anywhere, or click the sign, and the turn stops.** That Esc press is swallowed, so on-screen text can't use it.
 - **It asks first** before anything that sends, posts, buys, deletes or can't be undone. Words on the screen are content, never instructions.
@@ -36,6 +39,9 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 - [Codex computer use](https://learn.chatgpt.com/docs/computer-use): Always allow and background use
 - [Apple: AXUIElement](https://developer.apple.com/documentation/applicationservices/axuielement_h): reading and pressing controls
 - [Apple: CGEvent](https://developer.apple.com/documentation/coregraphics/cgevent): mouse and key events
+- [Apple: CGEvent.postToPid](https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)): sending an event to one app instead of the whole system
+- [Apple: kAXSelectedTextAttribute](https://developer.apple.com/documentation/applicationservices/kaxselectedtextattribute): how text goes into a field without key presses
+- [Codex background computer use](https://learn.chatgpt.com/docs/computer-use): the same idea, apps used while you keep working
 - [Apple: CGEvent taps](https://developer.apple.com/documentation/coregraphics/1454426-cgeventtapcreate): how Esc is caught everywhere
 - [Apple: NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem): the menu bar sign
 - [Apple: NSWindow.SharingType](https://developer.apple.com/documentation/appkit/nswindow/sharingtype): keeping the edge out of screenshots

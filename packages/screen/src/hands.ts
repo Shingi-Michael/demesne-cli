@@ -1,11 +1,13 @@
 /// Demesne's hands on the Mac (pass 283, sign from pass 284 A). A Swift
 /// helper that stays running while a chat uses the computer: it looks at an
 /// app's front window through Accessibility (a numbered outline of its
-/// controls), clicks, types, presses keys and scrolls with CGEvent, and
-/// draws the soft grey edge around every screen plus a small sign in the
-/// menu bar. Esc anywhere, or a click on the sign, stops it. Pictures come
-/// from screencapture, scaled to the window's own points so a point in the
-/// picture is a point on the screen.
+/// controls), and acts with its own pointer: clicks, scrolls and keys go
+/// straight to the app's process (CGEvent postToPid) while a grey arrow shows
+/// where, text goes in through Accessibility, so the person keeps their own
+/// pointer and keyboard. It draws the soft grey edge around every screen plus
+/// a small sign in the menu bar. Esc anywhere, or a click on the sign, stops
+/// it. Pictures are of the window by number (screencapture -l), scaled to the
+/// window's own points so a point in the picture is a point on the screen.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -167,6 +169,7 @@ func hideSign() {
   edges.forEach { $0.orderOut(nil) }
   edges = []
   if let shown = item { NSStatusBar.system.removeStatusItem(shown); item = nil }
+  hideGhost()
   if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
 }
 
@@ -308,13 +311,34 @@ func element(_ pid: pid_t, _ number: Int) throws -> AXUIElement {
   return list[number - 1]
 }
 
-// ── Mouse and keys ──────────────────────────────────────────────────────
+// ── Where events go ─────────────────────────────────────────────────────
 
 let source = CGEventSource(stateID: .hidSystemState)
-func post(_ event: CGEvent?) {
-  guard let e = event else { return }
-  e.setIntegerValueField(.eventSourceUserData, value: MARK)
-  e.post(tap: .cghidEventTap)
+// Fields 91 and 92 of a mouse event name the window under the pointer;
+// set, the app takes the event as aimed at that window.
+let WINDOW_UNDER = unsafeBitCast(UInt32(91), to: CGEventField.self)
+let WINDOW_TAKES = unsafeBitCast(UInt32(92), to: CGEventField.self)
+
+/// Demesne's own hand. Normally its events go straight to the app's process
+/// and window, so the person keeps their pointer and keyboard and the app
+/// can stay behind other windows. In front, they go through the system like
+/// the person's own mouse and keyboard: the app comes forward and the real
+/// pointer moves (for the few apps that ignore events they didn't get from
+/// the system).
+struct Hand {
+  let pid: pid_t
+  let window: CGWindowID
+  let front: Bool
+  func send(_ event: CGEvent?) {
+    guard let e = event else { return }
+    e.setIntegerValueField(.eventSourceUserData, value: MARK)
+    if front { e.post(tap: .cghidEventTap); return }
+    if window != 0 && e.type != .keyDown && e.type != .keyUp && e.type != .flagsChanged {
+      e.setIntegerValueField(WINDOW_UNDER, value: Int64(window))
+      e.setIntegerValueField(WINDOW_TAKES, value: Int64(window))
+    }
+    e.postToPid(pid)
+  }
 }
 
 /// A mouse event with no modifier keys held, whatever the keyboard last said.
@@ -324,7 +348,83 @@ func mouse(_ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left) 
   return event
 }
 
+// ── Demesne's own pointer: a grey arrow that goes where it acts ─────────
+
+final class GhostView: NSView {
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    let h = frame.height
+    let corners: [(CGFloat, CGFloat)] = [(0, 0), (0, 16), (4, 12.5), (7, 19), (9.5, 18), (6.5, 11.5), (11.5, 11.5)]
+    let path = CGMutablePath()
+    for (n, corner) in corners.enumerated() {
+      let p = CGPoint(x: corner.0 + 3, y: h - 3 - corner.1)
+      if n == 0 { path.move(to: p) } else { path.addLine(to: p) }
+    }
+    path.closeSubpath()
+    let arrow = CAShapeLayer()
+    arrow.path = path
+    arrow.fillColor = NSColor(calibratedWhite: 0.45, alpha: 0.92).cgColor
+    arrow.strokeColor = NSColor(calibratedWhite: 1, alpha: 0.95).cgColor
+    arrow.lineWidth = 1.3
+    arrow.lineJoin = .round
+    arrow.shadowColor = NSColor.black.cgColor
+    arrow.shadowOpacity = 0.25
+    arrow.shadowRadius = 1.5
+    arrow.shadowOffset = CGSize(width: 0, height: -1)
+    layer?.addSublayer(arrow)
+  }
+  required init?(coder: NSCoder) { return nil }
+}
+
+var ghost: NSPanel?
+let GHOST = CGSize(width: 22, height: 26)
+
+/// The arrow's tip sits at a point given in screen points from the top left.
+func ghostFrame(_ p: CGPoint) -> NSRect {
+  let top = NSScreen.screens.first?.frame.height ?? 0
+  return NSRect(x: p.x - 3, y: top - p.y - (GHOST.height - 3), width: GHOST.width, height: GHOST.height)
+}
+
+func ghostTo(_ p: CGPoint) {
+  if let shown = ghost {
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.22
+      context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      shown.animator().setFrame(ghostFrame(p), display: true)
+    }
+    pause(0.24)
+    return
+  }
+  let panel = NSPanel(contentRect: ghostFrame(p), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  panel.isOpaque = false
+  panel.backgroundColor = .clear
+  panel.hasShadow = false
+  panel.ignoresMouseEvents = true
+  panel.level = .screenSaver
+  panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+  // Like the edge, never in a picture.
+  panel.sharingType = .none
+  panel.isReleasedWhenClosed = false
+  panel.contentView = GhostView(frame: NSRect(origin: .zero, size: GHOST))
+  panel.alphaValue = 0
+  panel.orderFrontRegardless()
+  NSAnimationContext.runAnimationGroup { context in context.duration = 0.15; panel.animator().alphaValue = 1 }
+  ghost = panel
+  pause(0.16)
+}
+
+func hideGhost() { ghost?.orderOut(nil); ghost = nil }
+
+// ── Checking where a point is ───────────────────────────────────────────
+
 let SYSTEM_OVERLAYS: Set<String> = ["Dock", "Window Server", "SystemUIServer", "Control Center", "Notification Center", "WindowManager", "Spotlight", "Wallpaper"]
+
+func boundsRect(_ w: [String: Any]) -> CGRect {
+  let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+  return CGRect(x: (b["X"] as? NSNumber)?.doubleValue ?? 0, y: (b["Y"] as? NSNumber)?.doubleValue ?? 0,
+                width: (b["Width"] as? NSNumber)?.doubleValue ?? 0, height: (b["Height"] as? NSNumber)?.doubleValue ?? 0)
+}
 
 /// Whose window is under a point, front to back, past Demesne's own light.
 func ownerAt(_ point: CGPoint) -> (pid: pid_t, name: String)? {
@@ -335,9 +435,7 @@ func ownerAt(_ point: CGPoint) -> (pid: pid_t, name: String)? {
     let layer = w[kCGWindowLayer as String] as? Int ?? 0
     if layer < 0 || layer >= 1000 { continue }
     if let alpha = w[kCGWindowAlpha as String] as? Double, alpha < 0.05 { continue }
-    let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
-    let rect = CGRect(x: (b["X"] as? NSNumber)?.doubleValue ?? 0, y: (b["Y"] as? NSNumber)?.doubleValue ?? 0,
-                      width: (b["Width"] as? NSNumber)?.doubleValue ?? 0, height: (b["Height"] as? NSNumber)?.doubleValue ?? 0)
+    let rect = boundsRect(w)
     let owner = w[kCGWindowOwnerName as String] as? String ?? "another app"
     // The Dock and other system parts keep see-through windows the size of
     // the whole screen above every app; they don't take clicks there.
@@ -347,10 +445,20 @@ func ownerAt(_ point: CGPoint) -> (pid: pid_t, name: String)? {
   return nil
 }
 
-func checkPoint(_ point: CGPoint, _ app: NSRunningApplication) throws {
-  guard let owner = ownerAt(point) else { throw Fail(message: "nothing of \(app.localizedName ?? "that app") is at \(Int(point.x)),\(Int(point.y))") }
-  if owner.pid != app.processIdentifier { throw Fail(message: "that point is over \(owner.name), not \(app.localizedName ?? "the app"); Demesne only acts in the app it was allowed") }
+/// In front, the point must be over the app (the click goes to whatever is
+/// there). Otherwise it goes to the app's window only, so it must be inside it.
+func checkPoint(_ point: CGPoint, _ app: NSRunningApplication, _ hand: Hand) throws {
+  let name = app.localizedName ?? "the app"
+  if !hand.front {
+    guard let frame = windowFrames[app.processIdentifier] else { throw Fail(message: "look at \(name) first") }
+    if !frame.insetBy(dx: -1, dy: -1).contains(point) { throw Fail(message: "that point is outside \(name)'s window; pick one inside it") }
+    return
+  }
+  guard let owner = ownerAt(point) else { throw Fail(message: "nothing of \(name) is at \(Int(point.x)),\(Int(point.y))") }
+  if owner.pid != app.processIdentifier { throw Fail(message: "that point is over \(owner.name), not \(name); Demesne only acts in the app it was allowed") }
 }
+
+// ── Keys ────────────────────────────────────────────────────────────────
 
 let MODIFIERS: [String: CGEventFlags] = [
   "cmd": .maskCommand, "command": .maskCommand, "shift": .maskShift, "option": .maskAlternate, "alt": .maskAlternate,
@@ -365,105 +473,188 @@ let KEYS: [String: CGKeyCode] = [
   "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111, "home": 115, "pageup": 116,
   "forwarddelete": 117, "end": 119, "pagedown": 121, "left": 123, "right": 124, "down": 125, "up": 126,
 ]
+let MODIFIER_KEYS: [String: CGKeyCode] = ["cmd": 55, "command": 55, "shift": 56, "option": 58, "alt": 58, "ctrl": 59, "control": 59, "fn": 63]
 
-func tapKey(_ code: CGKeyCode, _ flags: CGEventFlags) {
+func tapKey(_ hand: Hand, _ code: CGKeyCode, _ flags: CGEventFlags) {
   let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
   down?.flags = flags
-  post(down)
+  hand.send(down)
   let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
   up?.flags = flags
-  post(up)
+  hand.send(up)
   pause(0.02)
 }
 
-let MODIFIER_KEYS: [String: CGKeyCode] = ["cmd": 55, "command": 55, "shift": 56, "option": 58, "alt": 58, "ctrl": 59, "control": 59, "fn": 63]
-
 /// A modifier key itself going down or up, so the system's own idea of which
 /// modifiers are held stays true (a Cmd left "held" turns later clicks into Cmd-clicks).
-func modifierKey(_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
+func modifierKey(_ hand: Hand, _ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags) {
   let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
   event?.type = .flagsChanged
   event?.flags = flags
-  post(event)
+  hand.send(event)
 }
 
-func pressKeys(_ combo: String) throws {
-  for chord in combo.lowercased().split(separator: " ") {
+func focusedElement(_ pid: pid_t) -> AXUIElement? {
+  let app = AXUIElementCreateApplication(pid)
+  guard let f = attribute(app, kAXFocusedUIElementAttribute), CFGetTypeID(f) == AXUIElementGetTypeID() else { return nil }
+  return (f as! AXUIElement)
+}
+
+/// Asks the focused control to do something itself (AXConfirm is Return in a field).
+func focusedPerform(_ pid: pid_t, _ action: String) -> Bool {
+  guard let e = focusedElement(pid) else { return false }
+  var names: CFArray?
+  AXUIElementCopyActionNames(e, &names)
+  guard ((names as? [String]) ?? []).contains(action) else { return false }
+  return AXUIElementPerformAction(e, action as CFString) == .success
+}
+
+/// The menu item a shortcut belongs to, so cmd+s can be pressed in the app's
+/// own menus while the app stays in the background.
+func menuItem(_ pid: pid_t, _ key: String, _ flags: CGEventFlags) -> AXUIElement? {
+  guard flags.contains(.maskCommand), key.count == 1 else { return nil }
+  let app = AXUIElementCreateApplication(pid)
+  guard let bar = attribute(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
+  var want = 0
+  if flags.contains(.maskShift) { want |= 1 }
+  if flags.contains(.maskAlternate) { want |= 2 }
+  if flags.contains(.maskControl) { want |= 4 }
+  var found: AXUIElement?
+  var seen = 0
+  func walk(_ e: AXUIElement, _ depth: Int) {
+    if found != nil || depth > 6 || seen > 4000 { return }
+    seen += 1
+    if text(e, kAXRoleAttribute) == "AXMenuItem" {
+      let char = (attribute(e, "AXMenuItemCmdChar") as? String ?? "").lowercased()
+      if char == key, let mods = attribute(e, "AXMenuItemCmdModifiers") as? NSNumber, mods.intValue == want { found = e; return }
+    }
+    if let kids = attribute(e, kAXChildrenAttribute) as? [AXUIElement] { for kid in kids { walk(kid, depth + 1) } }
+  }
+  walk(bar as! AXUIElement, 0)
+  return found
+}
+
+/// Presses keys; says how each chord went (a menu item, the control itself, or key events).
+func pressKeys(_ hand: Hand, _ combo: String) throws -> [String] {
+  var hows: [String] = []
+  for chord in combo.lowercased().split(separator: " ").map(String.init) {
     var flags = CGEventFlags()
     var held: [(CGKeyCode, CGEventFlags)] = []
     var key: CGKeyCode?
+    var word = ""
     for part in chord.split(separator: "+", omittingEmptySubsequences: false).map(String.init) {
-      let word = part.isEmpty ? "+" : part
-      if let flag = MODIFIERS[word] { flags.insert(flag); held.append((MODIFIER_KEYS[word] ?? 55, flag)) }
-      else if let code = KEYS[word] { key = code }
-      else { throw Fail(message: "\(word) isn't a key Demesne knows; use names like cmd+s, return, tab, escape, up, f5") }
+      let name = part.isEmpty ? "+" : part
+      if let flag = MODIFIERS[name] { flags.insert(flag); held.append((MODIFIER_KEYS[name] ?? 55, flag)) }
+      else if let code = KEYS[name] { key = code; word = name }
+      else { throw Fail(message: "\(name) isn't a key Demesne knows; use names like cmd+s, return, tab, escape, up, f5") }
     }
     guard let code = key else { throw Fail(message: "\(chord) has no key besides modifiers") }
     if halted { throw Fail(message: "stopped") }
+    if !hand.front {
+      if let item = menuItem(hand.pid, word, flags) {
+        if let enabled = attribute(item, kAXEnabledAttribute) as? Bool, !enabled { throw Fail(message: "\(chord) is dimmed in the app's menus right now") }
+        if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { hows.append("menu \"\(text(item, kAXTitleAttribute))\""); pause(0.05); continue }
+      }
+      let own = ["return": "AXConfirm", "enter": "AXConfirm", "escape": "AXCancel", "esc": "AXCancel"]
+      if held.isEmpty, let action = own[word], focusedPerform(hand.pid, action) { hows.append(word); continue }
+    }
     var now = CGEventFlags()
-    for (modifier, flag) in held { now.insert(flag); modifierKey(modifier, true, now) }
-    tapKey(code, flags)
-    for (modifier, flag) in held.reversed() { now.remove(flag); modifierKey(modifier, false, now) }
+    for (modifier, flag) in held { now.insert(flag); modifierKey(hand, modifier, true, now) }
+    tapKey(hand, code, flags)
+    for (modifier, flag) in held.reversed() { now.remove(flag); modifierKey(hand, modifier, false, now) }
+    hows.append("keys")
     pause(0.02)
   }
+  return hows
 }
 
-func typeText(_ words: String) throws {
+/// Types into the focused control by setting its selected text, as an input
+/// method does: no key events, the app can stay behind. Checked: the
+/// control's value must change. False when the control doesn't allow it.
+func axInsert(_ hand: Hand, _ words: String) throws -> Bool {
+  guard let field = focusedElement(hand.pid) else { return false }
+  var settable: DarwinBoolean = false
+  guard AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success, settable.boolValue else { return false }
+  // A text area takes newlines; in a one-line field a newline is Return.
+  let parts = text(field, kAXRoleAttribute) == "AXTextArea" ? [words] : words.components(separatedBy: "\n")
+  var checked = false
+  for (n, part) in parts.enumerated() {
+    if halted { throw Fail(message: "stopped") }
+    if n > 0 && !focusedPerform(hand.pid, "AXConfirm") { tapKey(hand, 36, CGEventFlags()) }
+    if part.isEmpty { continue }
+    let before = attribute(field, kAXValueAttribute) as? String
+    if AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, part as CFString) != .success { return checked }
+    if !checked {
+      if (attribute(field, kAXValueAttribute) as? String) == before { return false }
+      checked = true
+    }
+  }
+  return true
+}
+
+func typeText(_ hand: Hand, _ words: String) throws {
   for character in words {
     if halted { throw Fail(message: "stopped") }
-    if character == "\n" || character == "\r\n" { tapKey(36, CGEventFlags()); continue }
-    if character == "\t" { tapKey(48, CGEventFlags()); continue }
+    if character == "\n" || character == "\r\n" { tapKey(hand, 36, CGEventFlags()); continue }
+    if character == "\t" { tapKey(hand, 48, CGEventFlags()); continue }
     let units = Array(String(character).utf16)
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
       event?.flags = CGEventFlags()
       event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-      post(event)
+      hand.send(event)
     }
     pause(0.006)
   }
 }
 
-func click(_ point: CGPoint, _ button: String, _ count: Int) {
+// ── Mouse ───────────────────────────────────────────────────────────────
+
+func click(_ hand: Hand, _ point: CGPoint, _ button: String, _ count: Int) {
   let kinds: (CGEventType, CGEventType, CGMouseButton) = button == "right" ? (.rightMouseDown, .rightMouseUp, .right)
     : button == "middle" ? (.otherMouseDown, .otherMouseUp, .center) : (.leftMouseDown, .leftMouseUp, .left)
-  post(mouse(.mouseMoved, point))
+  if !hand.front { ghostTo(point) }
+  hand.send(mouse(.mouseMoved, point))
   pause(0.06)
   for n in 1...max(1, min(count, 3)) {
     let down = mouse(kinds.0, point, kinds.2)
     down?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
-    post(down)
+    hand.send(down)
     // A press, like a finger's: apps that track the button see it held.
     pause(0.05)
     let up = mouse(kinds.1, point, kinds.2)
     up?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
-    post(up)
+    hand.send(up)
     pause(0.04)
   }
 }
 
-func drag(_ from: CGPoint, _ to: CGPoint) {
-  post(mouse(.mouseMoved, from))
+func drag(_ hand: Hand, _ from: CGPoint, _ to: CGPoint) {
+  if !hand.front { ghostTo(from) }
+  hand.send(mouse(.mouseMoved, from))
   pause(0.05)
-  post(mouse(.leftMouseDown, from))
+  hand.send(mouse(.leftMouseDown, from))
   pause(0.05)
   for step in 1...16 {
     let t = CGFloat(step) / 16
     let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
-    post(mouse(.leftMouseDragged, p))
+    hand.send(mouse(.leftMouseDragged, p))
+    if !hand.front { ghost?.setFrame(ghostFrame(p), display: true) }
     pause(0.015)
   }
-  post(mouse(.leftMouseUp, to))
+  hand.send(mouse(.leftMouseUp, to))
 }
 
-func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int) {
-  post(mouse(.mouseMoved, point))
+func scroll(_ hand: Hand, _ point: CGPoint, _ dx: Int, _ dy: Int) {
+  if !hand.front { ghostTo(point) }
+  hand.send(mouse(.mouseMoved, point))
   pause(0.05)
   for _ in 0..<max(abs(dx), abs(dy)) {
     if halted { return }
     let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2,
                         wheel1: Int32(dy == 0 ? 0 : (dy > 0 ? -3 : 3)), wheel2: Int32(dx == 0 ? 0 : (dx > 0 ? -3 : 3)), wheel3: 0)
-    post(event)
+    event?.location = point
+    hand.send(event)
     pause(0.03)
   }
 }
@@ -473,18 +664,65 @@ func point(_ command: [String: Any], _ x: String = "x", _ y: String = "y") throw
   return CGPoint(x: px, y: py)
 }
 
+// ── Windows by number, for pictures and for aiming events ───────────────
+
+@_silgen_name("_AXUIElementGetWindow")
+func axWindowNumber(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+var windowIds: [pid_t: CGWindowID] = [:]
+
+func windowNumber(_ pid: pid_t, _ window: AXUIElement, _ bounds: CGRect) -> CGWindowID {
+  var id: CGWindowID = 0
+  if axWindowNumber(window, &id) == .success && id != 0 { return id }
+  let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+  for w in list where (w[kCGWindowOwnerPID as String] as? Int32) == pid && (w[kCGWindowLayer as String] as? Int ?? 0) == 0 {
+    let r = boundsRect(w)
+    if abs(r.minX - bounds.minX) < 4 && abs(r.minY - bounds.minY) < 4 && abs(r.width - bounds.width) < 4 && abs(r.height - bounds.height) < 4 {
+      return CGWindowID((w[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0)
+    }
+  }
+  return 0
+}
+
+func onScreen(_ id: CGWindowID) -> Bool {
+  let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] ?? []
+  return (info.first?[kCGWindowIsOnscreen as String] as? Bool) ?? false
+}
+
+/// The hand for a command. In the background it needs the window from the
+/// last look; an app whose window couldn't be found by number is used in front.
+func handFor(_ app: NSRunningApplication, _ command: [String: Any]) throws -> Hand {
+  let pid = app.processIdentifier
+  var front = command["front"] as? Bool ?? false
+  guard let id = windowIds[pid] else { throw Fail(message: "look at \(app.localizedName ?? "the app") first") }
+  if id == 0 { front = true }
+  if front { bringForward(app) }
+  return Hand(pid: pid, window: id, front: front)
+}
+
 // ── Commands ────────────────────────────────────────────────────────────
 
-func look(_ app: NSRunningApplication) throws -> [String: Any] {
-  bringForward(app)
-  pause(0.15)
-  guard let window = frontWindow(app.processIdentifier), let bounds = frameOf(window) else {
+func look(_ app: NSRunningApplication, _ front: Bool) throws -> [String: Any] {
+  let pid = app.processIdentifier
+  if front { bringForward(app); pause(0.15) } else if app.isHidden { app.unhide(); pause(0.2) }
+  var found = frontWindow(pid).flatMap { w in frameOf(w).map { (w, $0) } }
+  var id = found.map { windowNumber(pid, $0.0, $0.1) } ?? 0
+  // A window on another Space, or minimised, can't be pictured from behind.
+  if !front && (found == nil || id == 0 || !onScreen(id)) {
+    bringForward(app)
+    pause(0.2)
+    found = frontWindow(pid).flatMap { w in frameOf(w).map { (w, $0) } }
+    id = found.map { windowNumber(pid, $0.0, $0.1) } ?? 0
+  }
+  guard let pair = found else {
     throw Fail(message: "\(app.localizedName ?? "That app") has no window open; open one (key cmd+n, or open with a file) and look again")
   }
-  let lines = outline(app.processIdentifier, window, bounds)
-  return ["app": app.localizedName ?? "", "pid": app.processIdentifier, "title": text(window, kAXTitleAttribute),
+  let (window, bounds) = pair
+  windowIds[pid] = id
+  let lines = outline(pid, window, bounds)
+  return ["app": app.localizedName ?? "", "pid": pid, "title": text(window, kAXTitleAttribute), "window": Int(id),
           "x": bounds.origin.x, "y": bounds.origin.y, "width": bounds.width, "height": bounds.height,
-          "front": frontPid() == app.processIdentifier, "outline": lines]
+          "front": frontPid() == pid, "outline": lines]
 }
 
 func handle(_ command: [String: Any]) throws -> [String: Any] {
@@ -504,76 +742,87 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     hideSign()
     return ["sign": false]
   case "look":
-    return try look(try target(command))
+    return try look(try target(command), command["front"] as? Bool ?? false)
   case "press":
     let app = try target(command)
-    bringForward(app)
+    let hand = try handFor(app, command)
     let e = try element(app.processIdentifier, (command["element"] as? NSNumber)?.intValue ?? 0)
     var names: CFArray?
     AXUIElementCopyActionNames(e, &names)
     let actions = (names as? [String]) ?? []
     let button = command["button"] as? String ?? "left"
     let count = (command["clicks"] as? NSNumber)?.intValue ?? 1
-    if button == "left" && count == 1 && actions.contains(kAXPressAction) && AXUIElementPerformAction(e, kAXPressAction as CFString) == .success {
-      return ["how": "pressed"]
+    let middle = try? visibleMiddle(app.processIdentifier, e)
+    if button == "left" && count == 1 && actions.contains(kAXPressAction) {
+      if !hand.front, let p = middle { ghostTo(p) }
+      if AXUIElementPerformAction(e, kAXPressAction as CFString) == .success { return ["how": "pressed"] }
     }
-    if button == "right" && actions.contains(kAXShowMenuAction) && AXUIElementPerformAction(e, kAXShowMenuAction as CFString) == .success {
-      return ["how": "menu"]
+    if button == "right" && actions.contains(kAXShowMenuAction) {
+      if !hand.front, let p = middle { ghostTo(p) }
+      if AXUIElementPerformAction(e, kAXShowMenuAction as CFString) == .success { return ["how": "menu"] }
     }
     let p = try visibleMiddle(app.processIdentifier, e)
-    try checkPoint(p, app)
-    click(p, button, count)
-    return ["how": "clicked", "x": p.x, "y": p.y]
+    try checkPoint(p, app, hand)
+    click(hand, p, button, count)
+    return ["how": "clicked", "x": p.x, "y": p.y, "front": hand.front]
   case "focus":
     let app = try target(command)
-    bringForward(app)
+    let hand = try handFor(app, command)
     let e = try element(app.processIdentifier, (command["element"] as? NSNumber)?.intValue ?? 0)
+    if !hand.front, let p = try? visibleMiddle(app.processIdentifier, e) { ghostTo(p) }
     if AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue) != .success {
       let p = try visibleMiddle(app.processIdentifier, e)
-      try checkPoint(p, app)
-      click(p, "left", 1)
+      try checkPoint(p, app, hand)
+      click(hand, p, "left", 1)
     }
     return ["focused": true]
   case "click":
     let app = try target(command)
-    bringForward(app)
+    let hand = try handFor(app, command)
     let p = try point(command)
-    try checkPoint(p, app)
-    click(p, command["button"] as? String ?? "left", (command["clicks"] as? NSNumber)?.intValue ?? 1)
-    return ["clicked": true]
+    try checkPoint(p, app, hand)
+    click(hand, p, command["button"] as? String ?? "left", (command["clicks"] as? NSNumber)?.intValue ?? 1)
+    return ["clicked": true, "front": hand.front]
   case "move":
     let app = try target(command)
-    bringForward(app)
+    let hand = try handFor(app, command)
     let p = try point(command)
-    try checkPoint(p, app)
-    post(mouse(.mouseMoved, p))
-    return ["moved": true]
+    try checkPoint(p, app, hand)
+    if !hand.front { ghostTo(p) }
+    hand.send(mouse(.mouseMoved, p))
+    return ["moved": true, "front": hand.front]
   case "drag":
     let app = try target(command)
-    bringForward(app)
+    let hand = try handFor(app, command)
     let from = try point(command), to = try point(command, "to_x", "to_y")
-    try checkPoint(from, app)
-    drag(from, to)
-    return ["dragged": true]
+    try checkPoint(from, app, hand)
+    if !hand.front { try checkPoint(to, app, hand) }
+    drag(hand, from, to)
+    return ["dragged": true, "front": hand.front]
   case "scroll":
     let app = try target(command)
-    bringForward(app)
+    let hand = try handFor(app, command)
     let p = try point(command)
-    try checkPoint(p, app)
-    scroll(p, (command["dx"] as? NSNumber)?.intValue ?? 0, (command["dy"] as? NSNumber)?.intValue ?? 0)
-    return ["scrolled": true]
+    try checkPoint(p, app, hand)
+    scroll(hand, p, (command["dx"] as? NSNumber)?.intValue ?? 0, (command["dy"] as? NSNumber)?.intValue ?? 0)
+    return ["scrolled": true, "front": hand.front]
   case "type":
     let app = try target(command)
-    bringForward(app)
-    if frontPid() != app.processIdentifier { throw Fail(message: "\(app.localizedName ?? "the app") didn't come to the front, so nothing was typed") }
-    try typeText(command["text"] as? String ?? "")
-    return ["typed": true]
+    let hand = try handFor(app, command)
+    let words = command["text"] as? String ?? ""
+    if hand.front {
+      if frontPid() != app.processIdentifier { throw Fail(message: "\(app.localizedName ?? "the app") didn't come to the front, so nothing was typed") }
+      try typeText(hand, words)
+      return ["typed": true, "how": "keys", "front": true]
+    }
+    if try axInsert(hand, words) { return ["typed": true, "how": "inserted", "front": false] }
+    try typeText(hand, words)
+    return ["typed": true, "how": "sent", "front": false]
   case "key":
     let app = try target(command)
-    bringForward(app)
-    if frontPid() != app.processIdentifier { throw Fail(message: "\(app.localizedName ?? "the app") didn't come to the front, so no keys were pressed") }
-    try pressKeys(command["keys"] as? String ?? "")
-    return ["pressed": true]
+    let hand = try handFor(app, command)
+    if hand.front && frontPid() != app.processIdentifier { throw Fail(message: "\(app.localizedName ?? "the app") didn't come to the front, so no keys were pressed") }
+    return ["pressed": true, "how": try pressKeys(hand, command["keys"] as? String ?? ""), "front": hand.front]
   default:
     throw Fail(message: "unknown command \(action)")
   }
@@ -683,22 +932,35 @@ export class MacHands {
   close() { this.child?.stdin.end(); this.child?.kill(); this.child = null; }
 }
 
-/// A picture of part of the screen in points: screencapture takes it at the
-/// screen's own pixels, sips scales it to the window's size in points (and
-/// further, down to `longest`, for a very large window). `scale` is the
-/// picture's pixels per point.
-export async function regionPicture(bounds: HandsBounds, options: ScreenOptions & { longest?: number } = {}): Promise<{ png: Uint8Array; width: number; height: number; scale: number }> {
+type Picture = { png: Uint8Array; width: number; height: number; scale: number };
+
+/// screencapture with the given arguments, then sips scales the picture to
+/// the window's size in points (and further, down to `longest`, for a very
+/// large window). `scale` is the picture's pixels per point.
+async function capture(args: string[], bounds: HandsBounds, options: ScreenOptions & { longest?: number }): Promise<Picture> {
   const run = options.run ?? runCommand;
   const root = await mkdtemp(join(tmpdir(), "demesne-hands-"));
   try {
-    const file = join(root, "region.png");
-    const x = Math.round(bounds.x), y = Math.round(bounds.y), width = Math.max(1, Math.round(bounds.width)), height = Math.max(1, Math.round(bounds.height));
-    const shot = await run("/usr/sbin/screencapture", ["-x", `-R${x},${y},${width},${height}`, "-t", "png", file], { signal: options.signal, timeoutMs: 30_000 });
+    const file = join(root, "picture.png");
+    const shot = await run("/usr/sbin/screencapture", ["-x", ...args, "-t", "png", file], { signal: options.signal, timeoutMs: 30_000 });
     if (shot.code !== 0 || !existsSync(file)) throw new Error(`Couldn't picture the screen. Allow Demesne under System Settings › Privacy & Security › Screen & System Audio Recording, then try again.`);
+    const width = Math.max(1, Math.round(bounds.width)), height = Math.max(1, Math.round(bounds.height));
     const longest = options.longest ?? 1568;
     const scale = Math.min(1, longest / Math.max(width, height));
     const outWidth = Math.max(1, Math.round(width * scale)), outHeight = Math.max(1, Math.round(height * scale));
     await run("/usr/bin/sips", ["-z", String(outHeight), String(outWidth), file], { signal: options.signal, timeoutMs: 30_000 });
     return { png: await readFile(file), width: outWidth, height: outHeight, scale: outWidth / width };
   } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+/// A picture of part of the screen, whatever is on top there.
+export function regionPicture(bounds: HandsBounds, options: ScreenOptions & { longest?: number } = {}): Promise<Picture> {
+  const x = Math.round(bounds.x), y = Math.round(bounds.y), width = Math.max(1, Math.round(bounds.width)), height = Math.max(1, Math.round(bounds.height));
+  return capture([`-R${x},${y},${width},${height}`], bounds, options);
+}
+
+/// A picture of one window by its number, even behind other windows, with
+/// no shadow: what Demesne sees while it works in the background.
+export function windowPicture(window: number, bounds: HandsBounds, options: ScreenOptions & { longest?: number } = {}): Promise<Picture> {
+  return capture(["-o", `-l${Math.round(window)}`], bounds, options);
 }

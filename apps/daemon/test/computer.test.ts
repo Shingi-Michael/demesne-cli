@@ -8,21 +8,24 @@ import type { StructuredToolResult } from "../src/artifacts.ts";
 /// A fake Mac: TextEdit's window at 100,50, 800×600 points, pictured at half size.
 function fakeMac() {
   const calls: Record<string, unknown>[] = [];
+  const pictures: unknown[] = [];
   let stop: ((by: string) => void) | undefined;
   const driver: ComputerDriver = {
     settleMs: 1,
     call: async (command) => {
       calls.push(command);
       if (command.do === "access") return { screen: true, accessibility: true };
-      if (command.do === "look") return { app: "TextEdit", title: "Notes", x: 100, y: 50, width: 800, height: 600, outline: ["[1] button \"Save\"", "[2] text area"] };
+      if (command.do === "look") return { app: "TextEdit", title: "Notes", window: 42, front: false, x: 100, y: 50, width: 800, height: 600, outline: ["[1] button \"Save\"", "[2] text area"] };
+      if (command.do === "type") return { typed: true, how: command.front ? "keys" : "inserted", front: command.front === true };
+      if (command.do === "key") return { pressed: true, how: command.front ? ["keys"] : ["menu \"Save…\""], front: command.front === true };
       if (command.do === "press") return { how: "pressed" };
       if (command.do === "click" && Number(command.x) > 2000) return { error: "that point is over Finder, not TextEdit" };
       return { ok: true };
     },
-    picture: async (bounds) => ({ png: new Uint8Array([1, 2]), width: bounds.width / 2, height: bounds.height / 2, scale: 0.5 }),
+    picture: async (bounds, _signal, window) => { pictures.push(window); return { png: new Uint8Array([1, 2]), width: bounds.width / 2, height: bounds.height / 2, scale: 0.5 }; },
     onStop: (listener) => { stop = listener; },
   };
-  return { driver, calls, stop: (by = "esc") => stop?.(by) };
+  return { driver, calls, pictures, stop: (by = "esc") => stop?.(by) };
 }
 
 const active = new Set(["t1", "t2"]);
@@ -83,6 +86,26 @@ test("a point in the picture becomes a point on the screen; an element is presse
   await expect(run(tool, { app: "TextEdit", action: "click", x: 900, y: 10 })).rejects.toThrow("outside the last picture");
   await run(tool, { app: "TextEdit", action: "type", element: 2, text: "Hello\nthere" });
   expect(mac.calls.slice(-3).map((call) => call.do)).toEqual(["focus", "type", "look"]);
+});
+
+test("its own pointer works from behind; in_front borrows the person's", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  await run(tool, { app: "TextEdit", action: "look" });
+  // The window is pictured by its number, so it may sit behind other windows.
+  expect(mac.pictures[0]).toEqual({ id: 42, front: false });
+  const typed = JSON.parse((await run(tool, { app: "TextEdit", action: "type", text: "hi" })).text) as { did: string; next: string };
+  expect(typed.did).toBe("typed 2 characters straight into the focused field");
+  expect(typed.next).toContain("in_front: true");
+  expect(mac.calls.find((call) => call.do === "type")).not.toHaveProperty("front");
+  const saved = JSON.parse((await run(tool, { app: "TextEdit", action: "key", keys: "cmd+s" })).text) as { did: string };
+  expect(saved.did).toBe("pressed cmd+s (through the app's menu \"Save…\")");
+  const front = JSON.parse((await run(tool, { app: "TextEdit", action: "type", text: "hi", in_front: true })).text) as { did: string; next: string };
+  expect(front.did).toBe("typed 2 characters in front");
+  expect(front.next).not.toContain("in_front: true");
+  expect(mac.calls.filter((call) => call.do === "type").at(-1)).toMatchObject({ front: true });
+  expect(() => parseComputer({ app: "TextEdit", action: "look", in_front: true })).toThrow("no in_front");
+  expect(() => parseComputer({ app: "TextEdit", action: "key", keys: "cmd+s", in_front: "yes" })).toThrow("true or false");
 });
 
 test("one chat at a time; Esc stops the turn and the computer is let go", async () => {

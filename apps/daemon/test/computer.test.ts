@@ -108,6 +108,17 @@ test("its own pointer works from behind; in_front borrows the person's", async (
   expect(() => parseComputer({ app: "TextEdit", action: "key", keys: "cmd+s", in_front: "yes" })).toThrow("true or false");
 });
 
+test("select finds the words in the focused field, so they can be styled from behind", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  await run(tool, { app: "TextEdit", action: "look" });
+  const result = JSON.parse((await run(tool, { app: "TextEdit", action: "select", text: "from Claude Code" })).text) as { did: string };
+  expect(result.did).toBe("selected \"from Claude Code\"");
+  expect(mac.calls.find((call) => call.do === "select")).toMatchObject({ app: "TextEdit", text: "from Claude Code" });
+  expect(() => parseComputer({ app: "TextEdit", action: "select" })).toThrow("needs the text");
+  await expect(run(tool, { app: "Terminal", action: "select", text: "x" })).rejects.toThrow("only looks, clicks and scrolls");
+});
+
 test("one chat at a time; Esc stops the turn and the computer is let go", async () => {
   const mac = fakeMac();
   const tool = computerTool(mac.driver, options);

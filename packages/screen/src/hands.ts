@@ -951,6 +951,21 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     if try axInsert(hand, words) { return ["typed": true, "how": "inserted", "front": false] }
     try typeText(hand, words)
     return ["typed": true, "how": "sent", "front": false]
+  case "select":
+    let app = try target(command)
+    let hand = try handFor(app, command)
+    if hand.front { bringForward(app) }
+    guard let field = focusedElement(app.processIdentifier) else { throw Fail(message: "nothing has the focus in \(app.localizedName ?? "the app"); click the text first") }
+    guard let value = attribute(field, kAXValueAttribute) as? String else { throw Fail(message: "the focused control has no text to select") }
+    let words = command["text"] as? String ?? ""
+    // The last time it appears: usually what was just typed.
+    let found = (value as NSString).range(of: words, options: .backwards)
+    if found.location == NSNotFound { throw Fail(message: "\"\(words.prefix(60))\" isn't in the focused text") }
+    var range = CFRange(location: found.location, length: found.length)
+    guard let set = AXValueCreate(.cfRange, &range), AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, set) == .success else {
+      throw Fail(message: "the app didn't let its text be selected that way; select it with a drag or shift+arrow keys in front")
+    }
+    return ["selected": true, "at": found.location, "length": found.length, "front": hand.front]
   case "key":
     let app = try target(command)
     let hand = try handFor(app, command)

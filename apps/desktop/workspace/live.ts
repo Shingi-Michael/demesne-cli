@@ -301,7 +301,7 @@ const tone = (status: string) =>
         ? "amber"
         : "muted";
 /// Computer use (pass 283): what it did, then the app it did it in.
-const COMPUTER_VERBS: Record<string, string> = { look: "Looked at", click: "Clicked in", type: "Typed in", key: "Pressed keys in", scroll: "Scrolled", drag: "Dragged in", move: "Pointed in" };
+const COMPUTER_VERBS: Record<string, string> = { look: "Looked at", click: "Clicked in", type: "Typed in", select: "Selected in", key: "Pressed keys in", scroll: "Scrolled", drag: "Dragged in", move: "Pointed in" };
 const verb = (tool: ToolEntry) =>
   ({
     run_command: "Run",

@@ -706,8 +706,8 @@ func axClick(_ pid: pid_t, _ p: CGPoint, _ button: String, _ count: Int) -> Stri
     return nil
   }
   if button != "left" { return nil }
-  var settable: DarwinBoolean = false
-  if AXUIElementIsAttributeSettable(start, kAXSelectedTextRangeAttribute as CFString, &settable) == .success, settable.boolValue {
+  if let field = textAt(start, p) {
+    let start = field
     _ = AXUIElementSetAttributeValue(start, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     var where_ = p
     guard count == 1, let at = AXValueCreate(.cgPoint, &where_) else { return nil }
@@ -726,6 +726,27 @@ func axClick(_ pid: pid_t, _ p: CGPoint, _ button: String, _ count: Int) -> Stri
     guard let now = e else { break }
     if actions(now).contains(kAXPressAction), AXUIElementPerformAction(now, kAXPressAction as CFString) == .success { return "pressed" }
     e = parent(now)
+  }
+  return nil
+}
+
+/// The text control a point is in: the element hit, one of its parents, or
+/// the text inside a scroll area there (TextEdit answers the hit test with
+/// something other than its text view, seen on the Air).
+func textAt(_ hit: AXUIElement, _ p: CGPoint) -> AXUIElement? {
+  func takesCaret(_ e: AXUIElement) -> Bool {
+    var settable: DarwinBoolean = false
+    guard AXUIElementIsAttributeSettable(e, kAXSelectedTextRangeAttribute as CFString, &settable) == .success, settable.boolValue else { return false }
+    return frameOf(e)?.insetBy(dx: -2, dy: -2).contains(p) ?? true
+  }
+  var line: [AXUIElement] = []
+  var e: AXUIElement? = hit
+  for _ in 0..<4 { guard let now = e else { break }; line.append(now); e = parent(now) }
+  for now in line where takesCaret(now) { return now }
+  for now in line {
+    let role = text(now, kAXRoleAttribute)
+    guard role == "AXScrollArea" || role == "AXGroup" || role == "AXSplitGroup" else { continue }
+    for kid in (attribute(now, kAXChildrenAttribute) as? [AXUIElement]) ?? [] where takesCaret(kid) { return kid }
   }
   return nil
 }

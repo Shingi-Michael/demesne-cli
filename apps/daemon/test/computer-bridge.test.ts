@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { agentArgs, parseAgentLine } from "../src/agent-cli.ts";
+import { BRIDGE_TOOL, ComputerBridge } from "../src/computer-bridge.ts";
+
+function bridge(turn: string | null = "t1") {
+  const runs: { turnId: string; args: string }[] = [];
+  const made = new ComputerBridge({
+    definition: () => ({ name: "computer", description: "Use an app", inputSchema: { type: "object", properties: {} } }),
+    turnOf: (chat) => chat === "c1" ? turn : null,
+    run: async (turnId, _name, args) => { runs.push({ turnId, args }); return { text: "{\"did\":\"pressed [1]\"}", images: [{ data: new Uint8Array([1, 2, 3]), mimeType: "image/png" }] }; },
+  }, "http://127.0.0.1:7337");
+  return { made, runs };
+}
+const post = (url: string, body: unknown) => new Request(url, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+
+test("a Claude Code chat gets its own address, and the tool it may call", () => {
+  const { made } = bridge();
+  const one = made.forChat("c1")!, again = made.forChat("c1")!, other = made.forChat("c2")!;
+  const url = (JSON.parse(one.config) as { mcpServers: { demesne: { type: string; url: string } } }).mcpServers.demesne;
+  expect(url.type).toBe("http");
+  expect(url.url).toMatch(/^http:\/\/127\.0\.0\.1:7337\/v1\/mcp\/[0-9a-f]{48}$/);
+  expect(again.config).toBe(one.config);
+  expect(other.config).not.toBe(one.config);
+  expect(one.allow).toEqual([BRIDGE_TOOL]);
+  expect(made.owns(url.url.split("/").pop()!)).toBe(true);
+  expect(made.owns("guess")).toBe(false);
+});
+
+test("it speaks MCP: initialize, list, call with the picture", async () => {
+  const { made, runs } = bridge();
+  const url = (JSON.parse(made.forChat("c1")!.config) as { mcpServers: { demesne: { url: string } } }).mcpServers.demesne.url;
+  const token = url.split("/").pop()!;
+  const signal = () => undefined;
+  const init = await (await made.handle(token, post(url, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }), signal)).json() as { result: { capabilities: unknown } };
+  expect(init.result.capabilities).toEqual({ tools: {} });
+  expect((await made.handle(token, post(url, { jsonrpc: "2.0", method: "notifications/initialized" }), signal)).status).toBe(202);
+  const list = await (await made.handle(token, post(url, { jsonrpc: "2.0", id: 2, method: "tools/list" }), signal)).json() as { result: { tools: { name: string }[] } };
+  expect(list.result.tools.map((tool) => tool.name)).toEqual(["computer"]);
+  const call = await (await made.handle(token, post(url, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "computer", arguments: { app: "TextEdit", action: "look" } } }), signal)).json() as { result: { content: { type: string; data?: string }[]; isError?: boolean } };
+  expect(runs).toEqual([{ turnId: "t1", args: "{\"app\":\"TextEdit\",\"action\":\"look\"}" }]);
+  expect(call.result.content.map((part) => part.type)).toEqual(["text", "image"]);
+  expect(call.result.content[1]!.data).toBe("AQID");
+  expect(call.result.isError).toBeUndefined();
+  expect((await made.handle(token, new Request(url), signal)).status).toBe(405);
+});
+
+test("no running turn: the call says so instead of acting", async () => {
+  const { made, runs } = bridge(null);
+  const url = (JSON.parse(made.forChat("c1")!.config) as { mcpServers: { demesne: { url: string } } }).mcpServers.demesne.url;
+  const reply = await (await made.handle(url.split("/").pop()!, post(url, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "computer", arguments: {} } }), () => undefined)).json() as { result: { isError: boolean } };
+  expect(reply.result.isError).toBe(true);
+  expect(runs).toEqual([]);
+});
+
+test("claude -p gets the config before its other flags; the bridged step isn't shown twice", () => {
+  const args = agentArgs("claude", "do it", null, {}, [BRIDGE_TOOL], "{\"mcpServers\":{}}");
+  expect(args.slice(0, 5)).toEqual(["-p", "--allowedTools", BRIDGE_TOOL, "--mcp-config", "{\"mcpServers\":{}}"]);
+  expect(args.at(-1)).toBe("do it");
+  const line = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "x", name: BRIDGE_TOOL, input: { app: "TextEdit" } }] } });
+  expect(parseAgentLine("claude", line, "/tmp")).toEqual([]);
+});

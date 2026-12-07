@@ -407,7 +407,7 @@ export class AgentEngine {
     const storedForget = themefy ? 0 : this.store.getForgetThrough(session.id);
     const forgetUpTo = themefy ? 0 : nextForgetThrough(history, storedForget, idleMs, inference.contextCapacity, this.cacheClock.coldAfterMs(inference));
     if (!themefy && forgetUpTo !== storedForget) this.store.setForgetThrough(session.id, forgetUpTo);
-    let round = 0, lastNoted = false;
+    let round = 0, lastNoted = false, outputRecovery = false;
     // Reserve one status request after an allowance is exhausted.
     while (round <= maxModelRounds) {
       if (signal.aborted) throw signal.reason;
@@ -422,7 +422,7 @@ export class AgentEngine {
       // reads the whole turn from cache. That it is the last, and that tools
       // are not run in it, is said in a note at the end (chat-notes.ts).
       // Themefy and the assistant keep their own tool-free last request.
-      const noted = finalizing && !themefy && !assistant;
+      const noted = finalizing && !themefy && !assistant && !outputRecovery;
       if (noted && !lastNoted) {
         lastNoted = true;
         const last = { role: "user" as const, content: "", notes: [{ kind: "allowance", text: lastRequestNote(budgetReason!) }] };
@@ -587,6 +587,22 @@ export class AgentEngine {
             const message = error instanceof Error ? error.message : "Model request failed";
             this.store.settleProviderCall(providerCallId, "failed", message, finishReason);
           }
+          // A reasoning-only truncation after tool work should leave a useful
+          // handoff, not replay the user's task. Try one tool-free report.
+          if (!finalizing && !themefy && !inference.external && !signal.aborted && totalToolCalls > 0
+            && !roundText.trim() && assembled.size === 0 && inference.thinkingEnabled !== false
+            && error instanceof ProviderError && error.code === "output_token_limit") {
+            const report = this.options.inferenceFor?.(inference.modelId, false);
+            if (report && report.providerId === inference.providerId && report.modelId === inference.modelId) {
+              outputRecovery = true;
+              budgetReason = "The model reached its output token limit before writing a final response";
+              inference = report;
+              used.add(report);
+              streamLimits = providerStreamLimits(report.maxOutputTokens, this.options, report.streamLimits);
+              continue;
+            }
+          }
+          if (outputRecovery) throw error;
           if (!signal.aborted && !receivedModelOutput && isContextOverflow(error)) {
             const proactivelyDropped = takePlannedHistoryTurns(history, droppedHistoricalTurnIds);
             pendingContextDrops.push(...proactivelyDropped);
@@ -650,7 +666,7 @@ export class AgentEngine {
           this.store.trimModelContext(turnId, firstRetainedMessageId, pendingContextDrops.map((entry) => entry.id));
         }
         this.closeCrew(turnId);
-        if (finalizing) this.store.interruptTurn(turnId, `${budgetReason}. Progress saved; send a follow-up to continue. Limits are configurable under [agent].`);
+        if (finalizing) this.store.interruptTurn(turnId, `${budgetReason}. Progress saved; send a follow-up to continue.${outputRecovery ? "" : " Limits are configurable under [agent]."}`);
         else this.store.completeTurn(turnId);
         return;
       }

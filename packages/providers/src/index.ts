@@ -47,6 +47,8 @@ export interface ProviderAdapter {
   readonly id: string;
   /// Explicit provider configuration, stronger than implicit UI defaults.
   readonly configuredReasoning?: string;
+  /// Preferred output reserve for ordinary chat, based on discovered model capabilities.
+  chatOutputBudget?(model: ModelDescriptor, level?: string): number | undefined;
   /// The model can look at images: attached images go to it as pixels.
   readonly vision?: boolean;
   listModels(signal?: AbortSignal): Promise<ModelDescriptor[]>;

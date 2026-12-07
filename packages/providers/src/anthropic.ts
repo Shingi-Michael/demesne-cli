@@ -114,6 +114,10 @@ export class AnthropicProvider implements ProviderAdapter {
     return new Anthropic({ apiKey: this.key, baseURL: origin, maxRetries: 0, fetch: this.transport, fetchOptions: { redirect: "error" } });
   }
   cacheLifeMs() { return CACHE_LIFE_MS.short; }
+  chatOutputBudget(model: ModelDescriptor, level?: string) {
+    if (!level || level === "off" || level === "none" || !this.thinking.get(model.id)?.adaptive) return undefined;
+    return model.maxOutputTokens;
+  }
   async listModels(signal?: AbortSignal) {
     const models: ModelDescriptor[] = [];
     for await (const model of this.client().models.list({}, { signal })) {

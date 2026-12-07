@@ -114,6 +114,14 @@ export class ProviderTurnProcessor implements TurnProcessor {
     // A cap only ever lowers the configured output limit.
     if (overrides?.maxOutputTokens) requestDefaults.maxOutputTokens = Math.min(requestDefaults.maxOutputTokens ?? overrides.maxOutputTokens, overrides.maxOutputTokens);
     const contextCapacity = this.effectiveContextCapacity(model);
+    const descriptor = this.discoveredModels.get(model);
+    if (descriptor && !overrides?.maxOutputTokens && !overrides?.light && thinkingEnabled !== false) {
+      const preferred = this.provider.chatOutputBudget?.(descriptor, requestDefaults.reasoningLevel);
+      // The planner reserves the same budget we send. Keep at least half of
+      // a smaller configured context available for the conversation.
+      if (preferred && preferred >= 32_000) requestDefaults.maxOutputTokens = Math.min(preferred,
+        Math.max(requestDefaults.maxOutputTokens ?? 0, Math.min(preferred, contextCapacity ? Math.floor(contextCapacity / 2) : preferred)));
+    }
     if (contextCapacity && requestDefaults.maxOutputTokens && requestDefaults.maxOutputTokens >= contextCapacity) {
       throw new Error("The model output limit must be smaller than the effective context capacity");
     }

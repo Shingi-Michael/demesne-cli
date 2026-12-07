@@ -37,4 +37,6 @@ test("a chat that asks for approval in the background is marked waiting until it
     await f.client.resolvePermission(permission.id, "allow_once");
     await eventually(() => host.snapshot().sessions.find(item => item.id === asking)?.waiting === false, 15_000);
   } finally { host.dispose(); await f.close(); }
-});
+// It takes about 4.3 s alone (on main too) and waits up to 15 s for the answer
+// below: bun's 5 s default timed it out on a busy CI runner.
+}, 20_000);

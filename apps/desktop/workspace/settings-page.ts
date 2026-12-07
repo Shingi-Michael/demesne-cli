@@ -64,7 +64,6 @@ export const SETTINGS_GROUPS: [string, [SettingsSection, string, string][]][] = 
     ["keys", "Keyboard shortcuts", '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>'],
   ]],
   ["How it works", [
-    ["models", "Models", '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 2v4M14 2v4M10 18v4M14 18v4M2 10h4M2 14h4M18 10h4M18 14h4"/>'],
     ["providers", "Accounts", '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1-3.5 3.8-5 7-5s6 1.5 7 5"/>'],
     ["agents", "Agents", '<circle cx="9" cy="9" r="3.5"/><circle cx="16.5" cy="10.5" r="2.5"/><path d="M3 19c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5M15 15.2c2.6-.3 4.8.9 5.5 3.3"/>'],
     ["permissions", "Permissions", '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/>'],
@@ -87,7 +86,7 @@ export const PAGE_TONES: Record<SettingsSection, string> = {
   models: "#7eaef0", providers: "#71c994", agents: "#c9d2f5", permissions: "#e7b96a", drive: "#5fb0c8",
   connectors: "#a488ee", browser: "#9fb4c8", heartbeat: "#a488ee", usage: "#71c994", archived: "#7eaef0", data: "#9fb4c8",
 };
-export const SETTINGS_HOME: Partial<Record<SettingsSection, SettingsSection>> = { heartbeat: "connectors" };
+export const SETTINGS_HOME: Partial<Record<SettingsSection, SettingsSection>> = { heartbeat: "connectors", models: "data" };
 /// The page a section is drawn on.
 export const settingsHome = (id: SettingsSection): SettingsSection => SETTINGS_HOME[id] ?? id;
 export const SETTINGS_ORDER = SETTINGS_GROUPS.flatMap(([, items]) => items.map(([id]) => id));
@@ -373,7 +372,7 @@ function pages(view: SettingsView): Page[] {
   for (const item of view.appearance.themes) themeGroups[item.name.startsWith("custom-") ? 0 : (item.light ?? /light|latte/.test(item.name)) ? 2 : 1]![1].push(item);
   out.push({ id: "appearance", title: "Appearance", sub: "How the app looks on this computer. The window below is drawn with your choices.", html: appearanceTop(view, themeLabel, themeGroups), groups: [
     { name: "Look", rows: [
-      ...(systemSource ? [
+      ...(systemSource && view.appearance.theme === "system" ? [
         { title: "Use an external System palette", line: "Off uses Demesne’s own colors and follows system light/dark. On reads the palette file below when System is selected.", control: toggle(systemSource.enabled,"system-theme-toggle",{enabled:!systemSource.enabled},"Use an external System palette"), keywords: "system theme palette external kuru switch" },
         { title: "System palette file", line: systemSource.error ? `Could not reload: ${systemSource.error}. Keeping the last valid palette, or Demesne’s default.` : "A JSON file or symlink on the daemon’s computer. Saving a path does not enable it or change the selected theme.", fold: `<form id="system-theme-source" class="st-text" data-kind="system-theme"><input name="path" value="${h(systemSource.path)}" aria-label="System palette file" maxlength="4096" autocomplete="off" spellcheck="false"><button type="submit" class="st-link">Save path</button></form>`, keywords: "system theme file path symlink kuru external json" },
       ] : []),
@@ -397,7 +396,7 @@ function pages(view: SettingsView): Page[] {
       const ended = score.finished + score.failed;
       return { title: view.modelWords({ id: score.model }), line: [`${score.provider}`, `${score.turns} ${score.turns === 1 ? "turn" : "turns"}`, ended ? `${Math.round((score.finished / ended) * 100)}% finished` : "", score.tokensPerSecond ? `${Math.round(score.tokensPerSecond)} tok/s` : ""].filter(Boolean).join(" · "), control: `<span class="st-bar" aria-hidden="true"><i style="width:${Math.max(3, Math.round((score.turns / most) * 100))}%"></i></span><span class="st-count">${score.turns}</span>`, keywords: "usage turns tokens speed model" };
     }) : [{ title: "Nothing yet", line: "Turns show here once a model has answered" }] },
-    { name: "Drive runs", rows: [{ title: "Runs", line: runs ? `${landed} applied or opened as a PR` : "None in the last 30 days", control: `<span class="st-count">${runs}</span>`, keywords: "drive runs branches" }] },
+    ...(runs ? [{ name: "Drive runs", rows: [{ title: "Runs", line: runs ? `${landed} applied or opened as a PR` : "None in the last 30 days", control: `<span class="st-count">${runs}</span>`, keywords: "drive runs branches" }] }] : []),
   ] });
   const rules = info?.allow ?? [];
   out.push({ id: "permissions", title: "Permissions", sub: "What it may do without asking, and where.", html: permissionsTop(view), groups: [
@@ -412,8 +411,6 @@ function pages(view: SettingsView): Page[] {
       : { title: "Start on its own", line: "Open a project to set Drive for it", keywords: "drive auto quiet" }] },
     { name: "All projects · limits for new missions", rows: info ? [
       { title: "Active time", line: "It stops and leaves the branch for you", control: number("drive.max_active_minutes", info.drive.maxActiveMinutes, "min", "Active time in minutes", DEFAULT_DRIVE_LIMITS.maxActiveMinutes), keywords: "drive limit minutes time" },
-      { title: "Tokens", line: "Planning and coding together", control: number("drive.max_tokens", info.drive.maxTokens, "", "Tokens", DEFAULT_DRIVE_LIMITS.maxTokens), keywords: "drive limit tokens budget" },
-      { title: "Tasks", line: "Steps it hands to the coder, at most 64", control: number("drive.max_tasks", info.drive.maxTasks, "", "Tasks", DEFAULT_DRIVE_LIMITS.maxTasks), keywords: "drive limit tasks" },
     ] : [{ title: "Reading…" }], hint: "A mission reads these when it starts." },
   ] });
   const subagent = info?.subagent;
@@ -425,8 +422,7 @@ function pages(view: SettingsView): Page[] {
       { title: "Model", line: `${view.model.words}${view.model.provider ? ` from ${view.model.provider}` : ""}${view.model.reasoning ? `, ${view.model.reasoning} thinking` : ""}. This chat uses it`, control: link("overlay", "Change", { name: "models" }), keywords: "model reasoning thinking effort" },
       ...(view.model.chatgpt !== null ? [{ title: "ChatGPT plan", line: `Usage counts against ${view.model.chatgpt || "your"} plan`, control: link("open-link", "Manage ↗", { url: "https://chatgpt.com/settings/usage" }), keywords: "usage billing account chatgpt" }] : []),
       ...(subagent ? [{ title: "Subagents run on", line: "Helpers a turn starts for side work. Auto runs them on Claude Code, Codex or Gemini when you have them", control: word("subagent", subagentLabel, view.fold === "subagent"), keywords: "subagent helper model",
-        fold: view.fold === "subagent" ? choices("Subagent model", [["Auto · your agents", !subagent.model || subagent.model === "auto", "subagent-model", { model: null }], ["Same as the chat", subagent.model === "same", "subagent-model", { model: "same" }], ...subagent.models.map((model): [string, boolean, string, Record<string, unknown>] => [model.id.startsWith("agent:") ? agentWords(model.id) : view.modelWords({ id: model.id }), subagent.model === model.id, "subagent-model", { model: model.id }])]) : "" },
-        { title: "How often", line: "How readily a turn hands bigger lookups to subagents instead of reading everything itself. Less is how it used to be", control: segments((["less", "usual", "more"] as const).map((often): [string, boolean, string, Record<string, unknown>] => [often === "less" ? "Less" : often === "usual" ? "Usual" : "More", (subagent.often ?? "usual") === often, "subagent-often", { often }]), "How often subagents are sent"), keywords: "subagent helper delegate often more less" }] : []),
+        fold: view.fold === "subagent" ? choices("Subagent model", [["Auto · your agents", !subagent.model || subagent.model === "auto", "subagent-model", { model: null }], ["Same as the chat", subagent.model === "same", "subagent-model", { model: "same" }], ...subagent.models.map((model): [string, boolean, string, Record<string, unknown>] => [model.id.startsWith("agent:") ? agentWords(model.id) : view.modelWords({ id: model.id }), subagent.model === model.id, "subagent-model", { model: model.id }])]) : "" }] : []),
       ...(info?.images ? [{ title: "Images", line: "The model that makes pictures when you ask for one", control: `<form class="st-text" data-key="images.model"><input value="${h(info.images.model ?? "")}" aria-label="Image model" autocomplete="off" spellcheck="false"></form>`, keywords: "image picture generation" }] : []),
     ] },
     { name: "Limits for one turn", rows: info ? [
@@ -443,7 +439,7 @@ function pages(view: SettingsView): Page[] {
       control: link("anthropic-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
       fold: view.fold === `anthropic:${item.key}` ? `<div data-anthropic-provider="${h(item.key)}"></div>` : "", keywords: "add manage anthropic claude api key connect" };
     if (item.kind === "google") return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
-      control: link("google-ai-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("google-ai-disconnect", "Remove saved key", { key: item.key }, " quiet") : ""),
+      control: (item.status === "signed-in" ? "" : link("open-link", "Get a key ↗", { url: "https://aistudio.google.com/apikey" }, " quiet")) + link("google-ai-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("google-ai-disconnect", "Remove saved key", { key: item.key }, " quiet") : ""),
       fold: view.fold === `google:${item.key}` ? `<div data-google-provider="${h(item.key)}"></div>` : "", keywords: "add manage google gemini ai studio api key test connect" };
     const signing = view.providers.signingIn === item.key;
     const action = signing ? "provider-cancel" : item.status === "signed-in" ? "provider-signout" : item.status === "signed-out" ? "provider-signin" : "";
@@ -455,14 +451,10 @@ function pages(view: SettingsView): Page[] {
   const keys = view.providers.items.filter(keyEditor), others = view.providers.items.filter((item) => !keyEditor(item));
   const signedIn = others.filter((item) => item.status === "signed-in"), notYet = others.filter((item) => item.status === "signed-out"), configured = others.filter((item) => item.status !== "signed-in" && item.status !== "signed-out");
   out.push({ id: "providers", title: "Providers", sub: "Where models come from: accounts, API keys and model servers on this computer.", groups: [
-    ...(keys.length ? [{ name: "API keys", rows: keys.map(providerRow) }] : []),
+    ...(keys.length ? [{ name: "API keys", rows: keys.map(providerRow), hint: "Removing a saved key here does not revoke it with its provider." }] : []),
     ...(signedIn.length ? [{ name: "Signed in", rows: signedIn.map(providerRow) }] : []),
     ...(notYet.length ? [{ name: "Sign in with your browser", rows: notYet.map(providerRow) }] : []),
     ...(configured.length ? [{ name: "Configured providers", rows: configured.map(providerRow) }] : []),
-    { name: "Provider setup", rows: [
-      { title: "Google API keys", line: "Create or revoke a key in Google AI Studio. Removing a saved key here does not revoke it at Google.", control: link("open-link", "AI Studio ↗", { url: "https://aistudio.google.com/apikey" }), keywords: "google gemini key billing quota" },
-      { title: "Setup wizard", line: view.providers.message ?? "Set up a model server or sign in with your browser", control: link("setup", "Open setup"), keywords: "add provider configure setup" },
-    ] },
   ] });
   const running = new Map(view.connectors.servers.map((server) => [server.name, server]));
   const servers = info?.mcp ?? view.connectors.servers.map((server) => ({ name: server.name, command: "", mine: false }));
@@ -477,7 +469,7 @@ function pages(view: SettingsView): Page[] {
     ] },
   ] });
   out.push(browserPage(view));
-  out.push({ id: "heartbeat", title: "Heartbeat", sub: "Agents on this computer and paired ones, like Claude Code and Codex, can message your chats.", note: restartNote(["heartbeat."]), groups: [
+  if (view.connectors.heartbeat || view.agents.length) out.push({ id: "heartbeat", title: "Heartbeat", sub: "Agents on this computer and paired ones, like Claude Code and Codex, can message your chats.", note: restartNote(["heartbeat."]), groups: [
     { name: "Heartbeat", rows: [
       { title: "Talk to agents nearby", line: view.connectors.heartbeat ? "On: each chat has an address and mail arrives as a turn" : info?.heartbeat ? "On, but the Heartbeat daemon isn't answering" : "Off", control: info ? toggle(info.heartbeat, "settings-config", { key: "heartbeat.enabled", value: !info.heartbeat }, "Talk to agents nearby") : "", keywords: "heartbeat agents mail claude code codex" },
     ] },
@@ -545,6 +537,17 @@ function sorted(out: Page[], view: SettingsView): Page[] {
     models.groups[0]!.rows = models.groups[0]!.rows.filter((row) => !side.includes(row));
     agents.groups.push({ name: "Side work", rows: side });
   }
+  // Models has no page of its own: the model is picked in the composer, the
+  // plan's link joins Usage, and what's left joins Data and daemon.
+  const usage = page("usage");
+  if (models?.groups[0]) {
+    const answers = models.groups[0];
+    const plan = answers.rows.filter((row) => row.title === "ChatGPT plan");
+    answers.rows = answers.rows.filter((row) => row.title !== "Model" && !plan.includes(row));
+    answers.name = "Pictures";
+    if (usage && plan.length) usage.groups.unshift({ name: "Your plan", rows: plan });
+    models.groups = models.groups.filter((group) => group.rows.length);
+  }
   const data = page("data"), chats = page("archived");
   const yours = data?.groups.find((group) => group.name === "Conversations");
   if (data && chats && yours) {
@@ -573,70 +576,6 @@ function daemonCard(view: SettingsView): string {
   const info = view.info, waiting = info?.restart.includes("app.update") ? "A newer daemon came with this app. It restarts by itself once nothing is working" : info?.restart.length ? "Settings you changed wait for a restart" : "";
   const where = info ? info.server.replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
   return `<div class="dm-card${view.online ? "" : " off"}"><span class="dm-pulse" aria-hidden="true"><i></i></span><span class="dm-words"><b>${view.online ? "The daemon is running" : "The daemon isn’t answering"}</b><small>${h(waiting || (view.online ? `It runs your chats, and keeps going when you close the window${where ? ` · ${where}` : ""}` : "Chats and Drive wait until it’s back"))}</small></span>${link("restart-daemon", "Restart")}</div>`;
-}
-
-/// The card at the top of a page (the Settings facelift): the page's state
-/// in one line, drawn in the page's colour, with a small picture of it.
-/// Overview has its tiles and Data its daemon card, so they have none.
-function summary(view: SettingsView, id: SettingsSection): string {
-  const info = view.info;
-  const card = (title: string, line: string, art = "") => `<div class="st-hero"><div class="st-hero-tx"><b>${h(title)}</b><small>${h(line)}</small></div>${art ? `<div class="st-hero-art">${art}</div>` : ""}</div>`;
-  const chip = (text: string, tone = "") => `<span class="st-chip${tone ? ` ${tone}` : ""}"><i></i>${h(text)}</span>`;
-  const bars = (on: number, of: number) => `<span class="st-bars" aria-hidden="true">${Array.from({ length: Math.max(1, Math.min(of, 6)) }, (_, i) => `<i${i < on ? ' class="on"' : ""}></i>`).join("")}</span>`;
-  switch (id) {
-    case "general": return card(view.general.openOn === "home" ? "Opens on Home" : "Opens on your last chat",
-      view.desktop ? view.general.awake ? "Keeps this computer awake while something runs" : "Lets this computer sleep as usual" : "Where the window lands when you open Demesne",
-      view.general.updates ? chip(view.general.updates.on ? "Updates itself" : "Updates off", view.general.updates.on ? "ok" : "") : "");
-    case "notifications": {
-      if (!view.desktop) return card("Banners come from the desktop app", "Open Demesne on your computer to get them");
-      const on = NOTIFY_KINDS.filter(([kind]) => view.notify[kind]);
-      return card(`${on.length} of ${NOTIFY_KINDS.length} on`, on.length ? `You hear when ${listWords(on.map(([, title]) => title.replace(/^(A|An) /, (word) => word.toLowerCase()).replace(/ on today$/i, "")))}` : "You won't get a banner", `<div class="nt-banner" aria-hidden="true"><span class="nt-mark">d.</span><span class="nt-words"><b>Demesne</b><small>Fix the export button is waiting on you</small></span></div>`);
-    }
-    case "appearance": {
-      const theme = view.appearance.themes.find((item) => item.name === view.appearance.theme);
-      const ink = INKS.find(([name]) => name === view.appearance.ink)?.[1] ?? "Neutral";
-      const glass = view.glass ? `glass ${view.appearance.glass}%` : "solid window";
-      const swatch = theme?.colors ? `<span class="st-swatch" aria-hidden="true">${[theme.colors.bg, theme.colors.surface, theme.colors.accent, theme.colors.text].map((color) => `<i style="background:${h(color)}"></i>`).join("")}</span>` : "";
-      return card(theme?.label ?? view.appearance.theme, `${ink} ink · ${glass}${view.appearance.zoom ? ` · text ${Math.round(view.appearance.zoom * 100)}%` : ""}`, swatch);
-    }
-    case "keys": return card(view.mac ? "⌘K finds any chat" : "Ctrl+K finds any chat", "Every shortcut below works without leaving the keyboard", `<span class="st-keys">${kbd(view.mac ? "⌘N" : "Ctrl+N")}${kbd(view.mac ? "⌘K" : "Ctrl+K")}${kbd(view.mac ? "⌥M" : "Alt+M")}</span>`);
-    case "models": return card(view.model.words || "No model yet", view.model.provider ? `From ${view.model.provider}${view.model.reasoning ? ` · ${view.model.reasoning} thinking` : ""}${view.model.chatgpt ? " · signed in" : ""}` : "Pick the model that answers your chats", btn("overlay", "Change", { name: "models" }, "st-link key"));
-    case "providers": {
-      const signed = view.providers.items.filter((item) => item.status === "signed-in");
-      return card(signed.length ? `${signed.length} connected` : "Nothing connected yet", signed.length ? `Answers can come from ${listWords(signed.map((item) => item.label.split(" · ")[0]!))}` : "Sign in or add a key below to start", signed.slice(0, 3).map((item) => chip(item.label.split(" · ")[0]!, "ok")).join(""));
-    }
-    case "agents": {
-      const choice = info?.agents, on = choice && !choice.off ? choice.agents.filter((agent) => agent.mode !== "off") : [];
-      return card(!choice ? "Agents" : choice.off ? "Agents are off" : on.length ? `${on.length} ${on.length === 1 ? "agent" : "agents"} at work` : "No agents at work", !choice ? "Reading…" : choice.agents.length ? choice.off ? "No agent chats, side work, hand-offs or Today posts" : `${listWords(on.map((agent) => agent.name))}${on.length ? " can be opened as chats and take side work" : ""}` : "Install Claude Code, Codex or Gemini and they show here");
-    }
-    case "permissions": {
-      const mode = view.permissions.mode, index = MODES.findIndex(([name]) => name === mode);
-      return card(mode ? `This chat: ${MODES[index]![1]}` : "Each chat chooses", `It ${modeWords(mode)}${info?.allow.length ? ` · ${info.allow.length} ${info.allow.length === 1 ? "rule" : "rules"} it no longer asks about` : ""}`, bars(index + 1, MODES.length));
-    }
-    case "drive": {
-      const auto = view.drive.auto;
-      if (!view.drive.project || !auto) return card("Drive works in a project", "Open a project to set Drive for it");
-      return card(auto.on ? "Starts on its own" : "Waits for you", auto.on ? `After ${auto.quietMinutes} quiet minutes, at most ${auto.perDay} a day` : `It starts only when you say so${info ? `, up to ${info.drive.maxActiveMinutes} min each` : ""}`, `<span class="st-hero-meter">${bars(auto.usedToday, auto.perDay)}<small>${auto.usedToday} of ${auto.perDay} ${auto.perDay === 1 ? "run" : "runs"} today</small></span>`);
-    }
-    case "connectors": case "heartbeat": {
-      const ready = view.connectors.servers.filter((server) => server.state === "ready"), tools = ready.reduce((sum, server) => sum + server.tools, 0), failed = view.connectors.servers.some((server) => server.state === "failed");
-      const servers = info?.mcp.length ?? view.connectors.servers.length;
-      return card(servers ? `${servers} ${servers === 1 ? "server" : "servers"}${tools ? ` · ${tools} tools` : ""}` : "No servers yet", `${failed ? "One didn't start. " : ""}Heartbeat is ${view.connectors.heartbeat ? "on" : info?.heartbeat ? "on, not answering" : "off"}${view.agents.length ? ` · ${view.agents.length} ${view.agents.length === 1 ? "agent" : "agents"} nearby` : ""}`, failed ? chip("Look below", "bad") : ready.length ? chip("Ready", "ok") : "");
-    }
-    case "browser": {
-      const kept = view.browser.data?.kept.length ?? 0;
-      return card(!view.browser.root ? "Sign-ins go into a project" : kept ? `${kept} ${kept === 1 ? "sign-in" : "sign-ins"} in ${view.browser.project || "this project"}` : "No sign-ins brought in yet", "From Chrome, Arc, Brave, Edge, Safari or Firefox · only the sites you pick", kept ? chip("Signed in", "ok") : "");
-    }
-    case "usage": {
-      const scores = (view.usage ?? []).filter((score) => score.turns > 0), turns = scores.reduce((sum, score) => sum + score.turns, 0), daily = dailyTotal(scores), top = Math.max(1, ...daily);
-      // The empty list below already says "Nothing yet"; a card saying it too adds nothing.
-      if (view.usage !== null && !turns) return "";
-      return card(view.usage === null ? "Counting…" : turns ? `${turns} ${turns === 1 ? "turn" : "turns"} in 30 days` : "Nothing yet", turns ? `On ${listWords(scores.slice(0, 3).map((score) => view.modelWords({ id: score.model })))}` : "Turns show here once a model has answered",
-        turns ? `<span class="ov-spark st-hero-spark" aria-hidden="true">${daily.map((n) => `<i style="height:${n ? Math.max(8, Math.round((n / top) * 100)) : 4}%"${n ? "" : ' class="none"'}></i>`).join("")}</span>` : "");
-    }
-    case "archived": return card(`${view.chats.all} ${view.chats.all === 1 ? "chat" : "chats"}`, view.archived ? `${view.archived.length} put away${view.chats.here !== view.chats.all ? ` · ${view.chats.here} in this project` : ""}` : "On this computer", btn("page-open", "All chats", { page: "active" }, "st-link"));
-    default: return "";
-  }
 }
 
 /// A section kept inside another page joins it (SETTINGS_HOME); then the
@@ -680,44 +619,18 @@ const modeWords = (mode: SettingsView["permissions"]["mode"]) => mode === "edits
 /// Turns a day over the window, all models together.
 const dailyTotal = (scores: ModelScore[]) => scores.reduce<number[]>((sum, score) => (score.daily ?? []).map((n, i) => n + (sum[i] ?? 0)), []);
 
-/// Settings › Overview: one sentence on how it's set up, six tiles, and what's worth a look.
+/// Settings › Overview: one sentence on how it's set up, what's worth a look, and what your plan has left.
 function overview(view: SettingsView): string {
   const info = view.info, own = view.plans.find((item) => item.provider === view.model.provider), plan = own ?? view.plans[0], auto = view.drive.auto, mode = view.permissions.mode;
   const linkTo = (id: SettingsSection, text: string) => `<button type="button" class="ov-link" ${ov(id)}>${h(text)}</button>`;
   const source = own ? ` on your ${h(planTitle(own))} plan` : view.model.provider ? ` from ${h(view.model.provider)}` : "";
   const drive = !view.drive.project ? "Drive works in a project you open" : auto?.on ? `Drive starts on its own after ${auto.quietMinutes} quiet minutes` : "Drive waits until you start it";
-  const sentence = `<p class="ov-say">Answers come from ${linkTo("models", view.model.words || "your model")}${source}, it ${linkTo("permissions", modeWords(mode))}, and ${linkTo("drive", drive)}.</p>`;
+  const sentence = `<p class="ov-say">Answers come from <button type="button" class="ov-link" data-action="overlay" data-args='{"name":"models"}'>${h(view.model.words || "your model")}</button>${source}, it ${linkTo("permissions", modeWords(mode))}, and ${linkTo("drive", drive)}.</p>`;
 
-  const tile = (id: SettingsSection, label: string, right: string, body: string, extra = "") =>
-    `<div class="ov-tile${extra}" style="--page:${PAGE_TONES[id]}" ${ov(id)}><div class="ov-top"><button type="button" class="ov-label" ${ov(id)}>${h(label)}</button>${right ? `<span>${right}</span>` : ""}</div>${body}</div>`;
-  const subagent = info?.subagent.model && info.subagent.model !== "auto" && info.subagent.model !== "same" ? info.subagent.models.find((model) => model.id === info.subagent.model)?.provider.replace(/ on this machine$/, "") ?? view.modelWords({ id: info.subagent.model }) : "";
-  const model = tile("models", "Model", view.model.reasoning ? `${h(view.model.reasoning)} thinking` : "",
-    `<b class="ov-big">${h(view.model.words || "No model yet")}</b><small>${view.model.provider ? `<i class="ov-dot${view.online ? "" : " off"}"></i>${h(view.model.provider)}${view.model.chatgpt ? ", signed in" : ""}` : "Pick one in Models"}${subagent ? `<br>Subagents on ${h(subagent)}` : ""}</small>` +
-    `<button type="button" class="st-link ov-act" data-action="overlay" data-args='{"name":"models"}'>Change</button>`);
   const windows = plan ? planWindows(plan) : [];
   const fullest = windows.reduce<number>((top, item) => Math.max(top, item.window.usedPercent), 0);
-  const planTile = tile("usage", "Your plan", plan?.plan ? h(plan.plan[0]!.toUpperCase() + plan.plan.slice(1)) : "",
-    windows.length
-      ? `<div class="ov-rings">${windows.map(({ name, window }) => `<div>${ring(window.usedPercent)}<span><b>${pct(window.usedPercent)}</b><small>${h(windowWords(name))}</small></span></div>`).join("")}</div><small>${h(resetAt(windows[0]!.window.resetsAt).replace(/^r/, "R"))}${resetAt(windows[0]!.window.resetsAt) ? ". " : ""}${fullest >= PLAN_LIMIT_DRIVE_PAUSE ? "Drive has paused its own runs." : `Drive waits at ${PLAN_LIMIT_DRIVE_PAUSE}%.`}</small>`
-      : `<b class="ov-big">No limits reported</b><small>${view.model.provider ? `${h(view.model.provider)} doesn't say what's left` : "Sign in to a provider to see what's left"}</small>`);
-  const scores = (view.usage ?? []).filter((score) => score.turns > 0);
-  const turns = scores.reduce((sum, score) => sum + score.turns, 0), ended = scores.reduce((sum, score) => sum + score.finished + score.failed, 0), finished = scores.reduce((sum, score) => sum + score.finished, 0);
-  const speeds = scores.filter((score) => score.tokensPerSecond).map((score) => score.tokensPerSecond!), runs = scores.reduce((sum, score) => sum + score.driveRuns, 0);
-  const daily = dailyTotal(scores), top = Math.max(1, ...daily);
-  const usageTile = tile("usage", "Last 30 days", turns ? `${turns} ${turns === 1 ? "turn" : "turns"}` : "",
-    view.usage === null ? `<small>Counting…</small>` : turns
-      ? `<div class="ov-spark" aria-hidden="true">${daily.map((n) => `<i style="height:${n ? Math.max(8, Math.round((n / top) * 100)) : 4}%"${n ? "" : ' class="none"'}></i>`).join("")}</div><small>${[ended ? `${Math.round((finished / ended) * 100)}% finished` : "", speeds.length ? `${Math.round(speeds.reduce((a, b) => a + b, 0) / speeds.length)} tok/s` : "", `${runs} Drive ${runs === 1 ? "run" : "runs"}`].filter(Boolean).join(" · ")}</small>`
-      : `<b class="ov-big">Nothing yet</b><small>Turns show here once a model has answered</small>`);
-  const modeIndex = MODES.findIndex(([id]) => id === mode);
-  const permissionsTile = tile("permissions", "Permissions", mode ? "this chat" : "",
-    `<b class="ov-big">${mode ? h(MODES[modeIndex]![1]) : "Each chat chooses"}</b><div class="ov-steps" aria-hidden="true">${MODES.map((_, i) => `<i${i === modeIndex ? ' class="on"' : ""}></i>`).join("")}</div><small>${info ? `${info.allow.length} ${info.allow.length === 1 ? "rule" : "rules"} it no longer asks about${info.trusted ? `<br>${info.trusted.length} trusted ${info.trusted.length === 1 ? "folder" : "folders"}` : ""}` : "Reading…"}</small>`);
-  const driveTile = tile("drive", "Drive", view.drive.project ? h(view.drive.project) : "",
-    !view.drive.project || !auto ? `<b class="ov-big">In a project</b><small>Open a project to set Drive for it</small>`
-      : `<b class="ov-big">${auto.on ? "On its own" : "Waits for you"}</b><small>${auto.usedToday} of ${auto.perDay} ${auto.perDay === 1 ? "run" : "runs"} today${info ? ` · up to ${info.drive.maxActiveMinutes} min each` : ""}</small><div class="ov-meter" aria-hidden="true"><i style="width:${Math.min(100, Math.round((auto.usedToday / Math.max(1, auto.perDay)) * 100))}%"></i></div>`);
-  const waiting = info?.restart.includes("app.update") ? "update waiting" : info?.restart.length ? "restart waiting" : "";
-  const computer = tile("data", "This computer", waiting ? `<em class="ov-warn">${waiting}</em>` : "",
-    `<b class="ov-big"><i class="ov-dot${view.online ? "" : " off"}"></i>${view.online ? "Daemon running" : "Daemon not answering"}</b><small>${info ? `Chats in <code>${h(homeWords(info.dataDirectory, view.home))}</code>` : ""}${view.chats.all ? `${info ? " · " : ""}${view.chats.all} ${view.chats.all === 1 ? "chat" : "chats"}` : ""}</small>` +
-    (waiting ? `<button type="button" class="st-link ov-act" data-action="restart-daemon" data-args="{}">Restart when idle</button>` : ""));
+  // What your plan has left is the one thing no other page says at a glance.
+  const planCard = windows.length ? `<div class="st-head"><span>Your ${h(planTitle(plan!))} plan</span></div><div class="st-group"><div class="st-row"><div class="ov-rings">${windows.map(({ name, window }) => `<div>${ring(window.usedPercent)}<span><b>${pct(window.usedPercent)}</b><small>${h(windowWords(name))}</small></span></div>`).join("")}</div><div class="st-tx"><small>${h(resetAt(windows[0]!.window.resetsAt).replace(/^r/, "R"))}${resetAt(windows[0]!.window.resetsAt) ? ". " : ""}${fullest >= PLAN_LIMIT_DRIVE_PAUSE ? "Drive has paused its own runs." : `Drive waits at ${PLAN_LIMIT_DRIVE_PAUSE}%.`}</small></div></div></div>` : "";
 
   const looks: { icon: string; title: string; line: string; action: string }[] = [];
   if (info?.restart.includes("app.update")) looks.push({ icon: "↻", title: "A newer daemon came with this app", line: "It restarts by itself once nothing is working, or now", action: link("restart-daemon", "Restart") });
@@ -731,7 +644,7 @@ function overview(view: SettingsView): string {
   const look = `<div class="st-head"><span>Worth a look</span></div><div class="st-group">${looks.length
     ? looks.map((item) => `<div class="st-row"><span class="ov-icon" aria-hidden="true">${h(item.icon)}</span><div class="st-tx"><b>${h(item.title)}</b><small>${words(item.line, [])}</small></div><div class="st-ctl">${item.action}</div></div>`).join("")
     : `<div class="st-row"><span class="ov-icon" aria-hidden="true">✓</span><div class="st-tx"><b>Nothing needs you</b><small>Restarts, failing connectors and a filling plan show here</small></div></div>`}</div>`;
-  return `${sentence}<div class="ov-tiles">${model}${planTile}${usageTile}${permissionsTile}${driveTile}${computer}</div>${look}`;
+  return `${sentence}${look}${planCard}`;
 }
 
 /// Appearance: a small window drawn with the app's own colours, then the themes as cards.
@@ -854,7 +767,7 @@ export function settingsPage(view: SettingsView) {
   }
   const all = pages(view), page = all.find((item) => item.id === settingsHome(view.section)) ?? all[0]!;
   const note = page.note ? `<p class="st-note${page.id === "permissions" ? " foot" : ""}">${h(page.note)}${page.note.startsWith("Changed here") ? ` ${link("restart-daemon", "Restart now")}` : ""}</p>` : "";
-  return `<div class="st-page" style="--page:${PAGE_TONES[page.id]}"><h1 class="cp-title">${h(page.title)}</h1>${page.sub ? `<p class="cp-lede">${h(page.sub)}</p>` : ""}${summary(view, page.id)}${error}${note}${page.html ?? ""}${page.groups.filter((group) => !group.hidden).map((group) => groupHtml(group, [])).join("")}</div>`;
+  return `<div class="st-page" style="--page:${PAGE_TONES[page.id]}"><h1 class="cp-title">${h(page.title)}</h1>${page.sub ? `<p class="cp-lede">${h(page.sub)}</p>` : ""}${error}${note}${page.html ?? ""}${page.groups.filter((group) => !group.hidden).map((group) => groupHtml(group, [])).join("")}</div>`;
 }
 
 /// The sidebar while Settings is open: Back to chats, the search, the list.

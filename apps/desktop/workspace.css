@@ -1420,20 +1420,9 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .ov-say { margin: 2px 0 20px; color: var(--t2); font-size: 15px; line-height: 25px; }
 .ov-link { padding: 0; color: var(--t1); font: inherit; text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 4px; }
 .ov-link:hover { text-decoration-color: var(--acc); }
-.ov-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.ov-tile { display: flex; flex-direction: column; gap: 6px; min-height: 132px; padding: 12px 14px; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hair); cursor: pointer; transition: box-shadow 140ms var(--ease), background-color 140ms var(--ease); }
-.ov-tile:hover { background: var(--tone); box-shadow: 0 0 0 1px var(--hair2); }
 .ov-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--t4); font-size: 11.5px; }
-.ov-label { padding: 0; color: var(--t3); font-size: 11.5px; }
 .ov-top > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-warn { color: var(--warn, #e0a84a); font-style: normal; }
-.ov-big { display: flex; align-items: center; gap: 7px; color: var(--t1); font-size: 15px; font-weight: 600; line-height: 20px; }
-.ov-tile small, .us-plan small { color: var(--t3); font-size: 12px; line-height: 17px; }
-.ov-tile code { font: 11px "JetBrains Mono", ui-monospace, monospace; color: var(--t2); }
-.ov-act { align-self: flex-start; margin: auto 0 -4px -8px; color: var(--acc); }
-.ov-dot { display: inline-block; flex: none; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--ok, #6cc68e); vertical-align: 1px; }
-.ov-big .ov-dot { margin-right: 0; }
-.ov-dot.off { background: var(--t4); }
+.us-plan small { color: var(--t3); font-size: 12px; line-height: 17px; }
 .ov-rings { display: flex; gap: 16px; }
 .ov-rings > div { display: flex; align-items: center; gap: 8px; }
 .ov-rings span { display: flex; flex-direction: column; }
@@ -1443,16 +1432,7 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .ov-ring circle:first-child { stroke: var(--hair2); }
 .ov-ring circle + circle { stroke: var(--acc); stroke-linecap: round; }
 .ov-ring.warn circle + circle { stroke: var(--warn, #e0a84a); }
-.ov-spark { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
-.ov-spark i { flex: 1; min-width: 2px; border-radius: 1.5px; background: color-mix(in srgb, var(--acc) 80%, transparent); }
-.ov-spark i.none { background: var(--hair2); }
-.ov-steps { display: flex; gap: 4px; }
-.ov-steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--hair2); }
-.ov-steps i.on { background: var(--acc); }
-.ov-meter { height: 5px; border-radius: 3px; background: var(--hair2); overflow: hidden; }
-.ov-meter i { display: block; height: 100%; border-radius: 3px; background: var(--ok, #6cc68e); }
 .ov-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--t2); font-size: 12px; }
-@media (max-width: 860px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .ap-preview { padding: 14px; border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--blossom, #f2b6c8) 14%, transparent), color-mix(in srgb, var(--acc) 14%, transparent)); box-shadow: 0 0 0 1px var(--hair); }
 .ap-win { display: grid; grid-template-columns: 34% 1fr; gap: 8px; height: 172px; padding: 8px; border-radius: 10px; background: var(--shell-glass, var(--surface)); box-shadow: 0 0 0 1px var(--hair2); }
@@ -2794,7 +2774,6 @@ html[data-theme="demesne-light"] body.desktop { --side-folder: #2f8aa6; }
 #desktop-sidebar .st-nav-group { margin: 14px 0 4px; padding-left: 9px; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; }
 
 /* A card's line keeps its last words together instead of leaving one alone. */
-.ov-tile small { text-wrap: pretty; }
 
 /* Pages (Today, Scheduled, Customize, Foundry) have no chat underneath,
    so the model and context strip goes, as it already did on Settings. */
@@ -3051,12 +3030,6 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 
 /* Notifications: a banner as the system shows one, over a soft desktop. */
 .nt-scene { display: grid; place-items: center; height: 116px; margin-top: 20px; border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--acc) 30%, transparent), color-mix(in srgb, var(--blossom, #f2b6c8) 26%, transparent)); box-shadow: 0 0 0 1px var(--hair); }
-.nt-banner { display: flex; align-items: center; gap: 11px; width: min(360px, 88%); padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 88%, transparent); box-shadow: var(--shadow-2, 0 8px 24px rgb(0 0 0 / .3)), 0 0 0 1px var(--hair); }
-.nt-mark { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--tone); color: var(--blossom, #f2b6c8); font-weight: 700; }
-.nt-words { flex: 1; min-width: 0; line-height: 17px; }
-.nt-words b { display: block; color: var(--t1); font-size: 13px; font-weight: 600; }
-.nt-words small { display: block; overflow: hidden; color: var(--t2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.nt-words code { font: 11.5px "JetBrains Mono", ui-monospace, monospace; }
 .nt-when { align-self: flex-start; color: var(--t4); font-size: 11px; }
 
 /* Data and daemon: the daemon's state at the top, green while it runs. */
@@ -3174,33 +3147,7 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 .st-page { position: relative; isolation: isolate; }
 #page[data-kind="settings"] .cp-title { font-size: 30px; letter-spacing: -.01em; }
 
-.st-hero { display: flex; align-items: center; gap: 20px; margin: 18px 0 14px; padding: 18px 20px; border-radius: 16px;
-  background: linear-gradient(180deg, rgb(var(--ink-fg) / .055), rgb(var(--ink-fg) / .025));
-  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgb(var(--ink-fg) / .06); }
-.st-hero-tx { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-.st-hero-tx b { color: var(--t1); font-size: 20px; font-weight: 600; line-height: 26px; }
-.st-hero-tx small { color: var(--t2); font-size: 13px; line-height: 19px; }
-.st-hero-art { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
-.st-hero-art .nt-banner { width: 300px; }
-.st-hero-art kbd { min-width: 26px; height: 26px; padding: 0 7px; display: inline-grid; place-items: center; border-radius: 7px;
-  background: color-mix(in srgb, rgb(var(--ink-base)) 55%, transparent); box-shadow: inset 0 0 0 1px var(--hair2), 0 1px 0 var(--hair); color: var(--t1); font: 12px "JetBrains Mono", ui-monospace, monospace; }
-.st-hero-meter { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
-.st-hero-meter small { color: var(--t3); font-size: 12px; }
-.st-hero-spark { width: 200px; height: 44px; }
-.st-hero-spark i:not(.none) { background: color-mix(in srgb, var(--page) 60%, var(--t3)); }
 
-.st-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 99px; background: rgb(var(--ink-fg) / .06);
-  box-shadow: inset 0 0 0 1px var(--hair); color: var(--t2); font-size: 12px; white-space: nowrap; }
-.st-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--t4); }
-.st-chip.ok { background: color-mix(in srgb, #71c994 14%, transparent); color: var(--t1); }
-.st-chip.ok i { background: #71c994; box-shadow: 0 0 6px #71c994; }
-.st-chip.bad i { background: #ef8b8b; }
-.st-bars { display: inline-flex; gap: 4px; }
-.st-bars i { width: 30px; height: 6px; border-radius: 3px; background: rgb(var(--ink-fg) / .1); }
-.st-bars i.on { background: color-mix(in srgb, var(--page) 70%, var(--t2)); }
-.st-swatch { display: inline-flex; padding: 3px; border-radius: 10px; background: color-mix(in srgb, rgb(var(--ink-base)) 55%, transparent); box-shadow: inset 0 0 0 1px var(--hair2); }
-.st-swatch i { width: 22px; height: 22px; border-radius: 7px; }
-.st-swatch i + i { margin-left: 3px; }
 
 /* glass groups */
 #page[data-kind="settings"] .st-head { margin: 30px 2px 10px; color: var(--t2); font-size: 13.5px; font-weight: 500; }
@@ -3241,9 +3188,6 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 #desktop-sidebar .st-nav.on .ico { color: var(--page); opacity: 1; fill: none; }
 #desktop-sidebar .st-nav-group { margin: 16px 0 4px; padding-left: 10px; color: var(--t4); font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
 #page[data-kind="settings"] .pm-mode.on { box-shadow: inset 0 0 0 1px var(--hair2); background: rgb(var(--ink-fg) / .07); }
-#page[data-kind="settings"] .ov-tile { background: linear-gradient(180deg, rgb(var(--ink-fg) / .045), rgb(var(--ink-fg) / .02));
-  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgb(var(--ink-fg) / .06); }
-#page[data-kind="settings"] .ov-tile:hover { background: rgb(var(--ink-fg) / .06); box-shadow: inset 0 0 0 1px var(--hair2); }
 
 /* Top bar, improved (Figma "Top bar, improved"): the same greys on one grid.
    One centre line (the open tab's middle, 28px down), every control 28px tall,

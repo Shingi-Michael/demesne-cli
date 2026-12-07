@@ -510,7 +510,11 @@ try {
   assert.equal(await page.locator("#sidebar-sessions .cube-mark").count(), 0, "the cube belongs in the conversation");
   const selectedChat = page.locator("#sidebar-sessions .sidebar-session.selected");
   assert((await selectedChat.getAttribute("aria-label"))?.includes("working"), "working state remains available to screen readers");
-  assert.equal(await selectedChat.locator(".sidebar-session-mark, .sidebar-say-state").count(), 0, "no duplicate working indicator or label on the selected row");
+  assert.equal(await selectedChat.locator(".sidebar-session-mark.working, .sidebar-say-state").count(), 0, "no duplicate working indicator or label on the selected row");
+  const titleInset = () => selectedChat.evaluate(row => row.querySelector(".sidebar-session-name")!.getBoundingClientRect().left - row.getBoundingClientRect().left);
+  const workingInset = await titleInset();
+  const markerEnd = await selectedChat.evaluate(row => { const mark = getComputedStyle(row, "::after"); return parseFloat(mark.left) + parseFloat(mark.width); });
+  assert(workingInset > markerEnd, "the selection marker stays to the left of the working title");
   assert.equal((await working.locator(".wl-words:not(.wl-copy) .wl-word:not(.out)").innerText()).trim(), "Thinking", "a thought without headings says Thinking");
   await until(() => page.locator("#app").getAttribute("class").then(value => value?.includes("rim-work") ?? false), "a working turn runs a light along the panel's rim");
   assert.equal(await page.locator("#workspace-tabs .bar-tab.on .sidebar-session-mark.working").count(), 0, "the open tab does not repeat the working indicator");
@@ -595,6 +599,7 @@ try {
   await page.evaluate(() => { document.hasFocus = () => false; });
   await click("permission", { decision: "allow_once" });
   await textIncludes(completed);
+  assert.equal(await titleInset(), workingInset, "the title does not shift when inference finishes");
   await until(() => desktop!.evaluate(() => (globalThis as any).banners as { body: string }[]).then(banners => banners.some(banner => banner.body === "Finished")), "completion notifies by default while unfocused");
   await until(() => desktop!.evaluate(() => (globalThis as any).progress as number[]).then(values => values.includes(2) && values.at(-1) === -1), "the Dock shows the turn working, then nothing once it's done");
   await page.evaluate(() => { delete (document as any).hasFocus; });

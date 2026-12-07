@@ -48,7 +48,7 @@ test("notification settings describe native delivery on every desktop platform",
   for (const mac of [true, false]) {
     const html = settingsPage(view({ section: "notifications", mac }));
     expect(html).toContain('<h1 class="cp-title">Notifications</h1>');
-    expect(html).toContain('class="nt-banner"');
+    expect(html).not.toContain('class="nt-banner"');
     expect(html).toContain("Linux, macOS and Windows");
     expect(html).toContain("out of focus");
     expect(html).toContain("A chat waits on you");
@@ -82,8 +82,8 @@ test("numbers are typed as you would say them", () => {
   expect(homeWords("/Users/mike/projects/x", "/Users/mike")).toBe("~/projects/x");
 });
 
-test("every section draws, in four categories with Overview first", () => {
-  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "models", "providers", "agents", "permissions", "drive", "connectors", "browser", "usage", "archived", "data"]);
+test("every section draws, in four categories with Overview first, and Models joins Data and daemon", () => {
+  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "providers", "agents", "permissions", "drive", "connectors", "browser", "usage", "archived", "data"]);
   for (const section of SETTINGS_ORDER) expect(settingsPage(view({ section }))).toContain('class="cp-title"');
   expect(settingsPage(view({ section: "providers" }))).toContain('<h1 class="cp-title">Accounts</h1>');
   expect(settingsPage(view({ section: "heartbeat" }))).toContain('<h1 class="cp-title">Connections</h1>');
@@ -150,8 +150,8 @@ test("a setting the daemon reads at start says so until it restarts", () => {
 });
 
 test("search looks through every section and marks the words", () => {
-  const { found } = settingsSearch(view({ query: "awake tokens" }));
-  expect(found.map(({ page }) => page.id)).toEqual(["general", "drive"]);
+  const { found } = settingsSearch(view({ query: "awake active time" }));
+  expect(found.map(({ page }) => page.id)).toEqual(["drive", "general"]);
   const html = settingsPage(view({ query: "palette" }));
   expect(html).toContain("<mark>palette</mark>");
   expect(settingsPage(view({ query: "zzzz" }))).toContain("Nothing matches");
@@ -168,7 +168,7 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
   ], signingIn: null, message: null };
   const { found } = settingsSearch(view({ query: "api key", providers }));
   expect(found.map(({ page }) => page.id)).toEqual(["providers"]);
-  expect(found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint", "Google API keys"]);
+  expect(found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
   expect(settingsSearch(view({ query: "add api key", providers })).found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
   const accounts = settingsPage(view({ section: "providers", providers }));
   expect(accounts.indexOf("<span>API keys</span>")).toBeGreaterThan(-1);
@@ -176,8 +176,8 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
   expect(accounts.match(/>Add API key<\/button>/g)).toHaveLength(3);
   expect(settingsPage(view({ section: "providers", fold: "compatible:new:compatible", providers }))).toContain('data-compatible-provider="new:compatible"');
   const html = settingsPage(view({ query: "api key", providers }));
-  expect(html).toContain("4 settings match");
-  expect(html.indexOf("Google AI Studio")).toBeLessThan(html.indexOf("AI Studio ↗"));
+  expect(html).toContain("3 settings match");
+  expect(html).toContain("Get a key ↗");
   expect(html).not.toContain('data-action="setup"');
   expect(html).toContain('data-action="google-ai-open"');
   expect(html).not.toContain("New chat");
@@ -202,7 +202,7 @@ test("themes are cards drawn in their own colours, with a live preview above", (
   expect(html).toContain("Make one…");
 });
 
-test("the overview says how it's set up, shows six tiles and what's worth a look", () => {
+test("the overview says how it's set up, what's worth a look and what the plan has left, without tiles", () => {
   const plan = { provider: "ChatGPT", plan: "plus", at: new Date().toISOString(), primary: { usedPercent: 82, windowMinutes: 300, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }, secondary: { usedPercent: 18, windowMinutes: 10_080, resetsAt: null } };
   const usage = [{ provider: "ChatGPT", model: "gpt-6.1-sol", local: false, turns: 3, finished: 3, failed: 0, toolCalls: 0, toolErrors: 0, tokensPerSecond: 50, firstTokenMs: 800, checkedTurns: 0, passingTurns: 0, driveRuns: 1, driveLanded: 1, lastUsed: "", daily: [...Array(29).fill(0), 3] }];
   const html = settingsPage(view({ section: "overview", plans: [plan], usage, info: { ...info, restart: ["app.update"] }, connectors: { servers: [{ name: "linear", state: "failed", tools: 0 }], heartbeat: false } }));
@@ -210,7 +210,7 @@ test("the overview says how it's set up, shows six tiles and what's worth a look
   expect(html).toContain("on your ChatGPT Plus plan");
   expect(html).toContain("asks before edits and commands");
   expect(html).toContain("Drive starts on its own after 20 quiet minutes");
-  expect(html.match(/class="ov-tile[ "]/g)).toHaveLength(6);
+  expect(html).not.toContain("ov-tile");
   expect(html).toContain("82%");
   expect(html).toContain("A newer daemon came with this app");
   expect(html).toContain("The linear connector didn&#39;t start");
@@ -272,7 +272,7 @@ test("Activity border switch reflects its local preference and toggles the next 
 });
 
 test("Appearance offers an opt-in external System palette and a separate saved path",()=>{
-  const html=settingsPage(view({section:"appearance",appearance:{...view().appearance,systemSource:{enabled:false,path:"/home/me/.local/state/kuru/theme/demesne.json"}}}));
+  const html=settingsPage(view({section:"appearance",appearance:{...view().appearance,theme:"system",systemSource:{enabled:false,path:"/home/me/.local/state/kuru/theme/demesne.json"}}}));
   expect(html).toContain("Use an external System palette");
   expect(html).toContain('role="switch" aria-checked="false"');
   expect(html).toContain('data-action="system-theme-toggle"');
@@ -282,7 +282,7 @@ test("Appearance offers an opt-in external System palette and a separate saved p
   expect(html).toContain("does not enable it");
 });
 test("System palette errors and paths are safely escaped in Settings",()=>{
-  const html=settingsPage(view({section:"appearance",appearance:{...view().appearance,systemSource:{enabled:true,path:'/tmp/"<palette>.json',error:"<script>bad</script>"}}}));
+  const html=settingsPage(view({section:"appearance",appearance:{...view().appearance,theme:"system",systemSource:{enabled:true,path:'/tmp/"<palette>.json',error:"<script>bad</script>"}}}));
   expect(html).toContain('role="switch" aria-checked="true"');
   expect(html).toContain("Could not reload");
   expect(html).toContain("&lt;script&gt;");
@@ -328,14 +328,11 @@ test("Google API key setup stays separate from browser sign-in and never interpo
   expect(connected).toContain('data-action="google-ai-disconnect"');
   expect(connected).toContain("Remove saved key");
 });
-test("Agents › Side work has How often for subagents, Usual unless set", () => {
-  expect(settingsPage(view({ section: "models" }))).not.toContain("How often");
-  const usual = settingsPage(view({ section: "agents" }));
-  expect(usual).toContain("Side work");
-  expect(usual).toContain("How often");
-  expect(usual).toMatch(/class="on" aria-pressed="true" data-action="subagent-often" data-args="[^"]*usual/);
-  const more = settingsPage(view({ section: "agents", info: { ...info, subagent: { ...info.subagent, often: "more" } } }));
-  expect(more).toMatch(/class="on" aria-pressed="true" data-action="subagent-often" data-args="[^"]*more/);
+test("Agents › Side work keeps where subagents run, without How often", () => {
+  const page = settingsPage(view({ section: "agents" }));
+  expect(page).toContain("Side work");
+  expect(page).toContain("Subagents run on");
+  expect(page).not.toContain("How often");
 });
 
 test("Settings › Agents: one switch, then each agent everywhere, some projects or off", () => {

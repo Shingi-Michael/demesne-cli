@@ -6,7 +6,7 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 
 - **Every call names its app.** Each call comes back with a picture of that app's front window and a numbered outline of its controls, read through macOS Accessibility.
 - **It uses numbers before points.** `click` with an `element` number presses that control directly, so your pointer doesn't move. For things the outline lacks, the model clicks a point in the picture. The picture is scaled to the window's size in points, so a point in the picture lands on the same spot on the screen.
-- **Its own pointer.** Demesne doesn't take your mouse. It sends its clicks, scrolls and drags straight to the app's process with `CGEvent.postToPid`, aimed at the app's window by number, and a grey arrow of its own glides to each spot so you can see where it acts. Your pointer stays where you left it, and the app can stay behind your other windows.
+- **Its own pointer.** Demesne doesn't take your mouse. It sends its clicks, scrolls and drags straight to the app's process with `CGEvent.postToPid`, aimed at the app's window by number, and an arrow of its own (rounded, frosted silver, pass 285 B) glides to each spot in 120 ms, leaning into the move and dipping on each click, so you can see where it acts. Your pointer stays where you left it, and the app can stay behind your other windows.
 - **Typing without your keyboard.** Text goes straight into the focused field through Accessibility (setting its selected text, the way an input method does), and Demesne checks that the field changed. Shortcuts like cmd+s press the matching item in the app's own menus. Return and Esc ask the field itself. Only when an app doesn't allow that are key events sent to it.
 - **Seeing from behind.** The picture is of the app's window by its number (`screencapture -l`), so it shows the app even when other windows cover it. The arrow and the edge are never in it.
 - **In front, when needed.** A few apps ignore events they didn't get from the system. If an action changes nothing, the model repeats it with `in_front`, which brings the app forward and borrows your real pointer and keyboard for that action.
@@ -43,6 +43,8 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 - [Apple: kAXSelectedTextAttribute](https://developer.apple.com/documentation/applicationservices/kaxselectedtextattribute): how text goes into a field without key presses
 - [Codex background computer use](https://learn.chatgpt.com/docs/computer-use): the same idea, apps used while you keep working
 - [Apple: CGEvent taps](https://developer.apple.com/documentation/coregraphics/1454426-cgeventtapcreate): how Esc is caught everywhere
+- [Apple: CAKeyframeAnimation](https://developer.apple.com/documentation/quartzcore/cakeyframeanimation): the lean and the dip
+- [Easing functions](https://easings.net): why a quick-out curve feels faster than ease-in-out for short moves
 - [Apple: NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem): the menu bar sign
 - [Apple: NSWindow.SharingType](https://developer.apple.com/documentation/appkit/nswindow/sharingtype): keeping the edge out of screenshots
 - [Prompt injection, explained (Simon Willison)](https://simonwillison.net/series/prompt-injection/): why on-screen words are data

@@ -350,51 +350,90 @@ func mouse(_ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left) 
 
 // ── Demesne's own pointer: a grey arrow that goes where it acts ─────────
 
+// Pass 285 B: a rounded arrow of frosted silver, like the pill, with a soft
+// shadow. It leans a little into the way it moves, settles upright, and
+// dips on each click.
+let GHOST = CGSize(width: 26, height: 30)
+let TIP = CGPoint(x: 6, y: 5) // the arrow's tip in the panel, from its top left
+
 final class GhostView: NSView {
+  let arrow = CALayer()
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    let h = frame.height
-    let corners: [(CGFloat, CGFloat)] = [(0, 0), (0, 16), (4, 12.5), (7, 19), (9.5, 18), (6.5, 11.5), (11.5, 11.5)]
+    // The arrow's own drawing is top-down; it turns and dips about its tip.
+    arrow.isGeometryFlipped = true
+    arrow.anchorPoint = CGPoint(x: TIP.x / frame.width, y: (frame.height - TIP.y) / frame.height)
+    arrow.frame = CGRect(origin: .zero, size: frame.size)
     let path = CGMutablePath()
-    for (n, corner) in corners.enumerated() {
-      let p = CGPoint(x: corner.0 + 3, y: h - 3 - corner.1)
-      if n == 0 { path.move(to: p) } else { path.addLine(to: p) }
-    }
+    let o = CGPoint(x: TIP.x - 3.6, y: TIP.y - 2.2)
+    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x + o.x, y: y + o.y) }
+    path.move(to: at(3.2, 2.6))
+    path.addCurve(to: at(4.8, 1.9), control1: at(3.2, 1.7), control2: at(4.2, 1.3))
+    path.addLine(to: at(15.8, 12.3))
+    path.addCurve(to: at(15.1, 13.9), control1: at(16.4, 12.9), control2: at(16.0, 13.9))
+    path.addLine(to: at(10.5, 13.9))
+    path.addLine(to: at(7.2, 19.5))
+    path.addCurve(to: at(5.3, 19.2), control1: at(6.7, 20.3), control2: at(5.5, 20.1))
     path.closeSubpath()
-    let arrow = CAShapeLayer()
-    arrow.path = path
-    arrow.fillColor = NSColor(calibratedWhite: 0.45, alpha: 0.92).cgColor
-    arrow.strokeColor = NSColor(calibratedWhite: 1, alpha: 0.95).cgColor
-    arrow.lineWidth = 1.3
-    arrow.lineJoin = .round
-    arrow.shadowColor = NSColor.black.cgColor
-    arrow.shadowOpacity = 0.25
-    arrow.shadowRadius = 1.5
-    arrow.shadowOffset = CGSize(width: 0, height: -1)
+    let shadow = CAShapeLayer()
+    shadow.path = path
+    shadow.fillColor = NSColor(calibratedWhite: 0.6, alpha: 0.9).cgColor
+    shadow.shadowColor = NSColor.black.cgColor
+    shadow.shadowOpacity = 0.28
+    shadow.shadowRadius = 2
+    shadow.shadowOffset = CGSize(width: 0, height: 1.5)
+    arrow.addSublayer(shadow)
+    let glass = CAGradientLayer()
+    glass.frame = CGRect(origin: .zero, size: frame.size)
+    glass.colors = [NSColor(calibratedRed: 0.957, green: 0.961, blue: 0.973, alpha: 0.96).cgColor,
+                    NSColor(calibratedRed: 0.663, green: 0.682, blue: 0.718, alpha: 0.92).cgColor]
+    glass.startPoint = CGPoint(x: 0, y: 0)
+    glass.endPoint = CGPoint(x: 1, y: 1)
+    let mask = CAShapeLayer()
+    mask.path = path
+    glass.mask = mask
+    arrow.addSublayer(glass)
+    let rim = CAShapeLayer()
+    rim.path = path
+    rim.fillColor = nil
+    rim.strokeColor = NSColor(calibratedWhite: 1, alpha: 0.95).cgColor
+    rim.lineWidth = 1.2
+    rim.lineJoin = .round
+    arrow.addSublayer(rim)
     layer?.addSublayer(arrow)
   }
   required init?(coder: NSCoder) { return nil }
 }
 
 var ghost: NSPanel?
-let GHOST = CGSize(width: 22, height: 26)
+var ghostAt = CGPoint.zero
 
 /// The arrow's tip sits at a point given in screen points from the top left.
 func ghostFrame(_ p: CGPoint) -> NSRect {
   let top = NSScreen.screens.first?.frame.height ?? 0
-  return NSRect(x: p.x - 3, y: top - p.y - (GHOST.height - 3), width: GHOST.width, height: GHOST.height)
+  return NSRect(x: p.x - TIP.x, y: top - p.y - (GHOST.height - TIP.y), width: GHOST.width, height: GHOST.height)
 }
 
 func ghostTo(_ p: CGPoint) {
   if let shown = ghost {
     // Quick out, gentle in (pass 285): most of the way is covered at once,
     // and the click lands as it arrives rather than after a pause.
+    let lean = max(-14, min(14, (p.x - ghostAt.x) / 18)) * .pi / 180
+    if abs(lean) > 0.01, let view = shown.contentView as? GhostView {
+      let turn = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+      turn.values = [0, -lean, 0]
+      turn.keyTimes = [0, 0.25, 1]
+      turn.duration = 0.2
+      turn.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      view.arrow.add(turn, forKey: "lean")
+    }
     NSAnimationContext.runAnimationGroup { context in
       context.duration = 0.12
       context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
       shown.animator().setFrame(ghostFrame(p), display: true)
     }
+    ghostAt = p
     pause(0.1)
     return
   }
@@ -413,6 +452,17 @@ func ghostTo(_ p: CGPoint) {
   panel.orderFrontRegardless()
   NSAnimationContext.runAnimationGroup { context in context.duration = 0.1; panel.animator().alphaValue = 1 }
   ghost = panel
+  ghostAt = p
+}
+
+/// The dip on a click.
+func ghostTap() {
+  guard let view = ghost?.contentView as? GhostView else { return }
+  let dip = CAKeyframeAnimation(keyPath: "transform.scale")
+  dip.values = [1, 0.86, 1]
+  dip.keyTimes = [0, 0.4, 1]
+  dip.duration = 0.16
+  view.arrow.add(dip, forKey: "dip")
 }
 
 func hideGhost() { ghost?.orderOut(nil); ghost = nil }
@@ -625,7 +675,7 @@ func typeText(_ hand: Hand, _ words: String) throws {
 func click(_ hand: Hand, _ point: CGPoint, _ button: String, _ count: Int) {
   let kinds: (CGEventType, CGEventType, CGMouseButton) = button == "right" ? (.rightMouseDown, .rightMouseUp, .right)
     : button == "middle" ? (.otherMouseDown, .otherMouseUp, .center) : (.leftMouseDown, .leftMouseUp, .left)
-  if !hand.front { ghostTo(point) }
+  if !hand.front { ghostTo(point); ghostTap() }
   hand.send(mouse(.mouseMoved, point))
   pause(0.06)
   for n in 1...max(1, min(count, 3)) {
@@ -766,11 +816,11 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     let count = (command["clicks"] as? NSNumber)?.intValue ?? 1
     let middle = try? visibleMiddle(app.processIdentifier, e)
     if button == "left" && count == 1 && actions.contains(kAXPressAction) {
-      if !hand.front, let p = middle { ghostTo(p) }
+      if !hand.front, let p = middle { ghostTo(p); ghostTap() }
       if AXUIElementPerformAction(e, kAXPressAction as CFString) == .success { return ["how": "pressed"] }
     }
     if button == "right" && actions.contains(kAXShowMenuAction) {
-      if !hand.front, let p = middle { ghostTo(p) }
+      if !hand.front, let p = middle { ghostTo(p); ghostTap() }
       if AXUIElementPerformAction(e, kAXShowMenuAction as CFString) == .success { return ["how": "menu"] }
     }
     let p = try visibleMiddle(app.processIdentifier, e)

@@ -11,6 +11,8 @@ const tokens = (value: number) => (value >= 1e6 ? `${+(value / 1e6).toFixed(1)}m
  *  billed per use on that key, anything else is your own server. */
 export function billing(provider: string): { words: string; tone: "plan" | "credits" | "own" } {
   if (/^codex$/i.test(provider)) return { words: "your plan", tone: "plan" };
+  if (/^claude code$/i.test(provider)) return { words: "your Claude plan", tone: "plan" };
+  if (/^antigravity$/i.test(provider)) return { words: "your Google plan", tone: "plan" };
   if (/^(chatgpt|openrouter)$/i.test(provider)) return { words: "credits", tone: "credits" };
   if (/^(anthropic|google ai studio|openai)(?: \d+)?$/i.test(provider)) return { words: "your API key", tone: "credits" };
   return { words: "your own server", tone: "own" };

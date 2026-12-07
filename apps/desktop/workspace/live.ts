@@ -429,6 +429,10 @@ function missionLinks() {
 const chatTitle = (id: string) => state?.sessions.find((item) => item.id === id)?.title || "your chat";
 /// Drive's page fills the main column in place of the conversation.
 const stepsOpen = new Set<string>();
+/// Turns watched while they ran: the newest keeps its steps open after it
+/// ends, so the answer doesn't jump up; they fold when the next message goes.
+const runsSeenLive = new Set<string>();
+const heldOpen = (id: string) => runsSeenLive.has(id) && state?.runs.at(-1)?.id === id;
 /// The thread open beside its orchestrator (pass 279 A), drawn by renderThreadSide.
 const threadSide = {
   for: "", signature: "", turns: new Map<string, { node: HTMLElement; run: unknown; signature: string }>(),
@@ -3406,7 +3410,7 @@ function runHTML(run: WorkspaceRun, index: number) {
   // Completed traces fold into the receipt. While streaming, show the full
   // latest trace unless the reader explicitly collapses it.
   // A step serving a live page keeps the trace open so its preview shows.
-  const live = active(run), fold = run.status === "completed" && !cut && !stepsOpen.has(run.id) && !items.some((tool) => serving(tool));
+  const live = active(run), fold = run.status === "completed" && !cut && !stepsOpen.has(run.id) && !heldOpen(run.id) && !items.some((tool) => serving(tool));
   let body = plan ? planRibbonHTML(plan, { runId: run.id, live, open: planOpen.has(run.id) }) : "", steps = "";
   // Files sent with the message were read with it (pass 205 A): one line each.
   const sentFiles = run.status === "queued" ? [] : (run.attachments ?? []).filter((one) => one.kind === "file");
@@ -4018,7 +4022,7 @@ function renderChatTurns() {
   // Everything a turn's look depends on besides the turn itself: while none
   // of it changes, a turn whose record is the same object is left alone
   // without working out its signature (a long chat streams far cheaper).
-  const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
+  const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
     state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id]);
   const sharedSame = shared === conversationShared && state.housed === conversationHoused && state.processes === conversationProcesses;
   conversationShared = shared; conversationHoused = state.housed; conversationProcesses = state.processes;
@@ -4032,10 +4036,12 @@ function renderChatTurns() {
       continue;
     }
     for (const entry of run.entries) if (entry.type === "tool" && entry.state === "running" && !entry.drafting) stepsSeenRunning.add(entry.toolCallId);
+    if (active(run)) runsSeenLive.add(run.id);
     const signature = JSON.stringify([
       index === state.runs.length - 1,
       expanded.has(run.id),
       stepsOpen.has(run.id),
+      heldOpen(run.id),
       planOpen.has(run.id),
       askedSignature(run),
       [...crewOpen].filter((key) => key.startsWith(`${run.id}:`)),
@@ -8319,7 +8325,8 @@ async function dispatch(
     return;
   }
   if (action === "toggle-steps") {
-    stepsOpen.has(args.id) ? stepsOpen.delete(args.id) : stepsOpen.add(args.id);
+    if (heldOpen(args.id) && !stepsOpen.has(args.id)) runsSeenLive.delete(args.id);
+    else stepsOpen.has(args.id) ? stepsOpen.delete(args.id) : stepsOpen.add(args.id);
     follow = false;
     renderConversation();
     return;

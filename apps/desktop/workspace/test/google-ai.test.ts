@@ -66,7 +66,9 @@ test("only an explicit save stores a checked model and preserves other providers
   const config = loadConfig({ userConfigPath: f.configPath, includeProject: false, env: {} }).config;
   expect(config.provider).toMatchObject({ id: "Local", model: "local-model" });
   expect(config.additionalProviders?.google).toMatchObject({ id: "Other", model: "other" });
-  expect(config.additionalProviders?.google2).toMatchObject({ id: "Google AI Studio", apiKey: KEY, model: "gemini-test-flash", allowedModels: ["gemini-test-flash"], vision: false });
+  expect(config.additionalProviders?.google2).toMatchObject({ id: "Google AI Studio", apiKey: KEY, model: "gemini-test-flash", vision: false });
+  // Every Gemini chat model the key can use stays in the picker, not only the one picked here.
+  expect(config.additionalProviders?.google2?.allowedModels).toBeUndefined();
   expect(statSync(f.configPath).mode & 0o777).toBe(0o600);
   expect(readFileSync(`${f.configPath}.bak`, "utf8")).not.toContain(KEY);
 });
@@ -78,7 +80,7 @@ test("an empty setup can become the primary; prefixed catalog IDs are chatted an
   expect(f.requests.filter(r => r.body).every(r => r.body.model === "gemini-test-flash")).toBe(true);
   const config = loadConfig({ userConfigPath: f.configPath, includeProject: false, env: {} }).config;
   expect(config.provider.model).toBe("gemini-test-flash");
-  expect(config.provider.allowedModels).toEqual(["gemini-test-flash"]);
+  expect(config.provider.allowedModels).toBeUndefined();
 });
 
 test("a model that lists successfully but fails tool continuity cannot be saved", async () => {

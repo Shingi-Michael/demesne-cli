@@ -403,6 +403,18 @@ describe("OpenAICompatibleProvider", () => {
     expect(redirectMode).toBe("manual");
   });
 
+  test("Google's catalog keeps the Gemini models you can chat with", async () => {
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      fetch: (async () => Response.json({ object: "list", data: [
+        "models/gemini-4-argon", "models/gemini-3.8-flash", "models/gemini-3.8-flash-tts", "models/gemini-3.8-live",
+        "models/gemini-embedding-001", "models/gemini-3.1-flash-image", "models/imagen-4.0-generate", "models/veo-3.1-generate-preview",
+        "models/gemini-3.5-transcribe", "models/gemini-omni-1.1-flash", "models/gemini-3.1-pro-preview",
+      ].map(id => ({ id, object: "model", owned_by: "google" })) })) as unknown as typeof fetch,
+    });
+    expect((await provider.listModels()).map(model => model.id)).toEqual(["gemini-4-argon", "gemini-3.8-flash", "gemini-3.1-pro-preview"]);
+  });
+
   test("Gemini's whole calls without an index, and their thought signature going back", async () => {
     const bodies: Record<string, any>[] = [];
     const provider = new OpenAICompatibleProvider({

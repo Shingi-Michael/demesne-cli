@@ -1475,8 +1475,8 @@ export class WorkspaceHost {
     const saved = await this.googleAI().save(args.apiKey, args.model, args.remember, args.key);
     if (this.disposed || generation !== this.providerSignInGeneration) return { message: "Google settings saved. Refresh Providers to check the connection." };
     try {
-      await this.applyProviderChange(`Connected ${saved.label}. Choose ${saved.model} in the model picker.${saved.warning ? ` ${saved.warning}` : ""}`, generation);
-      return { message: `Connected. Choose ${saved.model} in the model picker.${saved.warning ? ` ${saved.warning}` : ""}` };
+      await this.applyProviderChange(`Connected ${saved.label}. Every Gemini model your key can use is in the model picker, starting with ${saved.model}.${saved.warning ? ` ${saved.warning}` : ""}`, generation);
+      return { message: `Connected. Every Gemini model your key can use is in the model picker.${saved.warning ? ` ${saved.warning}` : ""}` };
     } catch {
       // A successful disk write is not a failed credential test. Never forward
       // reload errors that could include configuration secrets.

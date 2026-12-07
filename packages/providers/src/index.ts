@@ -165,7 +165,11 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       if (!isRecord(value) || typeof value.id !== "string" || !value.id) return [];
       // Google lists "models/gemini-…" but its chat endpoint only answers to
       // the plain name, so the plain name is the model's id everywhere.
-      if (this.baseUrl.hostname === "generativelanguage.googleapis.com") value = { ...value, id: value.id.replace(/^models\//, "") as string };
+      if (this.baseUrl.hostname === "generativelanguage.googleapis.com") {
+        value = { ...value, id: value.id.replace(/^models\//, "") as string };
+        // Google also lists image, speech, embedding and video models: the picker shows the ones you can chat with.
+        if (!isGeminiChatModel(value.id as string)) return [];
+      }
       if (typeof value.id !== "string" || !value.id || seen.has(value.id)) return [];
       seen.add(value.id);
       const contextWindow = readContextWindow(value);
@@ -702,6 +706,11 @@ function integerOrNull(value: unknown): number | null {
 }
 
 export { AnthropicProvider, isAnthropicEndpoint } from "./anthropic.ts";
+
+/// A Gemini model you can chat with (not image, speech, live audio,
+/// embedding, robotics or computer-use), by its plain id.
+export const isGeminiChatModel = (id: string) => /^gemini-[a-z0-9][a-z0-9._-]{0,150}$/.test(id)
+  && !/(?:image|audio|tts|live|embedding|robotics|computer-use|transcribe|omni|nano-banana)/.test(id);
 export { ChatGPTProvider, CodexProvider, CODEX_BACKEND_URL } from "./chatgpt.ts";
 
 /// Prefer a server's per-model capabilities over name heuristics. Unknown

@@ -51,6 +51,17 @@ const caps = (effort: Record<string, unknown> | null, types: Record<string, unkn
 });
 const listed = (data: unknown[]) => transport(r => new URL(r.url).pathname === "/v1/models" ? Response.json({ data, has_more: false }) : new Response("unexpected", { status: 500 }));
 
+test("models carry Claude's own name and limits", async () => {
+  const provider = new AnthropicProvider("test", "Claude", listed([
+    { id: "claude-opus-5-5", display_name: "Claude Opus 5.5", max_input_tokens: 1_000_000, max_tokens: 128_000, capabilities: null },
+    { id: "claude-old", display_name: "", max_input_tokens: null, max_tokens: null, capabilities: null },
+  ]));
+  expect(await provider.listModels(signal)).toEqual([
+    { id: "claude-opus-5-5", provider: "Claude", displayName: "Claude Opus 5.5", contextWindow: 1_000_000, maxOutputTokens: 128_000 },
+    { id: "claude-old", provider: "Claude" },
+  ]);
+});
+
 test("models list their thinking levels from Claude's capabilities", async () => {
   const provider = new AnthropicProvider("test", "Claude", listed([
     { id: "claude-opus-5", capabilities: caps({ max: yes, xhigh: yes }, { adaptive: yes, disabled: yes }) },

@@ -114,7 +114,7 @@ import { McpManager } from "./mcp.ts";
 import { RouteBook } from "./subagent-route.ts";
 import { AgentChoice, type AgentMode } from "./agent-choice.ts";
 import { Handoffs } from "./handoff.ts";
-import { AGENT_MODEL_PREFIX, AgentCli, agentIdOf, type AgentCliOptions, type AgentId } from "./agent-cli.ts";
+import { AGENT_MODEL_PREFIX, AgentCli, agentIdOf, harnessOf, type AgentCliOptions, type AgentId } from "./agent-cli.ts";
 import { HeartbeatBridge, HeartbeatClient, heartbeatEnabled, heartbeatSocketPath, heartbeatTool } from "./heartbeat.ts";
 import { imageGenerationTool } from "./image-generation.ts";
 import { CHANGING_STEPS, captureWindowTool, windowCaptureSupported, type WindowCaptureDependencies } from "./window-capture.ts";
@@ -787,6 +787,12 @@ export function createDaemonApp(options: {
     // An agent tool's chat runs that tool, never a model.
     const agent = agentIdOf(session?.preferredModel);
     if (agent) return agentCli.inference(agent, sessionId, session?.workspace?.root);
+    // A Claude Code or Antigravity model from the picker (pass 281) runs that tool.
+    const harness = agentCli.harnessInference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
+    if (harness) {
+      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Agents, or pick another model.`);
+      return harness;
+    }
     if (!options.assistantModel || sessionId !== assistantChat.existing()) {
       const hasPreference = session?.preferredModel || session?.preferredReasoning;
       return snapshotTurnInference(processor, thinkingEnabled, hasPreference ? {
@@ -1168,7 +1174,9 @@ export function createDaemonApp(options: {
 
       if (request.method === "GET" && url.pathname === "/v1/models") {
         try {
-          return json({ models: await processor.listModels(request.signal) });
+          // Claude Code's and Antigravity's models (pass 281) list after the providers'.
+          const harness = await agentCli.harnessModelsSoon((id) => agentChoice.allows(id));
+          return json({ models: [...await processor.listModels(request.signal), ...harness] });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Model discovery failed";
           return apiError("provider_error", message, 502);
@@ -1697,6 +1705,12 @@ export function createDaemonApp(options: {
         // is no model to switch to.
         if (modelName.startsWith(AGENT_MODEL_PREFIX)) {
           return apiError("invalid_request", `${modelName} is an agent, not a model: its chats run the agent's own tool`, 400);
+        }
+        // A Claude Code or Antigravity model runs in its chat (inferenceIn): the
+        // providers' own selection stays as it is.
+        if (harnessOf(modelName)) {
+          if (!(await agentCli.harnessModelsSoon()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
+          return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (processor && typeof processor.setModel === "function") {
           // Opening a chat doesn't wait for model discovery, so a model a

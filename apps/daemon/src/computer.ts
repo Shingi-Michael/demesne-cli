@@ -216,7 +216,9 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
         } else {
           const at = toScreen(args.x!, args.y!);
           const reply = fail(await driver.call({ ...base, do: args.action, ...at, button: args.button ?? "left", clicks: args.clicks ?? 1 }, signal), "look again and pick a point inside the app's window");
-          did = `${args.action === "click" ? (args.clicks === 2 ? "double-clicked" : args.button === "right" ? "right-clicked" : "clicked") : "moved to"} ${Math.round(args.x!)},${Math.round(args.y!)}${where(reply)}`;
+          const spot = `${Math.round(args.x!)},${Math.round(args.y!)}`;
+          did = reply.how === "pressed" ? `pressed the control at ${spot}` : reply.how === "caret" ? `put the text cursor at ${spot}` : reply.how === "menu" ? `opened the menu at ${spot}`
+            : `${args.action === "click" ? (args.clicks === 2 ? "double-clicked" : args.button === "right" ? "right-clicked" : "clicked") : "moved to"} ${spot}${reply.how === "sent" ? " (sent to the app from behind; many apps ignore that)" : ""}${where(reply)}`;
         }
       } else if (args.action === "type") {
         if (args.element !== undefined) fail(await driver.call({ ...base, do: "focus", element: args.element }, signal), "look again; the outline may have changed");

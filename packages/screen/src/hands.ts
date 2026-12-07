@@ -691,6 +691,50 @@ func click(_ hand: Hand, _ point: CGPoint, _ button: String, _ count: Int) {
   }
 }
 
+/// A click from behind, done through Accessibility: AppKit apps ignore
+/// mouse events sent straight to them while they are in the background (seen
+/// with TextEdit on the Air), so the control under the point is asked to act
+/// itself: a button is pressed, a text field gets the cursor at that spot.
+/// Nil when there is nothing there that can act this way.
+func axClick(_ pid: pid_t, _ p: CGPoint, _ button: String, _ count: Int) -> String? {
+  var hit: AXUIElement?
+  guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(p.x), Float(p.y), &hit) == .success, let start = hit else { return nil }
+  func actions(_ e: AXUIElement) -> [String] { var names: CFArray?; AXUIElementCopyActionNames(e, &names); return (names as? [String]) ?? [] }
+  if button == "right" {
+    var e: AXUIElement? = start
+    for _ in 0..<4 { guard let now = e else { break }; if actions(now).contains(kAXShowMenuAction), AXUIElementPerformAction(now, kAXShowMenuAction as CFString) == .success { return "menu" }; e = parent(now) }
+    return nil
+  }
+  if button != "left" { return nil }
+  var settable: DarwinBoolean = false
+  if AXUIElementIsAttributeSettable(start, kAXSelectedTextRangeAttribute as CFString, &settable) == .success, settable.boolValue {
+    _ = AXUIElementSetAttributeValue(start, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    var where_ = p
+    guard count == 1, let at = AXValueCreate(.cgPoint, &where_) else { return nil }
+    var found: CFTypeRef?
+    guard AXUIElementCopyParameterizedAttributeValue(start, kAXRangeForPositionParameterizedAttribute as CFString, at, &found) == .success,
+          let value = found, CFGetTypeID(value) == AXValueGetTypeID() else { return "focused" }
+    var range = CFRange(location: 0, length: 0)
+    AXValueGetValue(value as! AXValue, .cfRange, &range)
+    var caret = CFRange(location: range.location, length: 0)
+    guard let set = AXValueCreate(.cfRange, &caret), AXUIElementSetAttributeValue(start, kAXSelectedTextRangeAttribute as CFString, set) == .success else { return "focused" }
+    return "caret"
+  }
+  if count != 1 { return nil }
+  var e: AXUIElement? = start
+  for _ in 0..<4 {
+    guard let now = e else { break }
+    if actions(now).contains(kAXPressAction), AXUIElementPerformAction(now, kAXPressAction as CFString) == .success { return "pressed" }
+    e = parent(now)
+  }
+  return nil
+}
+
+func parent(_ e: AXUIElement) -> AXUIElement? {
+  guard let up = attribute(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { return nil }
+  return (up as! AXUIElement)
+}
+
 func drag(_ hand: Hand, _ from: CGPoint, _ to: CGPoint) {
   if !hand.front { ghostTo(from) }
   hand.send(mouse(.mouseMoved, from))
@@ -843,8 +887,14 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     let hand = try handFor(app, command)
     let p = try point(command)
     try checkPoint(p, app, hand)
-    click(hand, p, command["button"] as? String ?? "left", (command["clicks"] as? NSNumber)?.intValue ?? 1)
-    return ["clicked": true, "front": hand.front]
+    let button = command["button"] as? String ?? "left", count = (command["clicks"] as? NSNumber)?.intValue ?? 1
+    if !hand.front {
+      ghostTo(p)
+      ghostTap()
+      if let how = axClick(app.processIdentifier, p, button, count) { return ["clicked": true, "how": how, "front": false] }
+    }
+    click(hand, p, button, count)
+    return ["clicked": true, "how": hand.front ? "clicked" : "sent", "front": hand.front]
   case "move":
     let app = try target(command)
     let hand = try handFor(app, command)

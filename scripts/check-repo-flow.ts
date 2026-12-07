@@ -65,7 +65,7 @@ try {
   page.setDefaultTimeout(10000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.getByRole("heading", { name: "Make room for your next idea." }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Open a project', exact: false }).waitFor({ timeout: 30000 });
   await desktop.evaluate(({ dialog }, workspace) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [workspace] }); }, f.workspace);
   await page.getByRole("button", { name: "Open a project", exact: false }).click();
   await page.waitForFunction(() => document.getElementById("sidebar-sessions")?.dataset.workspace);
@@ -152,6 +152,7 @@ try {
   assert.equal(await tree.locator('.rf-file-entry').count(), 6, "all six real files are listed");
   assert((await tree.locator('.rf-file-path').allTextContents()).includes("seeds.ts"));
   await tree.locator('.rf-lane > summary').last().click();
+  await eventually(async () => await tree.locator('.rf-lane').last().evaluate(el => (el as HTMLDetailsElement).open));
   assert.equal(await tree.locator('.rf-lane-log').last().getByText("Fix paths").count(), 1);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1600, 950));
   await eventually(async () => await fillsWidth(tree));
@@ -175,37 +176,40 @@ try {
   console.log("Commit, real files, replay, resize and reduced motion passed.");
 
   await send("Now merge it into main");
-  await allow(); await allow();
-  await eventually(async () => await page!.locator('#conversation .repo-flow').count() === 2, 3000);
+  // Approval waits must not consume the brief live animation on trusted projects.
+  const approveMerge = async () => eventually(async () => {
+    if (await page!.locator('.rm-pill:visible').count()) return true;
+    const yes = page!.locator('#approval [data-action="permission"]').filter({ hasText: 'Allow' }).first();
+    if (await yes.isVisible()) await yes.click();
+    return false;
+  }, 12000);
+  await approveMerge();
   const merged = page.locator('#conversation .repo-flow').last();
   assert(!(await page.locator('#conversation').getByText('the branch is in.').count()), "tree appears before answer completes");
-  assert.deepEqual(await noOverlap(merged, 3400), []);
+  assert.deepEqual(await merged.locator('.rm-label').allTextContents(), ['feature', 'main']);
+  assert.equal(await merged.locator('.rm-pr').textContent(), '#7');
   await settled(merged);
-  assert.equal(await merged.locator('.rf-outcome').textContent(), 'Merged feature into main');
-  assert.equal(await merged.locator('.rf-title').textContent(), 'Grow the garden (#7)');
-  assert.equal(await merged.locator('.rf-files > summary').textContent(), '6 files changed · +7 −1');
-  assert.equal(await merged.locator('.rf-pipe[data-part="join"]').count(), 1);
-  assert((await merged.locator('.rf-meta').textContent())!.startsWith((await tip()).slice(0, 7)));
-  assert(await fillsWidth(merged));
+  assert.equal(await merged.locator('.rm-receipt > span').first().textContent(), 'Merged');
   await merged.screenshot({ path: join(output, 'repo-flow-merge.png') });
   await page.screenshot({ path: join(output, 'repo-flow-chat.png') });
-  console.log("Merge into main passed.");
+  await merged.waitFor({ state: 'hidden' });
+  assert.equal(await merged.evaluate(node => node.getBoundingClientRect().height), 0);
+  console.log("Transient merge into main passed.");
 
   await eventually(async () => (await page!.locator('#conversation').innerText()).includes('the branch is in.'), 10000);
   writeFileSync(join(f.workspace, 'watering.ts'), 'export const water = true;\n');
   await git('add', '-A'); await git('commit', '-qm', 'Water the garden');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await send('Merge main into feature');
-  await allow(); await allow();
+  await approveMerge();
   await eventually(async () => await page!.locator('#conversation .repo-flow').count() === 3, 10000);
   const branchMerge = page.locator('#conversation .repo-flow').last();
   await settled(branchMerge);
-  assert.equal(await branchMerge.locator('.rf-outcome').textContent(), 'Merged into feature');
-  assert.equal(await branchMerge.locator('.rf-title').textContent(), 'Bring main into feature');
-  assert.equal(await branchMerge.locator('.rf-pipe[data-part="join"]').count(), 1, "real main parent joins the feature commit");
-  assert.equal(await branchMerge.locator('.rf-files > summary').textContent(), '1 file changed · +1 −0');
-  assert.deepEqual(await noOverlap(branchMerge), []);
+  assert.deepEqual(await branchMerge.locator('.rm-label').allTextContents(), ['main', 'feature']);
+  assert.equal(await branchMerge.locator('.rm-receipt').textContent(), 'Merged');
   await branchMerge.screenshot({ path: join(output, 'repo-flow-feature-merge.png') });
-  console.log("Merge into feature passed.");
+  await branchMerge.waitFor({ state: 'hidden' });
+  console.log("Reduced-motion merge into feature passed.");
 
   await page.reload();
   await page.locator('#conversation .repo-flow').first().waitFor({ timeout: 20000 }).catch(async () => {
@@ -217,6 +221,7 @@ try {
   assert.equal(await history.locator('.rf-details').evaluate(node => getComputedStyle(node).opacity), '1');
   assert.equal(await history.locator('.rf-file-entry').count(), 6, "file evidence survives reload");
   await eventually(async () => await fillsWidth(history));
+  assert.equal(await page.locator('.rm-pill').count(), 0, 'history never replays the transient merge');
   assert.deepEqual(errors, []);
   console.log("Repo flow check passed.");
 } finally {

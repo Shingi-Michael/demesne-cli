@@ -197,26 +197,90 @@ export class RepoFlowView {
   private filesOpen = false;
   private openLanes = new Set<string>();
   constructor(readonly flow: RepoFlow, private readonly command: string, private spread: { width?: number; roomy?: boolean; repo?: string } = {}) {
-    this.element.className = "repo-flow";
+    this.element.className = flow.command === "merge" ? "repo-flow rf-transient" : "repo-flow";
   }
   private scene() { return repoScene(this.flow, { width: this.spread.width ? this.spread.width - FRAME_PAD * 2 : 0, settled: true, roomy: this.spread.roomy }); }
   render(live: boolean) {
+    if (this.flow.command === "merge") {
+      // A retained view can move between folded and expanded turn slots.
+      // Consume it once, even on history mounts or after its DOM was cleared.
+      if (this.played) return;
+      this.played = true;
+      if (live) this.drawMergePill(); else this.element.hidden = true;
+      return;
+    }
     if (this.element.childElementCount) return;
     this.draw(live && !this.played && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
   fit(width: number) {
-    if (!width || Math.abs(width - (this.spread.width ?? 0)) < 2) return;
+    if (this.flow.command === "merge" || !width || Math.abs(width - (this.spread.width ?? 0)) < 2) return;
     this.spread = { ...this.spread, width };
     if (this.playing || !this.element.childElementCount) return;
     this.draw(false);
   }
   replay() {
-    if (this.playing || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (this.flow.command === "merge" || this.playing || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     this.draw(true);
+  }
+  private drawMergePill() {
+    const root = this.element, { before, after } = this.flow;
+    const commit = this.flow.result?.commit ?? [...after.commits, ...after.lanes.flatMap(l => l.commits)].find(c => c.sha === after.tip);
+    const incoming = commit?.merge ? commit.parents?.slice(1) ?? [] : [after.tip];
+    const candidates = [{ name: before.main, commits: before.commits }, ...before.lanes].filter(lane => {
+      const tip = lane.commits.at(-1)?.sha;
+      return tip && lane.name !== after.head && incoming.includes(tip);
+    });
+    const source = candidates.length === 1 ? candidates[0]!.name : 'Incoming', target = after.head ?? 'HEAD';
+    const pr = /\((#\d+)\)\s*$/.exec(commit?.subject ?? '')?.[1];
+    const clip = html('div', 'rm-clip', '', root), pill = html('div', 'rm-pill', '', clip);
+    pill.setAttribute('role', 'img');
+    pill.setAttribute('aria-label', `${source} merged into ${target}${pr ? ` · ${pr}` : ''}`);
+    const labels = html('div', 'rm-labels', '', pill);
+    for (const name of [source, target]) html('span', 'rm-label', name, labels).title = name;
+    const svg = el('svg', { viewBox: '0 0 240 88', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, pill);
+    el('path', { class: 'rm-base', d: 'M5 66H235' }, svg);
+    const curve = el('path', { class: 'rm-source', d: 'M5 22H55C104 22 103 66 156 66' }, svg);
+    const length = curve.getTotalLength();
+    const out = el('path', { class: 'rm-out', d: 'M156 66H235', pathLength: 1, 'stroke-dasharray': 1 }, svg);
+    const ring = el('circle', { class: 'rm-ring', cx: 156, cy: 66, r: 5 }, svg);
+    const a = el('circle', { class: 'rm-feature-dot', r: 5 }, svg), b = el('circle', { class: 'rm-main-dot', cy: 66, r: 5 }, svg), c = el('circle', { class: 'rm-merged-dot', cy: 66, r: 5.5 }, svg);
+    const receipt = html('div', 'rm-receipt', '', pill), verb = html('span', '', 'Joining', receipt);
+    if (pr) html('span', 'rm-pr', pr, receipt);
+    const smooth = (x: number) => { const t = clamp(x); return t * t * (3 - 2 * t); };
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const start = performance.now();
+    const dismiss = () => { root.hidden = true; root.replaceChildren(); };
+    const frame = (now: number) => {
+      const t = reduced.matches ? 1 : clamp((now - start) / 2880);
+      const u = smooth((t - .1) / .52), w = smooth((t - .65) / .28), point = curve.getPointAtLength(u * length);
+      a.setAttribute('cx', String(point.x)); a.setAttribute('cy', String(point.y));
+      b.setAttribute('cx', String(5 + 151 * u)); c.setAttribute('cx', String(156 + 79 * w));
+      a.style.opacity = b.style.opacity = t < .62 ? '1' : '0'; c.style.opacity = t < .62 ? '0' : '1';
+      const h = clamp((t - .62) / .22);
+      ring.setAttribute('r', String(5 + 12 * h)); ring.style.opacity = String(t >= .62 ? 1 - h : 0);
+      out.style.strokeDashoffset = String(1 - w);
+      if (t >= .93 && verb.textContent !== 'Merged') verb.textContent = 'Merged';
+      if (t < 1) { this.raf = requestAnimationFrame(frame); return; }
+      // The final rail is solid even under a stretched SVG viewport.
+      out.removeAttribute('stroke-dasharray');
+      root.dataset.playing = 'false';
+      window.setTimeout(() => {
+        if (reduced.matches) { dismiss(); return; }
+        root.classList.add('leaving');
+        window.setTimeout(dismiss, 360);
+      }, 1500);
+    };
+    root.dataset.playing = 'true';
+    frame(start);
   }
   private draw(playing: boolean) {
     cancelAnimationFrame(this.raf);
     const refocus = this.element.querySelector(".rf-replay") === document.activeElement;
+    // A resize can replace a details element before its queued toggle fires.
+    for (const lane of this.element.querySelectorAll<HTMLDetailsElement>('.rf-lane')) {
+      const name = lane.querySelector('.rf-row')?.textContent;
+      if (name) { if (lane.open) this.openLanes.add(name); else this.openLanes.delete(name); }
+    }
     this.element.replaceChildren();
     const scene = this.scene();
     this.playing = playing;

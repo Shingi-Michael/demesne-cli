@@ -101,11 +101,22 @@ test("its own pointer works from behind; in_front borrows the person's", async (
   const saved = JSON.parse((await run(tool, { app: "TextEdit", action: "key", keys: "cmd+s" })).text) as { did: string };
   expect(saved.did).toBe("pressed cmd+s (through the app's menu \"Save…\")");
   const front = JSON.parse((await run(tool, { app: "TextEdit", action: "type", text: "hi", in_front: true })).text) as { did: string; next: string };
-  expect(front.did).toBe("typed 2 characters in front");
+  expect(front.did).toBe("typed 2 characters in front, then your app and pointer came back");
   expect(front.next).not.toContain("in_front: true");
   expect(mac.calls.filter((call) => call.do === "type").at(-1)).toMatchObject({ front: true });
   expect(() => parseComputer({ app: "TextEdit", action: "look", in_front: true })).toThrow("no in_front");
   expect(() => parseComputer({ app: "TextEdit", action: "key", keys: "cmd+s", in_front: "yes" })).toThrow("true or false");
+});
+
+test("select finds the words in the focused field, so they can be styled from behind", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  await run(tool, { app: "TextEdit", action: "look" });
+  const result = JSON.parse((await run(tool, { app: "TextEdit", action: "select", text: "from Claude Code" })).text) as { did: string };
+  expect(result.did).toBe("selected \"from Claude Code\"");
+  expect(mac.calls.find((call) => call.do === "select")).toMatchObject({ app: "TextEdit", text: "from Claude Code" });
+  expect(() => parseComputer({ app: "TextEdit", action: "select" })).toThrow("needs the text");
+  await expect(run(tool, { app: "Terminal", action: "select", text: "x" })).rejects.toThrow("only looks, clicks and scrolls");
 });
 
 test("one chat at a time; Esc stops the turn and the computer is let go", async () => {

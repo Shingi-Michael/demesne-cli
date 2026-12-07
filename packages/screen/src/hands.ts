@@ -38,6 +38,7 @@ func emit(_ value: [String: Any]) {
   writeLock.unlock()
 }
 struct Fail: Error { let message: String }
+struct Dimmed: Error {}
 func pause(_ seconds: Double) { RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds)) }
 
 // ── Stopping ────────────────────────────────────────────────────────────
@@ -615,8 +616,12 @@ func pressKeys(_ hand: Hand, _ combo: String) throws -> [String] {
       if word == "a" && flags == .maskCommand, let field = focusedElement(hand.pid), selectAll(field) { hows.append("select all"); continue }
       // Apps dim many menu items while they are behind, so a dimmed item
       // falls through to key events sent to the app.
-      if let item = menuItem(hand.pid, word, flags), (attribute(item, kAXEnabledAttribute) as? Bool) != false,
-         AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { hows.append("menu \"\(text(item, kAXTitleAttribute))\""); pause(0.05); continue }
+      if let item = menuItem(hand.pid, word, flags) {
+        // Apps dim many menu items while they are behind; the shortcut is
+        // then pressed with the app briefly in front.
+        if (attribute(item, kAXEnabledAttribute) as? Bool) == false { throw Dimmed() }
+        if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { hows.append("menu \"\(text(item, kAXTitleAttribute))\""); pause(0.05); continue }
+      }
       let own = ["return": "AXConfirm", "enter": "AXConfirm", "escape": "AXCancel", "esc": "AXCancel"]
       if held.isEmpty, let action = own[word], focusedPerform(hand.pid, action) { hows.append(word); continue }
     }
@@ -816,6 +821,22 @@ func onScreen(_ id: CGWindowID) -> Bool {
   return (info.first?[kCGWindowIsOnscreen as String] as? Bool) ?? false
 }
 
+/// In front, borrowed: the app comes forward for one command, then the app
+/// the person was in comes back and their pointer returns to where it was.
+var giveBack: (() -> Void)?
+
+func borrow(_ app: NSRunningApplication) {
+  if giveBack != nil { bringForward(app); return }
+  let before = NSWorkspace.shared.frontmostApplication
+  let pointer = CGEvent(source: nil)?.location
+  bringForward(app)
+  giveBack = {
+    pause(0.05)
+    if let p = pointer { CGWarpMouseCursorPosition(p); CGAssociateMouseAndMouseCursorPosition(1) }
+    if let b = before, b.processIdentifier != app.processIdentifier, b.processIdentifier != ProcessInfo.processInfo.processIdentifier { bringForward(b) }
+  }
+}
+
 /// The hand for a command. In the background it needs the window from the
 /// last look; an app whose window couldn't be found by number is used in front.
 func handFor(_ app: NSRunningApplication, _ command: [String: Any]) throws -> Hand {
@@ -823,7 +844,7 @@ func handFor(_ app: NSRunningApplication, _ command: [String: Any]) throws -> Ha
   var front = command["front"] as? Bool ?? false
   guard let id = windowIds[pid] else { throw Fail(message: "look at \(app.localizedName ?? "the app") first") }
   if id == 0 { front = true }
-  if front { bringForward(app) }
+  if front { borrow(app) }
   return Hand(pid: pid, window: id, front: front)
 }
 
@@ -951,11 +972,31 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     if try axInsert(hand, words) { return ["typed": true, "how": "inserted", "front": false] }
     try typeText(hand, words)
     return ["typed": true, "how": "sent", "front": false]
+  case "select":
+    let app = try target(command)
+    let hand = try handFor(app, command)
+    if hand.front { bringForward(app) }
+    guard let field = focusedElement(app.processIdentifier) else { throw Fail(message: "nothing has the focus in \(app.localizedName ?? "the app"); click the text first") }
+    guard let value = attribute(field, kAXValueAttribute) as? String else { throw Fail(message: "the focused control has no text to select") }
+    let words = command["text"] as? String ?? ""
+    // The last time it appears: usually what was just typed.
+    let found = (value as NSString).range(of: words, options: .backwards)
+    if found.location == NSNotFound { throw Fail(message: "\"\(words.prefix(60))\" isn't in the focused text") }
+    var range = CFRange(location: found.location, length: found.length)
+    guard let set = AXValueCreate(.cfRange, &range), AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, set) == .success else {
+      throw Fail(message: "the app didn't let its text be selected that way; select it with a drag or shift+arrow keys in front")
+    }
+    return ["selected": true, "at": found.location, "length": found.length, "front": hand.front]
   case "key":
     let app = try target(command)
     let hand = try handFor(app, command)
     if hand.front && frontPid() != app.processIdentifier { throw Fail(message: "\(app.localizedName ?? "the app") didn't come to the front, so no keys were pressed") }
-    return ["pressed": true, "how": try pressKeys(hand, command["keys"] as? String ?? ""), "front": hand.front]
+    let keys = command["keys"] as? String ?? ""
+    do { return ["pressed": true, "how": try pressKeys(hand, keys), "front": hand.front] } catch is Dimmed {
+      borrow(app)
+      if frontPid() != app.processIdentifier { throw Fail(message: "\(app.localizedName ?? "the app") dims that shortcut while it is behind, and it didn't come to the front") }
+      return ["pressed": true, "how": try pressKeys(Hand(pid: hand.pid, window: hand.window, front: true), keys), "front": true, "borrowed": true]
+    }
   default:
     throw Fail(message: "unknown command \(action)")
   }
@@ -975,6 +1016,8 @@ DispatchQueue.global().async {
     DispatchQueue.main.sync {
       var reply: [String: Any]
       do { reply = try handle(command) } catch let failure as Fail { reply = ["error": failure.message] } catch { reply = ["error": "\(error)"] }
+      // A borrowed app goes back behind, and the pointer home.
+      if let back = giveBack { giveBack = nil; back() }
       reply["id"] = command["id"] ?? 0
       emit(reply)
     }

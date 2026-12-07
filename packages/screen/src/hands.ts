@@ -562,7 +562,9 @@ setvbuf(stdout, nil, _IOLBF, 0)
 DispatchQueue.global().async {
   while let line = readLine() {
     guard let data = line.data(using: .utf8), let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-    DispatchQueue.main.async {
+    // One command at a time: the next waits until this one has answered,
+    // even while this one pauses (a pause lets the main run loop turn).
+    DispatchQueue.main.sync {
       var reply: [String: Any]
       do { reply = try handle(command) } catch let failure as Fail { reply = ["error": failure.message] } catch { reply = ["error": "\(error)"] }
       reply["id"] = command["id"] ?? 0

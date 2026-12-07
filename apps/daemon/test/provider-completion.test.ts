@@ -162,3 +162,18 @@ test.each([8192, 131072])("normal tool and answer stops retain their reasons, an
     expect(await replay()).toEqual(events);
   }, maxOutputTokens);
 });
+
+test("output exhaustion after a tool gets one tool-free handoff without replaying work", async () => {
+  await fixture([
+    { toolArguments: '{"path":"input.txt"}', reason: "tool_calls" },
+    { reasoning: "Considering the result", reason: "length", tokens: 1536 },
+    { text: "I read input.txt. No files were edited.", reason: "stop" },
+  ], ({ requests, events }) => {
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.tools ?? []).toEqual([]);
+    expect(JSON.stringify(requests[2]?.messages)).toContain("Tool result");
+    expect(events.filter(e => e.type === "tool.call_completed")).toHaveLength(1);
+    expect(events.at(-1)?.type).toBe("turn.interrupted");
+    expect(JSON.stringify(events)).toContain("No files were edited.");
+  });
+});

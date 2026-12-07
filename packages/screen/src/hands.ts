@@ -388,12 +388,14 @@ func ghostFrame(_ p: CGPoint) -> NSRect {
 
 func ghostTo(_ p: CGPoint) {
   if let shown = ghost {
+    // Quick out, gentle in (pass 285): most of the way is covered at once,
+    // and the click lands as it arrives rather than after a pause.
     NSAnimationContext.runAnimationGroup { context in
-      context.duration = 0.22
-      context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      context.duration = 0.12
+      context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
       shown.animator().setFrame(ghostFrame(p), display: true)
     }
-    pause(0.24)
+    pause(0.1)
     return
   }
   let panel = NSPanel(contentRect: ghostFrame(p), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -409,9 +411,8 @@ func ghostTo(_ p: CGPoint) {
   panel.contentView = GhostView(frame: NSRect(origin: .zero, size: GHOST))
   panel.alphaValue = 0
   panel.orderFrontRegardless()
-  NSAnimationContext.runAnimationGroup { context in context.duration = 0.15; panel.animator().alphaValue = 1 }
+  NSAnimationContext.runAnimationGroup { context in context.duration = 0.1; panel.animator().alphaValue = 1 }
   ghost = panel
-  pause(0.16)
 }
 
 func hideGhost() { ghost?.orderOut(nil); ghost = nil }

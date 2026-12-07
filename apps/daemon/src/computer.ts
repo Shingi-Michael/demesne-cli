@@ -239,7 +239,7 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
         const reply = fail(await driver.call({ ...base, do: "drag", ...from, to_x: to.x, to_y: to.y }, signal), "start the drag inside the app's window");
         did = `dragged ${Math.round(args.x!)},${Math.round(args.y!)} to ${Math.round(args.to_x!)},${Math.round(args.to_y!)}${where(reply)}`;
       }
-      await settle(driver.settleMs ?? 450, signal);
+      await settle(driver.settleMs ?? 200, signal);
     }
     if (stoppedTurns.has(turnId)) throw toolError("STOPPED", "The person pressed Esc and took the computer back", "stop using the computer this turn and say where you got to");
     const seen = await lookAt(args.app, sessionId, signal);

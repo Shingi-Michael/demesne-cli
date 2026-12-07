@@ -7332,10 +7332,9 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
     return true;
   }
   const open = foundryOpen;
-  if (!open) return action === "foundry-shrink" || action === "foundry-shown" || action === "foundry-versions" || action === "foundry-code" || action === "foundry-copy" || action === "foundry-copy-show" || action === "foundry-edit" || action === "foundry-compare" || action === "foundry-branch" || action.startsWith("foundry-share");
-  if (action === "foundry-versions") { open.versionsOpen = !open.versionsOpen; renderPage(); return true; }
-  if (action === "foundry-compare") { open.compare = !open.compare; open.versionsOpen = false; if (open.compare) delete open.code; renderPage(); return true; }
-  if (action === "foundry-edit") { open.versionsOpen = false; await foundryEdit(open); return true; }
+  if (!open) return action === "foundry-shrink" || action === "foundry-shown" || action === "foundry-code" || action === "foundry-copy" || action === "foundry-copy-show" || action === "foundry-edit" || action === "foundry-compare" || action === "foundry-branch" || action.startsWith("foundry-share");
+  if (action === "foundry-compare") { open.compare = !open.compare; if (open.compare) delete open.code; renderPage(); return true; }
+  if (action === "foundry-edit") { await foundryEdit(open); return true; }
   if (action === "foundry-knobs-send") { await sendFoundryKnobs(open); return true; }
   if (action === "foundry-present") { presentFoundry(open); return true; }
   if (action === "foundry-shrink") {
@@ -7347,13 +7346,15 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
   if (action === "foundry-shown") {
     const all = foundryVersionsOf(foundryVersions ?? [], open.id);
     if (!all.includes(args.version)) return true;
-    open.shown = args.version; open.versionsOpen = false; open.said = ""; open.saved = null;
+    // A generation from the stack under it comes up to the top: it is the one open now.
+    if (open.editing) return true;
+    open.at = args.version; open.shown = args.version; open.said = ""; open.saved = null; open.compare = false;
     if (open.code !== undefined) { open.code = null; void foundryCode(open); }
-    renderPage();
+    foundryFocus = { id: open.id, version: open.at };
+    renderPage(); showFoundryFocus();
     return true;
   }
   if (action === "foundry-code") {
-    open.versionsOpen = false;
     if (open.code !== undefined) { delete open.code; renderPage(); return true; }
     open.code = null; renderPage(); void foundryCode(open);
     return true;

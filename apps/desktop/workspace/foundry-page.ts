@@ -89,17 +89,17 @@ export interface FoundryView {
 
 /// Pass 262 C, a mockup you can hold: the one you open grows on the long
 /// page to full width under one calm 40px canvas bar (back/close, title,
-/// inline vN version pill, centered variant tabs, and Reply in chat); all
-/// rare tools sit quietly as plain words below the fold.
-/// `at` is the version whose place on the page it grows in; `shown` the
-/// version it shows there now; `versionsOpen` expands the inline version pills;
+/// vN version label, centered variant tabs, and Reply in chat); all
+/// rare tools sit quietly as plain words below the fold. Every other
+/// generation of it stacks right under it, newest first, never behind a picker.
+/// `at` is the version it grows from; `shown` the version it shows (the
+/// same, unless an older one is laid over it by compare or edit);
 /// `code` its source while the code view is on (null while it is read); `said`
 /// the quiet line under it after a save, and `saved` that copy.
 export interface FoundryOpen {
   id: string;
   at: number;
   shown: number;
-  versionsOpen?: boolean;
   code?: string | null;
   said?: string;
   saved?: { path: string; pdf: boolean; ready: boolean; others?: CopyFormat[] } | null;
@@ -142,19 +142,14 @@ export interface OpenBarContext {
 }
 
 /// The single 40px canvas bar over an opened mockup: close chevron, title and
-/// a quiet vN version pill (expands inline when several versions exist) on the
-/// left; a centered slot where foundry-stage.ts mounts variant tabs; and a
+/// a quiet vN label (with how many generations there are) on the left; a centered slot where foundry-stage.ts mounts variant tabs; and a
 /// single Reply in chat link (or active-mode exit) on the right.
 export function openHead(open: FoundryOpen, all: readonly number[], context: OpenBarContext) {
   const earlier = earlierOf(all, open.shown);
   const editing = !!open.editing, compare = !!open.compare && earlier !== undefined, code = open.code !== undefined;
-  const version = all.length <= 1 || editing
-    ? `<span class="fd-ver-pill" aria-live="polite">v${open.shown}</span>`
-    : open.versionsOpen
-    ? `<span class="fd-ver-list" role="group" aria-label="Versions">${[...all].reverse().map((v) => v === open.shown
-        ? `<button type="button" class="on" data-action="foundry-versions" aria-current="true">v${v}</button>`
-        : `<button type="button" data-action="foundry-shown" data-args="${h(JSON.stringify({ version: v }))}" aria-label="${h(`Version ${v}`)}">v${v}</button>`).join("")}</span>`
-    : `<button type="button" class="fd-ver-pill" data-action="foundry-versions" aria-expanded="false" aria-label="Switch version" title="Switch version">v${open.shown}</button>`;
+  // Every generation stacks under the open one, so the bar only says which this is: never a picker.
+  const others = editing ? 0 : all.length - 1;
+  const version = `<span class="fd-ver-pill" aria-live="polite"${others > 0 ? ` title="${h(`${others} other generation${others === 1 ? "" : "s"} below`)}"` : ""}>v${open.shown}${others > 0 ? `<span class="fd-ver-of"> of ${all.length}</span>` : ""}</span>`;
   const right = editing
     ? `<button type="button" class="fd-chat-go" data-action="foundry-edit" aria-pressed="true">Done editing</button>`
     : compare
@@ -267,17 +262,21 @@ export function foundryPage(view: FoundryView) {
   const built = builtVersions(shown, view.builtIn);
   // Pass 208 A: the name, from which chat (a link to it), what it is, and
   // the version's own name; "based on" links to the mockup it came from.
-  const item = (slot: FoundryShelfVersion, pick: boolean) => {
+  // `gen`: another generation of the opened mockup, stacked under it at real size.
+  const item = (slot: FoundryShelfVersion, pick: boolean, gen = false) => {
     const artifact = byId.get(slot.artifactId)!, slotKey = shelfKey(artifact.id, slot.version);
     // Pass 262 C: the opened mockup grows in its place and may show another of its versions there.
-    const open = view.open && view.open.id === artifact.id && view.open.at === slot.version ? view.open : null;
+    const open = !gen && view.open && view.open.id === artifact.id && view.open.at === slot.version ? view.open : null;
     const version = open ? shown.find((item) => item.artifactId === artifact.id && item.version === open.shown) ?? slot : slot;
     const key = shelfKey(artifact.id, version.version);
     const chat = version.sessionId ? view.chatTitle(version.sessionId) : null;
     const allVersions = open ? versionsOf(shown, artifact.id) : [];
     const when = clock(version.createdAt);
     const kindLabel = artifact.built ? "Built" : h(KIND_WORD[artifact.kind]);
-    const line = open
+    const line = gen
+      ? `<div class="fd-ln fd-gen-ln"><b>${link("foundry-shown", { version: slot.version }, `v${slot.version}${slot.note ? ` · ${h(slot.note)}` : ""}`, "Show this generation at the top")}</b>`
+        + `<span class="fd-ln-r">${h(dayWord(slot.createdAt))} · ${h(when)}</span></div>`
+      : open
       ? openHead(open, allVersions, { title: artifact.title, kind: artifact.kind, built: artifact.built, sessionId: version.sessionId, chat, time: when })
       : `<div class="fd-ln"><b>${link("foundry-grow", { id: artifact.id, version: slot.version }, h(artifact.title), "Open it here, full width")}</b>`
         + `${chat ? `<span>from ${link("select-session", { id: version.sessionId }, `“${h(chat)}”`, "Open the chat")}</span>` : ""}`
@@ -324,9 +323,24 @@ export function foundryPage(view: FoundryView) {
       chat ? `from ${link("select-session", { id: version.sessionId }, `“${h(chat)}”`, "Open the chat")}` : "",
     ].filter(Boolean).join(" · ");
     const foot = open ? `<div class="fd-utils"><span class="fd-utils-meta">${footMeta}</span>${openFoot(open, allVersions, artifact.kind)}</div>` : "";
+    if (gen) return `<section class="fd-item fd-gen" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}`)}">${line}${asked}${body}${notesHere}</section>`;
     return `<section class="fd-item${pick ? " fd-rec" : ""}${open ? " fd-open" : ""}" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}${pick ? ", recommended" : ""}${open ? ", open" : ""}`)}">${line}${open ? "" : `${story}${ver}`}${body}${open ? `<p class="fd-said" role="status" data-kind="${h(artifact.kind)}" hidden></p>` : ""}${notesHere}${open ? `<div class="fd-story">${ver}${story}${foot}</div>` : ""}${open && open.code !== undefined ? "" : walkHTML(why?.walk, artifact.title)}</section>`;
   };
-  const items = days.map((day) => `<h2 class="fd-day" id="fd-day-${h(day.key)}">${h(day.word)}</h2>${pickFirst(day.items).map(({ version, pick }) => item(version, pick)).join("")}`).join("");
+  // The opened mockup gathers all its generations in one place: it sits where its newest one was,
+  // and every other generation follows it, newest first; they leave their own days while it is open.
+  const head = view.open ? shown.find((item) => item.artifactId === view.open!.id && item.version === view.open!.at) : undefined;
+  const openId = head ? head.artifactId : null;
+  const mine = openId ? shown.filter((item) => item.artifactId === openId) : [];
+  const anchor = mine[0];
+  const group = (pick: boolean): string => {
+    const rest = mine.filter((item) => item !== head);
+    return item(head!, pick && head === anchor)
+      + (rest.length ? `<div class="fd-gens" aria-label="${h(`${rest.length} other generation${rest.length === 1 ? "" : "s"}`)}">${rest.map((slot) => item(slot, false, true)).join("")}</div>` : "");
+  };
+  const items: string = days.map((day) => {
+    const inner = pickFirst(day.items).map(({ version, pick }) => version.artifactId !== openId ? item(version, pick) : version === anchor ? group(pick) : "").join("");
+    return inner ? `<h2 class="fd-day" id="fd-day-${h(day.key)}">${h(day.word)}</h2>${inner}` : "";
+  }).join("");
   return title + items;
 }
 

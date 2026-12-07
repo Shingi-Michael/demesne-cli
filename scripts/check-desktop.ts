@@ -695,7 +695,7 @@ try {
   await until(() => glance.count().then(count => count === 0), "the card goes when the pointer leaves");
   assert.equal(await page.locator("#desktop-toggle-sidebar").getAttribute("aria-expanded"), "true");
   await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await page.getByRole("heading", { name: /^What are we building/ }).waitFor();
+  await page.getByRole("heading", { name: /^Good (morning|afternoon|evening)(, .+)?$/ }).waitFor();
   await until(() => page.locator("#workspace-title").innerText().then(text => text === "New chat"), "the top bar's tab says New chat");
   const homeControls = await page.locator("#composer").evaluate(form => {
     const box = form.querySelector<HTMLElement>(".composer-box")!;

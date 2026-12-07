@@ -4255,11 +4255,23 @@ function awayApproval(sessionId: string, ask: Extract<AwayAsk, { kind: "permissi
     + btn("select-session", "Open chat ›", { id: sessionId }, "always")
     + `</div>`;
 }
+function refreshHomeGreeting() {
+  if (!state || inSession() || pageOpen || document.hidden) return;
+  const now = new Date(), hour = now.getHours();
+  const period = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "evening";
+  const user = document.body.dataset.user?.trim();
+  const heading = el("home-greeting"), greeting = `Good ${period}${user ? `, ${user}` : ""}`;
+  const eyebrow = el("home-when"), weekday = now.toLocaleDateString(undefined, { weekday: "long" });
+  if (heading.textContent !== greeting) heading.textContent = greeting;
+  if (eyebrow.textContent !== weekday) eyebrow.textContent = weekday;
+}
+// An idle or just-woken Home can cross noon without a new daemon snapshot.
+setInterval(refreshHomeGreeting, 60_000);
+document.addEventListener("visibilitychange", refreshHomeGreeting);
 function renderHero() {
   if (!state || inSession() || pageOpen) return;
-  const now = new Date(), hour = now.getHours(), plain = isPlain();
-  const when = `${now.toLocaleDateString(undefined, { weekday: "long" })} ${hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}`;
-  const user = document.body.dataset.user ?? "";
+  refreshHomeGreeting();
+  const plain = isPlain();
   const slot = el("composer-slot"), home = el("hero-composer");
   if (slot.parentElement !== home) home.append(slot);
   const here = plain ? [] : state.sessions.filter((session) => session.workspace === state!.workspace && session.id !== state!.session?.id);
@@ -4292,11 +4304,9 @@ function renderHero() {
   const last = [...here].filter((session) => session.turns > 0).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
   const asked = waiting.find((session) => session.id === awayAskShown)?.ask;
   const pickTitle = last && chatTitle(last.id);
-  const signature = JSON.stringify([when, user, sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)]]);
+  const signature = JSON.stringify([sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)]]);
   if (signature === heroSignature) return;
   heroSignature = signature;
-  el("home-when").textContent = when;
-  el("home-greeting").textContent = `What are we building${user ? `, ${user}` : ""}?`;
   const paragraph = (lines: AwayPart[][]) => lines.length ? `<p class="away">${lines.map(sentence => sentence.map(awayPart).join("")).join(" ")}</p>` : "";
   const fold = asked?.kind === "permission" ? `<div class="away-fold">${awayApproval(awayAskShown!, asked)}</div>` : "";
   const pick = last

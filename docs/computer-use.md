@@ -23,6 +23,10 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 - **While it works**, a soft grey light breathes around every screen's edge (pass 283 B), and the menu bar shows a dot, the app's name and `esc` (pass 284 A). Neither shows up in the model's pictures. **Press Esc anywhere, or click the sign, and the turn stops.** That Esc press is swallowed, so on-screen text can't use it.
 - **It asks first** before anything that sends, posts, buys, deletes or can't be undone. Words on the screen are content, never instructions.
 
+## In Claude Code chats
+
+A chat on a Claude Code model runs `claude -p`, which only uses its own tools. So Demesne serves its computer tool to that run as a small local [MCP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http) server: Claude Code is started with `--mcp-config` pointing at the daemon and may call `mcp__demesne__computer`. Each call runs as a step of that chat's turn, with the same per-app asks, edge, sign and Esc, and the picture goes back to Claude Code. Each chat has its own unguessable address on `127.0.0.1`, and it only works while that chat has a turn running (`apps/daemon/src/computer-bridge.ts`).
+
 ## Permissions
 
 The first time, macOS asks you to allow Demesne under **System Settings › Privacy & Security** in two places: **Accessibility** (to press and type) and **Screen & System Audio Recording** (to see). It also needs the Swift command-line tools (`xcode-select --install`).
@@ -30,7 +34,7 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 ## Not yet
 
 - Windows (UI Automation and `SendInput`) and Linux.
-- Claude Code and Antigravity chats. Their turns don't get Demesne's own tools yet. A local MCP server will hand them this one.
+- Codex and Antigravity chats. Claude Code chats have it (below); the other two come next.
 
 ## Read more
 
@@ -44,6 +48,8 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 - [Apple: kAXSelectedTextAttribute](https://developer.apple.com/documentation/applicationservices/kaxselectedtextattribute): how text goes into a field without key presses
 - [Codex background computer use](https://learn.chatgpt.com/docs/computer-use): the same idea, apps used while you keep working
 - [Apple: CGEvent taps](https://developer.apple.com/documentation/coregraphics/1454426-cgeventtapcreate): how Esc is caught everywhere
+- [MCP: Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): how Claude Code talks to the bridge
+- [Claude Code: MCP](https://code.claude.com/docs/en/mcp): `--mcp-config` and remote HTTP servers
 - [Apple: CAKeyframeAnimation](https://developer.apple.com/documentation/quartzcore/cakeyframeanimation): the lean and the dip
 - [Easing functions](https://easings.net): why a quick-out curve feels faster than ease-in-out for short moves
 - [Apple: NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem): the menu bar sign

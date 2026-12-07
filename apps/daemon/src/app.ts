@@ -25,7 +25,8 @@ import { browserAddress, BrowserHandovers, browserProfile, browserTool, electron
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
-import { computerTool, macComputer, type ComputerDriver } from "./computer.ts";
+import { COMPUTER, computerTool, macComputer, type ComputerDriver } from "./computer.ts";
+import { ComputerBridge } from "./computer-bridge.ts";
 import { AskLimits, askOnce } from "./foundry-ask.ts";
 import {
   encodeServerSentEvent,
@@ -174,6 +175,9 @@ export interface DaemonApp {
 
 export function createDaemonApp(options: {
   databasePath: string;
+  /// Where this daemon answers on this machine (http://127.0.0.1:port), for
+  /// the computer bridge Claude Code chats call (computer-bridge.ts).
+  selfUrl?: string;
   /// Tests: whose home to look for browsers in, and the key that unlocks Chromium cookies.
   signinWhere?: SigninWhere;
   signinKey?: KeyReader;
@@ -495,7 +499,14 @@ export function createDaemonApp(options: {
       })
     : Promise.resolve();
   const commands=new CommandMonitor(store);
-  const agentCli = new AgentCli(dirname(options.databasePath), options.agentCli);
+  // Claude Code chats reach the computer tool through a local MCP address
+  // (computer-bridge.ts); each call is a step of that chat's turn.
+  const bridge = computer && options.selfUrl ? new ComputerBridge({
+    definition: () => tools.get(COMPUTER)?.definition ?? null,
+    turnOf: (chatId) => [...activeControllers.keys()].find((turnId) => store.getTurn(turnId)?.sessionId === chatId) ?? null,
+    run: (turnId, name, args, signal) => engine.runBridged(turnId, name, args, signal),
+  }, options.selfUrl) : null;
+  const agentCli = new AgentCli(dirname(options.databasePath), { ...options.agentCli, ...(bridge ? { bridge: (chatId: string) => bridge.forChat(chatId) } : {}) });
   // Hand-offs (handoff.ts): a change one of your agent tools makes in its
   // own worktree, beside Drive's, until you bring it in or discard it.
   const subagentBook = new RouteBook(join(dirname(options.databasePath), "subagent-route.json"));
@@ -1184,6 +1195,10 @@ export function createDaemonApp(options: {
         });
       }
 
+      // The computer bridge: its unguessable address is its key.
+      if (bridge && path[0] === "v1" && path[1] === "mcp" && path.length === 3 && bridge.owns(path[2]!)) {
+        return await bridge.handle(path[2]!, request, (turnId) => activeControllers.get(turnId)?.signal);
+      }
       if (options.authToken && request.headers.get("authorization") !== `Bearer ${options.authToken}`) {
         return apiError("unauthorized", "Daemon authentication required", 401);
       }

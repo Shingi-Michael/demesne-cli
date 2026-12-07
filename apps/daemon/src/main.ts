@@ -55,6 +55,7 @@ let server: ReturnType<typeof Bun.serve>;
 try {
   app = createDaemonApp({
     databasePath: join(dataDirectory, "demesne.sqlite"),
+    selfUrl: `http://127.0.0.1:${port}`,
     processor,
     nameChats: true,
     plainChatsHome: homedir(),

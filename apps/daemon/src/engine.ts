@@ -4,7 +4,7 @@ import { AGENTS_TOOL, agentsDefinition, Crew, parseAgentsInput } from "./crew.ts
 import type { CommandMonitor } from "./command-monitor.ts";
 import { isRecord, type NearbyAgent, type PermissionMode, type StoredModelMessage, type UserQuestion } from "@demesne/protocol";
 import { DEFAULT_AGENT_LIMITS, type AgentConfig, type SubagentOften } from "@demesne/config";
-import { ingestImage } from "./artifacts.ts";
+import { ingestImage, type ImageOutput } from "./artifacts.ts";
 import { hydrateImageInputs } from "./image-inputs.ts";
 import { FOUNDRY_LOOK_PREFIX } from "./foundry-look.ts";
 import { CacheClock } from "./cache-clock.ts";
@@ -240,6 +240,29 @@ export class AgentEngine {
   get subagentOften(): SubagentOften { return this.options.subagentOften ?? "usual"; }
   setSubagentOften(often: SubagentOften): void { this.options.subagentOften = often; }
 
+  /// The model call each running turn is in, so a tool an agent calls from
+  /// outside (computer-bridge.ts) is a step of it.
+  private readonly liveCalls = new Map<string, string>();
+  private readonly bridgeImages = new Map<string, ImageOutput[]>();
+
+  /// One of Demesne's tools, called by a Claude Code chat's own run through
+  /// the computer bridge: asked, shown and recorded as a step of that turn,
+  /// like the model's own calls. Returns the text and pictures for the agent.
+  async runBridged(turnId: string, name: string, args: string, signal: AbortSignal): Promise<{ text: string; images: ImageOutput[] }> {
+    const turn = this.store.getTurn(turnId);
+    const providerCallId = this.liveCalls.get(turnId);
+    if (!turn || !providerCallId || !this.running.has(turnId)) return { text: "Error: this chat has no turn running", images: [] };
+    const session = this.store.getSession(turn.sessionId);
+    const callId = `bridge-${crypto.randomUUID()}`;
+    const { toolCallId } = this.store.recordToolCall(turnId, providerCallId, callId, name, args);
+    this.bridgeImages.set(toolCallId, []);
+    try {
+      const text = await this.executeTool(toolCallId, { id: callId, name, arguments: args }, turn.permissionMode, session?.workspace?.root ?? this.options.plainRoot,
+        turnId, turn.sessionId, signal, turn.planOnly === true);
+      return { text, images: this.bridgeImages.get(toolCallId) ?? [] };
+    } finally { this.bridgeImages.delete(toolCallId); }
+  }
+
   async run(turnId: string, inference: TurnInference, signal: AbortSignal): Promise<void> {
     const sessionId = this.store.getTurn(turnId)?.sessionId;
     const used = new Set([inference]);
@@ -250,6 +273,7 @@ export class AgentEngine {
     } finally {
       // Words that arrived too late stay with the window, which sends them next.
       this.running.delete(turnId);
+      this.liveCalls.delete(turnId);
       this.closeCrew(turnId);
       const late = (this.steers.get(turnId) ?? []).filter((steer) => steer.id.startsWith("answer:"));
       this.steers.delete(turnId);
@@ -488,6 +512,7 @@ export class AgentEngine {
           inference.modelId,
           { profile: inference.profile, thinkingEnabled: inference.thinkingEnabled, contextPlan },
         ));
+        this.liveCalls.set(turnId, providerCallId);
         requestStartedAt = performance.now();
         try {
           let providerEventCount = 0;
@@ -1465,6 +1490,7 @@ export class AgentEngine {
         }, ...(threadAsks ? {} : { post: (asked: UserQuestion[]) => { this.store.requestQuestions(toolCallId, asked, "clarification", true, true); } }) } : {}) });
       let result = typeof output === "string" ? output : output.text;
       if (typeof output !== "string") {
+        if (this.bridgeImages.has(toolCallId)) this.bridgeImages.set(toolCallId, output.images);
         for (const [index, image] of output.images.entries()) {
           signal.throwIfAborted();
           const artifact = await ingestImage(this.store, image, { sessionId, turnId, toolCallId, name: call.name }, index);

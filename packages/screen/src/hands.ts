@@ -534,6 +534,15 @@ func menuItem(_ pid: pid_t, _ key: String, _ flags: CGEventFlags) -> AXUIElement
   return found
 }
 
+func selectAll(_ field: AXUIElement) -> Bool {
+  guard let count = attribute(field, kAXNumberOfCharactersAttribute) as? NSNumber else { return false }
+  var settable: DarwinBoolean = false
+  guard AXUIElementIsAttributeSettable(field, kAXSelectedTextRangeAttribute as CFString, &settable) == .success, settable.boolValue else { return false }
+  var range = CFRange(location: 0, length: count.intValue)
+  guard let value = AXValueCreate(.cfRange, &range) else { return false }
+  return AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value) == .success
+}
+
 /// Presses keys; says how each chord went (a menu item, the control itself, or key events).
 func pressKeys(_ hand: Hand, _ combo: String) throws -> [String] {
   var hows: [String] = []
@@ -551,10 +560,12 @@ func pressKeys(_ hand: Hand, _ combo: String) throws -> [String] {
     guard let code = key else { throw Fail(message: "\(chord) has no key besides modifiers") }
     if halted { throw Fail(message: "stopped") }
     if !hand.front {
-      if let item = menuItem(hand.pid, word, flags) {
-        if let enabled = attribute(item, kAXEnabledAttribute) as? Bool, !enabled { throw Fail(message: "\(chord) is dimmed in the app's menus right now") }
-        if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { hows.append("menu \"\(text(item, kAXTitleAttribute))\""); pause(0.05); continue }
-      }
+      // Select all in a text control: set its selection to the whole text.
+      if word == "a" && flags == .maskCommand, let field = focusedElement(hand.pid), selectAll(field) { hows.append("select all"); continue }
+      // Apps dim many menu items while they are behind, so a dimmed item
+      // falls through to key events sent to the app.
+      if let item = menuItem(hand.pid, word, flags), (attribute(item, kAXEnabledAttribute) as? Bool) != false,
+         AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { hows.append("menu \"\(text(item, kAXTitleAttribute))\""); pause(0.05); continue }
       let own = ["return": "AXConfirm", "enter": "AXConfirm", "escape": "AXCancel", "esc": "AXCancel"]
       if held.isEmpty, let action = own[word], focusedPerform(hand.pid, action) { hows.append(word); continue }
     }

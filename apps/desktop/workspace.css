@@ -409,7 +409,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .desktop .mp-search .ico { width: 14px; height: 14px; flex: none; }
 .desktop .mp-search input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--t1); font: inherit; font-size: 13px; outline: none; }
 .desktop .mp-search input::placeholder { color: var(--t4); }
-.desktop .mp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.desktop .mp-models { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .desktop .mp-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 9px; border-radius: var(--r-sm); color: var(--t1); font-size: 13px; text-align: left; flex: none; }
 .desktop .mp-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desktop .mp-row .name b { font-weight: 600; }
@@ -3757,4 +3757,27 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#
 .desktop .fd-chip:hover .fd-chip-open .ico { transform: translateX(2px); }
 @media (prefers-reduced-motion: no-preference) {
   .desktop .fd-chip.lap::after { animation: chip-light 6s linear 1 both; }
+}
+
+/* UI sweep (2026-12-07). A chat tab with nothing to say keeps no blank mark
+   slot, so its name starts where a page tab's does. */
+.bar-tab:not(.t-warn, .t-bad) .sidebar-session-mark:not(.warn, .bad) { display: none; }
+.bar-tab-rename { margin-left: 12px; }
+/* The slash and @ lists line up with the composer's left edge in a chat. */
+.desktop .live-app:not(.start) #completion { left: 32px; }
+/* Where you are, in grey: a page in the sidebar is marked like an open chat. */
+#desktop-sidebar .sidebar-nav button.on { background: color-mix(in srgb, var(--t1) 10%, transparent); color: var(--t1); }
+#desktop-sidebar .sidebar-nav button.on .ico { color: var(--t1); fill-opacity: 0; }
+#desktop-sidebar .st-nav.on .ico { color: var(--t1); }
+.sidebar-foot-button:hover { background: color-mix(in srgb, var(--t1) 10%, transparent); }
+/* One switch colour on every Settings page. */
+.desktop #page[data-kind="settings"] .settings-toggle.on { background: color-mix(in srgb, var(--acc) 72%, rgb(var(--ink-fg) / .5)); }
+.st-stepper:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 60%, var(--hair2)); }
+/* A working ring breathes instead of turning. Turning moved a gradient's
+   angle, which drew the sidebar again on every frame for as long as a chat
+   worked (measured 60 paints a second of the window's base layer); a change
+   of opacity is left to the compositor and draws nothing. */
+@keyframes face-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.project-face.ring-working, .sidebar-face.working)::after { animation: face-breathe 2.4s ease-in-out infinite; }
 }

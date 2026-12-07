@@ -393,7 +393,7 @@ function pages(view: SettingsView): Page[] {
   const most = Math.max(1, ...scores.map((score) => score.turns));
   const runs = scores.reduce((sum, score) => sum + score.driveRuns, 0), landed = scores.reduce((sum, score) => sum + score.driveLanded, 0);
   out.push({ id: "usage", title: "Usage", sub: "The last 30 days, counted from your own chats on this computer, and what your plan has left.", html: usageTop(view, scores), groups: [
-    { name: "Turns by model", right: scores.length ? `${scores.reduce((sum, score) => sum + score.turns, 0)} turns` : "", rows: view.usage === null ? [{ title: "Counting…" }] : scores.length ? scores.map((score) => {
+    { name: "Turns by model", right: scores.length ? ((n) => `${n} turn${n === 1 ? "" : "s"}`)(scores.reduce((sum, score) => sum + score.turns, 0)) : "", rows: view.usage === null ? [{ title: "Counting…" }] : scores.length ? scores.map((score) => {
       const ended = score.finished + score.failed;
       return { title: view.modelWords({ id: score.model }), line: [`${score.provider}`, `${score.turns} ${score.turns === 1 ? "turn" : "turns"}`, ended ? `${Math.round((score.finished / ended) * 100)}% finished` : "", score.tokensPerSecond ? `${Math.round(score.tokensPerSecond)} tok/s` : ""].filter(Boolean).join(" · "), control: `<span class="st-bar" aria-hidden="true"><i style="width:${Math.max(3, Math.round((score.turns / most) * 100))}%"></i></span><span class="st-count">${score.turns}</span>`, keywords: "usage turns tokens speed model" };
     }) : [{ title: "Nothing yet", line: "Turns show here once a model has answered" }] },
@@ -590,7 +590,7 @@ function summary(view: SettingsView, id: SettingsSection): string {
     case "notifications": {
       if (!view.desktop) return card("Banners come from the desktop app", "Open Demesne on your computer to get them");
       const on = NOTIFY_KINDS.filter(([kind]) => view.notify[kind]);
-      return card(`${on.length} of ${NOTIFY_KINDS.length} on`, on.length ? `You hear when ${listWords(on.map(([, title]) => title.replace(/^(A |An )/, "").toLowerCase().replace(/ on today$/, "")))}` : "You won't get a banner", `<div class="nt-banner" aria-hidden="true"><span class="nt-mark">d.</span><span class="nt-words"><b>Demesne</b><small>Fix the export button is waiting on you</small></span></div>`);
+      return card(`${on.length} of ${NOTIFY_KINDS.length} on`, on.length ? `You hear when ${listWords(on.map(([, title]) => title.replace(/^(A|An) /, (word) => word.toLowerCase()).replace(/ on today$/i, "")))}` : "You won't get a banner", `<div class="nt-banner" aria-hidden="true"><span class="nt-mark">d.</span><span class="nt-words"><b>Demesne</b><small>Fix the export button is waiting on you</small></span></div>`);
     }
     case "appearance": {
       const theme = view.appearance.themes.find((item) => item.name === view.appearance.theme);

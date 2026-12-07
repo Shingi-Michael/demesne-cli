@@ -101,7 +101,7 @@ test("its own pointer works from behind; in_front borrows the person's", async (
   const saved = JSON.parse((await run(tool, { app: "TextEdit", action: "key", keys: "cmd+s" })).text) as { did: string };
   expect(saved.did).toBe("pressed cmd+s (through the app's menu \"Save…\")");
   const front = JSON.parse((await run(tool, { app: "TextEdit", action: "type", text: "hi", in_front: true })).text) as { did: string; next: string };
-  expect(front.did).toBe("typed 2 characters in front");
+  expect(front.did).toBe("typed 2 characters in front, then your app and pointer came back");
   expect(front.next).not.toContain("in_front: true");
   expect(mac.calls.filter((call) => call.do === "type").at(-1)).toMatchObject({ front: true });
   expect(() => parseComputer({ app: "TextEdit", action: "look", in_front: true })).toThrow("no in_front");

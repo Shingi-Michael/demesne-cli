@@ -2630,12 +2630,12 @@ function renderTabs() {
   // glance to key by it, so it doesn't redraw the strip.
   // A thread's own chat is a tab like any other; its light says how the thread stands (pass 232, pass 246 C).
   const threadOf = (id: string) => state!.threads.list.find((fix) => fix.sessionId === id);
-  const signature = JSON.stringify([shown.map((id) => [id, byId.get(id)!.title, chatOpen && id === current!.id ? "" : byId.get(id)!.updatedAt]), tones, tabs.pinned, chatOpen && current!.id, here, call?.id, call?.title, rimNow?.words, shown.map((id) => { const fix = threadOf(id); return fix ? threadLight(fix) : ""; })]);
+  const signature = JSON.stringify([shown.map((id) => [id, id === current?.id ? current.title : byId.get(id)!.title, chatOpen && id === current!.id ? "" : byId.get(id)!.updatedAt]), tones, tabs.pinned, chatOpen && current!.id, here, call?.id, call?.title, rimNow?.words, shown.map((id) => { const fix = threadOf(id); return fix ? threadLight(fix) : ""; })]);
   if (signature === tabsSignature) return;
   renderRailChats(shown.map((id, index) => ({ item: byId.get(id)!, tone: tones[index]!, on: chatOpen && id === current!.id })));
   tabsSignature = signature;
   const tab = (id: string, tone: string) => {
-    const item = byId.get(id)!, on = chatOpen && id === current!.id, title = item.title || "New chat", about = STATE_WORDS[tone] ?? "";
+    const item = byId.get(id)!, on = chatOpen && id === current!.id, title = (id === current?.id ? current.title : item.title) || "New chat", about = STATE_WORDS[tone] ?? "";
     const [action, args] = chatTarget(id);
     const tip = on && rimNow ? `${title} · ${rimNow.words}` : about ? `${title}, ${about}` : title;
     const project = item.workspace ? item.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "Just a chat" : "Just a chat";
@@ -6353,7 +6353,7 @@ function renderModelPopover(hidden: number) {
   const list = (overlayQuery ? rest : short + (short && rest ? `<div class="mp-sep"></div>` : "") + rest) || `<div class="mp-empty">${empty}</div>`;
   el("overlay").innerHTML =
     `<div class="mp"><label class="mp-search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="chooser-filter" placeholder="Search ${models.length || ""} models" aria-label="Filter models" value="${h(overlayQuery)}" autocomplete="off" spellcheck="false"></label>` +
-    `<div class="mp-list">${list}${hidden ? `<div class="mp-empty">${hidden} more · keep typing</div>` : ""}</div>` +
+    `<div class="mp-models">${list}${hidden ? `<div class="mp-empty">${hidden} more · keep typing</div>` : ""}</div>` +
     `<div class="mp-sep"></div>${thinking}` +
     (overlayQuery ? `<div class="mp-hint">${k("↵")} switch ${k("↑↓")} choose ${k("Esc")} close</div>` : "") + `</div>`;
   el("overlay").querySelector(".mp-row.selected")?.scrollIntoView({ block: "nearest" });

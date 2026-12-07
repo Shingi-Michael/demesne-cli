@@ -115,9 +115,10 @@ export interface AgentCliOptions {
   home?: string;
   /// `agy models` output, for Gemini's model picker (runs the tool by default).
   agyModels?: (path: string) => string;
-  /// Demesne's own tools served to a Claude Code chat's run (computer-bridge.ts):
-  /// its MCP config and the tools it may call. Null where there are none.
-  bridge?: (chatId: string) => { config: string; allow: string[] } | null;
+  /// Demesne's own tools served to a Claude Code or Codex chat's run
+  /// (computer-bridge.ts): the chat's address and the tools it may call.
+  /// Null where there are none.
+  bridge?: (chatId: string) => { url: string; allow: string[] } | null;
 }
 
 /// The model you picked for an agent (pass 143 B), saved per agent and
@@ -184,7 +185,8 @@ export function agyModelList(output: string): AgentModelOption[] {
 /// the tool's session to carry on (or, for Claude Code, the id to start).
 /// `choice` is the model (and Codex thinking level) you picked, if any.
 /// `allow` is Antigravity's permission rules for this run (agyAllow).
-export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fresh: boolean } | null, choice: AgentChoice = {}, allow: string[] = [], mcpConfig?: string): string[] {
+export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fresh: boolean } | null, choice: AgentChoice = {}, allow: string[] = [], bridgeUrl?: string, pluginDir?: string): string[] {
+  const mcpConfig = bridgeUrl ? JSON.stringify({ mcpServers: { demesne: { type: "http", url: bridgeUrl } } }) : undefined;
   const model = choice.model && MODEL_NAME.test(choice.model) ? choice.model : null;
   // --allowedTools takes several values: one comma-joined value, before the other flags.
   const level = id === "claude" && choice.level && (CLAUDE_EFFORTS as readonly string[]).includes(choice.level) ? choice.level : null;
@@ -194,11 +196,19 @@ export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fre
   if (id === "codex") {
     // Config overrides (-c) hold for `exec resume` too.
     const effort = choice.effort && AGENT_EFFORTS.includes(choice.effort) ? choice.effort : null;
-    const overrides = [...(model ? ["-c", `model="${model}"`] : []), ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : [])];
+    // Demesne's computer tool (computer-bridge.ts): Codex calls it without
+    // asking, since nobody can answer in exec; Demesne asks per app itself.
+    const bridge = bridgeUrl ? ["-c", `mcp_servers.demesne.url="${bridgeUrl}"`, "-c", `mcp_servers.demesne.default_tools_approval_mode="approve"`] : [];
+    const overrides = [...(model ? ["-c", `model="${model}"`] : []), ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []), ...bridge];
     return ["exec", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check", ...overrides, ...(resume ? ["resume", resume.id] : []), prompt];
   }
   const guided = "You are running headlessly in the project folder. Prefer list_dir, grep_search and view_file for inspection and the project's file tools for edits. If you need a permitted command, run it directly, one command at a time, without a shell wrapper, pipes or chaining. If the task needs a command you lack permission for, report what remains instead of attempting it.\n\n" + prompt;
-  return ["-p", guided, "--output-format", "stream-json", "--mode", "accept-edits", ...(allow.length ? ["--settings", JSON.stringify({ permissions: { allow } })] : []),
+  // Antigravity takes Demesne's computer tool as a plugin in a folder of
+  // Demesne's own (agyBridgePlugin), added to the run; its server is then
+  // demesne_demesne, and that rule lets it call the tool without asking.
+  const rules = bridgeUrl && pluginDir ? [...allow, AGY_BRIDGE_RULE] : allow;
+  return ["-p", guided, "--output-format", "stream-json", "--mode", "accept-edits", ...(rules.length ? ["--settings", JSON.stringify({ permissions: { allow: rules } })] : []),
+    ...(bridgeUrl && pluginDir ? ["--add-dir", pluginDir] : []),
     ...(model ? ["--model", model] : []), ...(resume ? ["--conversation", resume.id] : [])];
 }
 
@@ -273,6 +283,20 @@ export function subagentStep(line: string): string {
 /// Antigravity settings already allow.
 /// Rules take the folder's real path (agy checks /private/var, not /var)
 /// and a bare folder covers what's inside it; globs don't work.
+export const AGY_BRIDGE_RULE = "mcp(demesne_demesne/computer)";
+
+/// The plugin folder an Antigravity run finds Demesne's computer tool in
+/// (.agents/plugins/demesne), one per chat under Demesne's own data folder,
+/// so nothing is written into your project or Antigravity's own settings.
+export function agyBridgePlugin(dataDirectory: string, chatId: string, url: string): string {
+  const root = join(dataDirectory, "agy-bridge", chatId.replace(/[^A-Za-z0-9_-]/g, "_"));
+  const plugin = join(root, ".agents", "plugins", "demesne");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "demesne" }));
+  writeFileSync(join(plugin, "mcp_config.json"), JSON.stringify({ mcpServers: { demesne: { url } } }));
+  return root;
+}
+
 export function agyAllow(root: string, home: string): string[] {
   let own: unknown = [];
   try { own = (JSON.parse(readFileSync(join(home, ".gemini", "antigravity-cli", "settings.json"), "utf8")) as { permissions?: { allow?: unknown } }).permissions?.allow ?? []; } catch { /* none */ }
@@ -404,6 +428,8 @@ function parseAgyLine(event: Record<string, unknown>, cwd: string, state: AgySta
       // Its parameters are capitalized ("Path", "CommandLine").
       const input = Object.fromEntries(Object.entries(record(info.parameters)).map(([key, value]) => [key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase(), value]));
       if (input.command_line !== undefined && input.command === undefined) input.command = input.command_line;
+      // Demesne's own tool through the bridge shows as Demesne's step.
+      if (String(input.server_name ?? "").startsWith("demesne_")) return [];
       const line = stepLine(String(step.tool_name ?? info.name ?? "tool"), input, cwd);
       if (step.state === "DONE") return [{ step: line }];
       const why = String(record(step.error).message ?? "");
@@ -510,6 +536,7 @@ export class AgentCli {
     this.which = options.which ?? ((command) => Bun.which(command));
     this.spawn = options.spawn ?? defaultSpawn;
     this.sessionsPath = join(dataDirectory, "agent-sessions.json");
+    this.dataDirectory = dataDirectory;
     this.modelsPath = join(dataDirectory, "agent-models.json");
     this.home = options.home ?? homedir();
     this.whichGiven = Boolean(options.which);
@@ -520,6 +547,7 @@ export class AgentCli {
     });
   }
   private readonly bridge: AgentCliOptions["bridge"];
+  private readonly dataDirectory: string;
   private readonly whichGiven: boolean;
   private readonly agyGiven: boolean;
   private readonly agyModels: (path: string) => string;
@@ -778,10 +806,12 @@ export class AgentCli {
     const prompt = agentPrompt(messages, !known);
     let root = cwd;
     try { root = realpathSync(cwd); } catch { /* as given */ }
-    // A Claude Code chat gets Demesne's computer tool through the bridge.
-    const bridged = kind.id === "claude" ? this.bridge?.(chatId) ?? null : null;
-    const allow = kind.id === "gemini" ? agyAllow(root, this.home) : bridged?.allow ?? [];
-    const child = this.spawn([path, ...agentArgs(kind.id, prompt, resume, choice, allow, bridged?.config)], cwd);
+    // Every agent chat gets Demesne's computer tool through the bridge.
+    const bridged = this.bridge?.(chatId) ?? null;
+    const allow = kind.id === "gemini" ? agyAllow(root, this.home) : kind.id === "claude" ? bridged?.allow ?? [] : [];
+    let pluginDir: string | undefined;
+    if (bridged && kind.id === "gemini") { try { pluginDir = agyBridgePlugin(this.dataDirectory, chatId, bridged.url); } catch { /* no tool this turn */ } }
+    const child = this.spawn([path, ...agentArgs(kind.id, prompt, resume, choice, allow, bridged?.url, pluginDir)], cwd);
     const stop = () => child.kill();
     signal.addEventListener("abort", stop, { once: true });
     const stderr = tail(child.stderr);

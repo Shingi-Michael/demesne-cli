@@ -88,15 +88,18 @@ export interface FoundryView {
 }
 
 /// Pass 262 C, a mockup you can hold: the one you open grows on the long
-/// page to full width, with a quiet head line (‹ vN ›, code, save a copy, ×).
+/// page to full width under one calm 40px canvas bar (back/close, title,
+/// inline vN version pill, centered variant tabs, and Reply in chat); all
+/// rare tools sit quietly as plain words below the fold.
 /// `at` is the version whose place on the page it grows in; `shown` the
-/// version it shows there now (‹ › step through them in place); `code` its
-/// source while the code view is on (null while it is read); `said` the
-/// quiet line under it after a save, and `saved` that copy.
+/// version it shows there now; `versionsOpen` expands the inline version pills;
+/// `code` its source while the code view is on (null while it is read); `said`
+/// the quiet line under it after a save, and `saved` that copy.
 export interface FoundryOpen {
   id: string;
   at: number;
   shown: number;
+  versionsOpen?: boolean;
   code?: string | null;
   said?: string;
   saved?: { path: string; pdf: boolean; ready: boolean; others?: CopyFormat[] } | null;
@@ -129,45 +132,62 @@ export const EDIT_KINDS = new Set<FoundryKind>(["deck", "doc", "dashboard"]);
 export const versionsOf = (versions: readonly FoundryShelfVersion[], id: string) =>
   versions.filter((item) => item.artifactId === id).map((item) => item.version).sort((a, b) => a - b);
 
-const COMPARE = '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/><path d="M7 12h2M15 12h2" />';
-const BRANCH = '<circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7.5v9M18 10c0 4.5-6 3.5-11 6.8"/>';
-const SHARE = '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>';
-const PENCIL = '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>';
+export interface OpenBarContext {
+  title: string;
+  kind: FoundryKind;
+  built?: boolean;
+  sessionId?: string | null;
+  chat?: string | null;
+  time?: string;
+}
 
-/// The head line of the opened mockup (pass 262 C): the versions to step
-/// through, then code, save a copy and close, as quiet grey icons.
-export function openHead(open: FoundryOpen, all: readonly number[], kind?: FoundryKind) {
-  const at = all.indexOf(open.shown), earlier = at > 0 ? all[at - 1] : undefined, later = at >= 0 && at < all.length - 1 ? all[at + 1] : undefined;
-  const ico = (action: string, args: Record<string, unknown>, paths: string, label: string, extra = "") =>
-    `<button type="button" class="fd-hd-b" data-action="${action}" data-args="${h(JSON.stringify(args))}" aria-label="${h(label)}" title="${h(label)}"${extra}>${icon(paths)}</button>`;
-  const editing = !!open.editing, compare = !!open.compare && earlier !== undefined;
-  const step = (version: number | undefined, paths: string, label: string) => version === undefined || editing
-    ? `<button type="button" class="fd-hd-b" disabled aria-label="${h(label)}">${icon(paths)}</button>`
-    : ico("foundry-shown", { version }, paths, `${label} (v${version})`);
-  const code = open.code !== undefined;
-  return `<span class="fd-hd" role="group" aria-label="This mockup">`
-    + step(earlier, '<path d="m14 6-6 6 6 6"/>', "Earlier version")
-    + `<span class="fd-hd-v" aria-live="polite">v${open.shown}</span>`
-    + step(later, '<path d="m10 6 6 6-6 6"/>', "Later version")
-    + '<i class="fd-hd-sep" aria-hidden="true"></i>'
-    // Step 3: a deck, doc or dashboard's text, edited where it sits (its newest version only).
-    // Step 4: lay the version before over this one, cut by a line you drag.
-    + (editing || code ? "" : earlier === undefined ? `<button type="button" class="fd-hd-b" disabled aria-label="Nothing earlier to compare with" title="Nothing earlier to compare with">${icon(COMPARE)}</button>`
-      : ico("foundry-compare", {}, COMPARE, compare ? "Stop comparing" : `Compare with v${earlier}`, ` aria-pressed="${compare}"`))
-    + (kind && EDIT_KINDS.has(kind) && !code && !compare
-      ? open.shown !== all.at(-1) ? `<button type="button" class="fd-hd-b" disabled aria-label="Edit the newest version" title="Edit the newest version">${icon(PENCIL)}</button>`
-        : ico("foundry-edit", {}, editing ? '<path d="m5 12.5 4.5 4.5L19 7.5"/>' : PENCIL, editing ? "Done editing" : "Edit the text", ` aria-pressed="${editing}"`)
-      : "")
-    // Piece 6 of pass 274: a deck presents in the whole window; the arrow keys move, N shows the notes, Esc leaves.
-    + (kind === "deck" && !editing && !code && !compare ? ico("foundry-present", {}, '<path d="M8 5.5v13l10.5-6.5z"/>', "Present (Esc to leave)") : "")
-    + (editing ? "" : ico("foundry-code", {}, '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>', code ? "Show the page" : "Show the code", ` aria-pressed="${code}"`))
-    // Step 7: a new mockup that starts from this version, so one good page can branch into a second idea.
-    + (editing ? "" : ico("foundry-branch", {}, BRANCH, `Start a new one from v${open.shown}`))
-    + ico("foundry-copy", {}, '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', "Save a copy to Downloads")
-    // Step 8: the version shown, on a link others can open.
-    + (editing ? "" : ico("foundry-share", {}, SHARE, `Share v${open.shown} as a link`))
-    + ico("foundry-shrink", {}, '<path d="M6 6l12 12M18 6 6 18"/>', "Close (Esc)")
-    + "</span>";
+/// The single 40px canvas bar over an opened mockup: close chevron, title and
+/// a quiet vN version pill (expands inline when several versions exist) on the
+/// left; a centered slot where foundry-stage.ts mounts variant tabs; and a
+/// single Reply in chat link (or active-mode exit) on the right.
+export function openHead(open: FoundryOpen, all: readonly number[], context: OpenBarContext) {
+  const earlier = earlierOf(all, open.shown);
+  const editing = !!open.editing, compare = !!open.compare && earlier !== undefined, code = open.code !== undefined;
+  const version = all.length <= 1 || editing
+    ? `<span class="fd-ver-pill" aria-live="polite">v${open.shown}</span>`
+    : open.versionsOpen
+    ? `<span class="fd-ver-list" role="group" aria-label="Versions">${[...all].reverse().map((v) => v === open.shown
+        ? `<button type="button" class="on" data-action="foundry-versions" aria-current="true">v${v}</button>`
+        : `<button type="button" data-action="foundry-shown" data-args="${h(JSON.stringify({ version: v }))}" aria-label="${h(`Version ${v}`)}">v${v}</button>`).join("")}</span>`
+    : `<button type="button" class="fd-ver-pill" data-action="foundry-versions" aria-expanded="false" aria-label="Switch version" title="Switch version">v${open.shown}</button>`;
+  const right = editing
+    ? `<button type="button" class="fd-chat-go" data-action="foundry-edit" aria-pressed="true">Done editing</button>`
+    : compare
+    ? `<button type="button" class="fd-bar-exit" data-action="foundry-compare" aria-pressed="true">Stop comparing</button>`
+    : code
+    ? `<button type="button" class="fd-bar-exit" data-action="foundry-code" aria-pressed="true">Show design</button>`
+    : context.sessionId
+    ? `<button type="button" class="fd-chat-go" data-action="select-session" data-args="${h(JSON.stringify({ id: context.sessionId }))}" title="${h(context.chat ? `Open “${context.chat}”` : "Open the chat")}">Reply in chat ↗</button>`
+    : `<span class="fd-bar-meta">${context.built ? "Built" : h(KIND_WORD[context.kind])}${context.time ? ` · ${h(context.time)}` : ""}</span>`;
+  return `<div class="fd-ln fd-bar">`
+    + `<div class="fd-bar-l"><button type="button" class="fd-bar-back" data-action="foundry-shrink" aria-label="Close (Esc)" title="Close (Esc)">${icon('<path d="m15 6-6 6 6 6"/>')}</button><b class="fd-bar-title">${h(context.title)}</b>${version}</div>`
+    + `<div class="fd-bar-mid"></div>`
+    + `<div class="fd-bar-r">${right}</div>`
+    + `</div>`;
+}
+
+/// Quiet plain-word utilities below the opened mockup: zero icons, zero menus,
+/// out of the way while you look at the design. Active-mode exits (Done editing,
+/// Stop comparing, Show design) live once in the top bar instead of duplicating here.
+export function openFoot(open: FoundryOpen, all: readonly number[], kind?: FoundryKind) {
+  const earlier = earlierOf(all, open.shown);
+  const editing = !!open.editing, compare = !!open.compare && earlier !== undefined, code = open.code !== undefined;
+  const word = (action: string, label: string, tip?: string) =>
+    `<button type="button" class="fd-util" data-action="${action}"${tip ? ` title="${h(tip)}"` : ""}>${h(label)}</button>`;
+  const items: string[] = [];
+  if (!editing && !code) items.push(word("foundry-code", "View source", "Show the code"));
+  if (!editing && !code && !compare && earlier !== undefined) items.push(word("foundry-compare", `Compare with v${earlier}`));
+  if (kind && EDIT_KINDS.has(kind) && !editing && !code && !compare && open.shown === all.at(-1)) items.push(word("foundry-edit", "Edit text"));
+  if (kind === "deck" && !editing && !code && !compare) items.push(word("foundry-present", "Present", "Present (Esc to leave)"));
+  if (!editing) items.push(word("foundry-branch", "Branch", `Start a new one from v${open.shown}`));
+  items.push(word("foundry-copy", "Save copy", "Save a copy to Downloads"));
+  if (!editing) items.push(word("foundry-share", "Share link", `Share v${open.shown} as a link`));
+  return `<div class="fd-utils-links" role="group" aria-label="Mockup actions">${items.join("")}</div>`;
 }
 
 /// The quiet line under the opened mockup after a save: where it went, Show,
@@ -254,10 +274,14 @@ export function foundryPage(view: FoundryView) {
     const version = open ? shown.find((item) => item.artifactId === artifact.id && item.version === open.shown) ?? slot : slot;
     const key = shelfKey(artifact.id, version.version);
     const chat = version.sessionId ? view.chatTitle(version.sessionId) : null;
-    const name = open ? `<b>${h(artifact.title)}</b>` : `<b>${link("foundry-grow", { id: artifact.id, version: slot.version }, h(artifact.title), "Open it here, full width")}</b>`;
-    const line = `<div class="fd-ln">${name}${chat ? `<span>from ${link("select-session", { id: version.sessionId }, `“${h(chat)}”`, "Open the chat")}</span>` : ""}`
-      + `<span class="fd-ln-r">${artifact.built ? "Built" : h(KIND_WORD[artifact.kind])} · ${h(clock(version.createdAt))}</span>`
-      + (open ? openHead(open, versionsOf(shown, artifact.id), artifact.kind) : "") + "</div>";
+    const allVersions = open ? versionsOf(shown, artifact.id) : [];
+    const when = clock(version.createdAt);
+    const kindLabel = artifact.built ? "Built" : h(KIND_WORD[artifact.kind]);
+    const line = open
+      ? openHead(open, allVersions, { title: artifact.title, kind: artifact.kind, built: artifact.built, sessionId: version.sessionId, chat, time: when })
+      : `<div class="fd-ln"><b>${link("foundry-grow", { id: artifact.id, version: slot.version }, h(artifact.title), "Open it here, full width")}</b>`
+        + `${chat ? `<span>from ${link("select-session", { id: version.sessionId }, `“${h(chat)}”`, "Open the chat")}</span>` : ""}`
+        + `<span class="fd-ln-r">${kindLabel} · ${h(when)}</span></div>`;
     const based = artifact.basedOn && byId.get(artifact.basedOn.id);
     const from = based ? link("foundry-open", { id: based.id, version: artifact.basedOn!.version }, `${h(based.title)} v${artifact.basedOn!.version}`, "Show it") : "";
     // Pass 241 A: a build's record says how it came out and links the mockup it follows.
@@ -294,7 +318,13 @@ export function foundryPage(view: FoundryView) {
     // Opened, the design comes straight under its one head line: what was asked, what it is and why it looks so
     // move under the design, above its walkthrough, with the version's own line.
     const story = `${asked}${words}${because}`;
-    return `<section class="fd-item${pick ? " fd-rec" : ""}${open ? " fd-open" : ""}" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}${pick ? ", recommended" : ""}${open ? ", open" : ""}`)}">${line}${open ? "" : `${story}${ver}`}${body}${open ? `<p class="fd-said" role="status" data-kind="${h(artifact.kind)}" hidden></p>` : ""}${notesHere}${open ? `<div class="fd-story">${ver}${story}</div>` : ""}${open && open.code !== undefined ? "" : walkHTML(why?.walk, artifact.title)}</section>`;
+    const footMeta = [
+      kindLabel,
+      h(when),
+      chat ? `from ${link("select-session", { id: version.sessionId }, `“${h(chat)}”`, "Open the chat")}` : "",
+    ].filter(Boolean).join(" · ");
+    const foot = open ? `<div class="fd-utils"><span class="fd-utils-meta">${footMeta}</span>${openFoot(open, allVersions, artifact.kind)}</div>` : "";
+    return `<section class="fd-item${pick ? " fd-rec" : ""}${open ? " fd-open" : ""}" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}${pick ? ", recommended" : ""}${open ? ", open" : ""}`)}">${line}${open ? "" : `${story}${ver}`}${body}${open ? `<p class="fd-said" role="status" data-kind="${h(artifact.kind)}" hidden></p>` : ""}${notesHere}${open ? `<div class="fd-story">${ver}${story}${foot}</div>` : ""}${open && open.code !== undefined ? "" : walkHTML(why?.walk, artifact.title)}</section>`;
   };
   const items = days.map((day) => `<h2 class="fd-day" id="fd-day-${h(day.key)}">${h(day.word)}</h2>${pickFirst(day.items).map(({ version, pick }) => item(version, pick)).join("")}`).join("");
   return title + items;

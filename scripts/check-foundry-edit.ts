@@ -63,10 +63,10 @@ try {
   const frame = () => page!.frames().find((found) => found.url().startsWith(`foundry://artifact/${id}?v=1`) && found.url().includes("edit=1")) as Frame | undefined;
 
   // The pencil: the text becomes editable where it sits, and the line under it says how.
-  await item.getByRole("button", { name: "Edit the text" }).click();
+  await item.getByRole("button", { name: "Edit text" }).click();
   await step(62, async () => !!frame() && await frame()!.evaluate(() => document.querySelectorAll("[data-edit]").length > 4).catch(() => false));
   assert.match((await item.locator(".fd-said").textContent())!, /Click any text to change it/);
-  assert.equal(await item.getByRole("button", { name: "Show the code" }).count(), 0, "no code view while editing");
+  assert.equal(await item.getByRole("button", { name: "View source" }).count(), 0, "no code view while editing");
   const edit = async (selector: string, from: string, to: string) => {
     const piece = frame()!.locator(selector).filter({ hasText: from }).first();
     await piece.click();
@@ -94,7 +94,7 @@ try {
   const two = page.locator(`#page [data-fd="${id}:2"]`);
   await step(89, async () => (await two.getAttribute("class").catch(() => ""))!.includes("fd-open"));
   await step(90, async () => /Kept your 2 changes as v2/.test((await two.locator(".fd-said").textContent()) ?? ""));
-  assert.equal(await two.getByRole("button", { name: "Edit the text" }).count(), 1);
+  assert.equal(await two.getByRole("button", { name: "Edit text" }).count(), 1);
   assert.deepEqual(errors, []);
   console.log("PASS: a doc's text is edited where it sits; changes land in its content, formatting kept; repeats go back; Done keeps them as one new version.");
 } finally {

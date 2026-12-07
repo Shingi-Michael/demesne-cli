@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FoundryArtifact } from "@demesne/protocol";
-import { foundryPage, openHead, savedLine, shelfKey, stageHTML, wipeHTML } from "../foundry-page.ts";
+import { foundryPage, openFoot, openHead, savedLine, shelfKey, stageHTML, wipeHTML } from "../foundry-page.ts";
 
 const artifact = (id: string, title: string, kind: FoundryArtifact["kind"] = "html"): FoundryArtifact =>
   ({ id, title, kind, workspace: null, sessionId: "s1", createdAt: "2026-11-07T10:00:00Z", updatedAt: "2026-11-08T10:00:00Z", version: 2, description: "", basedOn: null });
@@ -153,7 +153,7 @@ test("the newest version of a page can take notes, and a version made from notes
   expect(section(shelfKey("a1", 1))).not.toContain("first=1");
 });
 
-test("pass 262 C: the mockup you open grows where it sits, with a quiet head line, and only that one", () => {
+test("pass 262 C: the mockup you open grows under one calm canvas bar, with rare tools quietly below", () => {
   const view = {
     list: [artifact("a1", "Orders board"), artifact("b2", "Menu")],
     versions: [
@@ -162,32 +162,44 @@ test("pass 262 C: the mockup you open grows where it sits, with a quiet head lin
       { artifactId: "a1", version: 1, createdAt: earlier, sessionId: "s1", note: "First" },
     ],
     error: "",
-    chatTitle: () => null,
+    chatTitle: (id: string) => id === "s1" ? "Orders chat" : null,
   };
-  // Closed: every name opens its mockup here; no head line anywhere.
+  // Closed: every name opens its mockup here; no canvas bar or utility footer anywhere.
   const closed = foundryPage(view);
   expect(closed).toMatch(/data-action="foundry-grow"[^>]*data-args="\{&quot;id&quot;:&quot;a1&quot;,&quot;version&quot;:2\}"/);
-  expect(closed).not.toContain("fd-hd");
-  // Open at v2: only that one grows and carries ‹ v2 ›, code, save a copy and close.
+  expect(closed).not.toContain("fd-bar");
+  expect(closed).not.toContain("fd-utils");
+  // Open at v2: only that one grows with the calm top bar (back, title, v2 pill, variant slot, Reply in chat).
   const open = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 2 } });
   expect(open.match(/fd-item[^"]*fd-open/g)?.length).toBe(1);
   expect(open).toContain(`fd-open" data-fd="${shelfKey("a1", 2)}"`);
-  expect(open.match(/class="fd-hd"/g)?.length).toBe(1);
-  expect(open).toContain('<span class="fd-hd-v" aria-live="polite">v2</span>');
-  expect(open).toMatch(/data-action="foundry-shown" data-args="\{&quot;version&quot;:1\}"/);
-  expect(open).toMatch(/<button type="button" class="fd-hd-b" disabled aria-label="Later version">/);
-  for (const action of ["foundry-code", "foundry-copy", "foundry-shrink"]) expect(open).toContain(`data-action="${action}"`);
+  expect(open.match(/class="fd-ln fd-bar"/g)?.length).toBe(1);
+  expect(open).toContain('data-action="foundry-shrink"');
+  expect(open).toContain('<button type="button" class="fd-ver-pill" data-action="foundry-versions" aria-expanded="false" aria-label="Switch version" title="Switch version">v2</button>');
+  expect(open).toContain('<div class="fd-bar-mid"></div>');
+  expect(open).toContain('data-action="select-session"');
+  expect(open).toContain(">Reply in chat ↗</button>");
+  // Rare actions sit below the fold as plain words, not icon buttons in the top bar.
+  const bar = open.split('<div class="fd-ln fd-bar">')[1]!.split('<div class="fd-stage')[0]!;
+  for (const rare of ["foundry-code", "foundry-compare", "foundry-branch", "foundry-copy", "foundry-share"]) {
+    expect(bar).not.toContain(`data-action="${rare}"`);
+    expect(open).toContain(`data-action="${rare}"`);
+  }
+  // Expanding the version pill reveals inline version pills newest-first.
+  const expanded = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 2, versionsOpen: true } });
+  expect(expanded).toContain('class="fd-ver-list"');
+  expect(expanded).toMatch(/data-action="foundry-shown" data-args="\{&quot;version&quot;:1\}"/);
   // Stepping back shows v1 in the same place, with v1's own line; notes stay with the newest version.
   const back = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 1 } });
   expect(back).toContain(`fd-open" data-fd="${shelfKey("a1", 2)}"`);
   expect(back).toContain("<b>v1 · First</b>");
   expect(back).toContain("foundry://artifact/a1?v=1&amp;stack=1");
   expect(back.split(`data-fd="${shelfKey("a1", 2)}"`)[1]!.split("</section>")[0]).not.toContain("fd-notes");
-  // The code view replaces the page with its source, escaped; the saved line offers Show and the other format.
+  // The code view replaces the page with its source, escaped; the top bar offers Show design to return.
   const code = foundryPage({ ...view, open: { id: "a1", at: 2, shown: 2, code: "<div class=\"x\">hi</div>" } });
   expect(code).toContain('<pre class="fd-code"');
   expect(code).toContain("&lt;div class=&quot;x&quot;&gt;hi&lt;/div&gt;");
-  expect(code).toMatch(/aria-label="Show the page" title="Show the page" aria-pressed="true"/);
+  expect(code).toContain('>Show design</button>');
   // The line after a save is painted in place, so saving never reloads the mockups.
   expect(open).toContain('<p class="fd-said" role="status" data-kind="html" hidden></p>');
   expect(savedLine({ id: "a1", at: 2, shown: 2, said: "Saved Orders board v2.html to Downloads", saved: { path: "/x", pdf: false, ready: false } }, "html"))
@@ -204,14 +216,17 @@ test("pass 262 C: the mockup you open grows where it sits, with a quiet head lin
 
 test("step 3: a deck, doc or dashboard's newest version can be edited in place", () => {
   const open = { id: "d", at: 3, shown: 3 };
-  expect(openHead(open, [1, 2, 3], "doc")).toContain('aria-label="Edit the text"');
-  expect(openHead(open, [1, 2, 3], "html")).not.toContain("Edit the");
-  expect(openHead({ ...open, shown: 2 }, [1, 2, 3], "doc")).toContain('disabled aria-label="Edit the newest version"');
-  // While editing: Done, and nothing else to step to or read.
-  const editing = openHead({ ...open, editing: { source: "# Hi", base: 3, changes: 1 } }, [1, 2, 3], "doc");
-  expect(editing).toContain('aria-label="Done editing"');
-  expect(editing).not.toContain("Show the code");
-  expect(editing).toContain('disabled aria-label="Earlier version"');
+  expect(openFoot(open, [1, 2, 3], "doc")).toContain(">Edit text</button>");
+  expect(openFoot(open, [1, 2, 3], "html")).not.toContain("Edit text");
+  expect(openFoot({ ...open, shown: 2 }, [1, 2, 3], "doc")).not.toContain("Edit text");
+  // While editing: Done editing sits once in the top bar, version pill locks, and view source hides.
+  const editingOpen = { ...open, editing: { source: "# Hi", base: 3, changes: 1 } };
+  const bar = openHead(editingOpen, [1, 2, 3], { title: "Plan", kind: "doc", sessionId: "s1" });
+  expect(bar).toContain(">Done editing</button>");
+  expect(bar).toContain('<span class="fd-ver-pill" aria-live="polite">v3</span>');
+  const foot = openFoot(editingOpen, [1, 2, 3], "doc");
+  expect(foot).not.toContain("Done editing");
+  expect(foot).not.toContain("View source");
   // The frame comes with its text editable, and nothing plays on it.
   const stage = stageHTML({ id: "d", title: "Plan", kind: "deck" }, { version: 3, createdAt: "2026-11-22T10:00:00Z", stage: null }, false, true);
   expect(stage).toContain("&amp;edit=1");
@@ -221,11 +236,12 @@ test("step 3: a deck, doc or dashboard's newest version can be edited in place",
 
 test("step 4: compare lays the version before over the shown one", () => {
   const open = { id: "d", at: 2, shown: 2 };
-  expect(openHead(open, [1, 2], "html")).toContain('aria-label="Compare with v1"');
-  expect(openHead({ ...open, shown: 1 }, [1, 2], "html")).toContain('disabled aria-label="Nothing earlier to compare with"');
-  const comparing = openHead({ ...open, compare: true }, [1, 2], "doc");
-  expect(comparing).toContain('aria-label="Stop comparing"');
-  expect(comparing).not.toContain("Edit the text");
+  expect(openFoot(open, [1, 2], "html")).toContain(">Compare with v1</button>");
+  expect(openFoot({ ...open, shown: 1 }, [1, 2], "html")).not.toContain("foundry-compare");
+  const comparing = openFoot({ ...open, compare: true }, [1, 2], "doc");
+  expect(comparing).not.toContain("Stop comparing");
+  expect(comparing).not.toContain("Edit text");
+  expect(openHead({ ...open, compare: true }, [1, 2], { title: "Plan", kind: "doc", sessionId: "s1" })).toContain(">Stop comparing</button>");
   const wipe = wipeHTML("<i>one</i>", "<i>two</i>", 1, 2);
   expect(wipe).toContain('class="fd-wipe-before"><i>one</i>');
   expect(wipe).toContain('role="slider"');
@@ -235,14 +251,14 @@ test("step 4: compare lays the version before over the shown one", () => {
 
 test("step 7: a new mockup can start from the version shown, but not while you edit", () => {
   const open = { id: "d", at: 3, shown: 2 };
-  expect(openHead(open, [1, 2, 3], "html")).toContain('data-action="foundry-branch"');
-  expect(openHead(open, [1, 2, 3], "html")).toContain('aria-label="Start a new one from v2"');
-  expect(openHead({ ...open, shown: 3, editing: { source: "# Hi", base: 3, changes: 0 } }, [1, 2, 3], "doc")).not.toContain("foundry-branch");
+  expect(openFoot(open, [1, 2, 3], "html")).toContain('data-action="foundry-branch"');
+  expect(openFoot(open, [1, 2, 3], "html")).toContain('title="Start a new one from v2"');
+  expect(openFoot({ ...open, shown: 3, editing: { source: "# Hi", base: 3, changes: 0 } }, [1, 2, 3], "doc")).not.toContain("foundry-branch");
 });
 
 test("step 8: share asks first, then shows the link to copy, open or take down", () => {
   const open = { id: "d", at: 3, shown: 3 };
-  expect(openHead(open, [1, 2, 3], "html")).toContain('aria-label="Share v3 as a link"');
+  expect(openFoot(open, [1, 2, 3], "html")).toContain('title="Share v3 as a link"');
   const asking = savedLine({ ...open, share: { asking: true } }, "html");
   expect(asking).toContain("Publish v3 to a link anyone can open, on your GitHub Pages?");
   expect(asking).toContain(">Publish</button>");

@@ -62,11 +62,11 @@ try {
   await item.waitFor();
   const said = () => item.locator(".fd-said").textContent().catch(() => "");
   // A first share asks; Not now publishes nothing.
-  await item.getByRole("button", { name: "Share v1 as a link" }).click();
+  await item.getByRole("button", { name: "Share link" }).click();
   await step(62, async () => /Publish v1 to a link anyone can open, on your GitHub Pages\?/.test((await said()) ?? ""));
   await item.locator(".fd-said").getByRole("button", { name: "Not now" }).click();
   assert.equal(calls.length, 0, "nothing goes to GitHub before you say so");
-  await item.getByRole("button", { name: "Share v1 as a link" }).click();
+  await item.getByRole("button", { name: "Share link" }).click();
   await item.locator(".fd-said").getByRole("button", { name: "Publish" }).click();
   await step(68, async () => /rosa-cafe\.github\.io\/demesne-shares\/[a-z0-9]{20}\//.test((await said()) ?? ""));
   await item.screenshot({ path: resolve("test-results/desktop/foundry-share.png") });
@@ -76,7 +76,7 @@ try {
   assert.ok(file.content.includes('content="noindex, nofollow"') && file.content.includes("Café Rosa") && !file.content.includes('href="foundry://kit/base.css"'), "the page stands on its own");
   console.log(`PASS: a first share asks, then publishes the page standing on its own to ${path}.`);
   // Shared again: no asking, the same link.
-  await item.getByRole("button", { name: "Share v1 as a link" }).click();
+  await item.getByRole("button", { name: "Share link" }).click();
   await step(77, async () => files.get(path)?.sha === "s2");
   assert.equal(files.size, 1, "the same link");
   // Stop sharing takes it down.

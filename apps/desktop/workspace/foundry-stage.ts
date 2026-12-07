@@ -197,8 +197,15 @@ export function watchFoundryStages(root: HTMLElement): () => void {
   }
   function tabbed(stage: HTMLElement, options: StageOption[], shown: number, rec: number) {
     names.set(stage, options);
-    stage.insertAdjacentHTML("beforebegin", variantTabs(options, shown, rec));
-    const tabs = stage.previousElementSibling as HTMLElement;
+    const slot = stage.closest(".fd-item.fd-open")?.querySelector<HTMLElement>(":scope > .fd-ln .fd-bar-mid") ?? null;
+    let tabs: HTMLElement;
+    if (slot) {
+      slot.innerHTML = variantTabs(options, shown, rec);
+      tabs = slot.firstElementChild as HTMLElement;
+    } else {
+      stage.insertAdjacentHTML("beforebegin", variantTabs(options, shown, rec));
+      tabs = stage.previousElementSibling as HTMLElement;
+    }
     showWalk(stage, options[shown]?.name);
     tabs.addEventListener("click", (event) => {
       const tab = (event.target as Element).closest<HTMLElement>("[data-variant]");
@@ -235,11 +242,14 @@ export function watchFoundryStages(root: HTMLElement): () => void {
   function knobs(stage: HTMLElement, reported: unknown) {
     const item = stage.closest<HTMLElement>(".fd-item.fd-open"), list = cleanKnobs(reported);
     if (!item || !list.length) return;
-    const had = item.querySelector<HTMLElement>(":scope > .fd-knobs");
+    const had = item.querySelector<HTMLElement>(".fd-knobs");
     if (had) { const { set, moved } = knobsSet(had); if (moved) setKnobs(stage, set); return; }
-    // Over the page, right under its one head line: in sight while you look at what they change.
-    const head = item.querySelector<HTMLElement>(":scope > .fd-ln");
-    if (head) head.insertAdjacentHTML("afterend", knobsHTML(list)); else stage.insertAdjacentHTML("beforebegin", knobsHTML(list));
+    // Quietly below the design, inside .fd-story before the utility row, never crowding above the canvas.
+    const story = item.querySelector<HTMLElement>(":scope > .fd-story");
+    const utils = story?.querySelector<HTMLElement>(":scope > .fd-utils");
+    if (utils) utils.insertAdjacentHTML("beforebegin", knobsHTML(list));
+    else if (story) story.insertAdjacentHTML("beforeend", knobsHTML(list));
+    else stage.insertAdjacentHTML("afterend", knobsHTML(list));
   }
   const turned = (event: Event) => {
     const input = event.target as HTMLInputElement, row = input.closest?.<HTMLElement>(".fd-knobs");

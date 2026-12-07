@@ -70,7 +70,7 @@ try {
   };
   const said = () => app.locator(".fd-said").textContent().then((text) => text ?? "");
   const save = async (name: string) => {
-    await app.getByRole("button", { name: "Save a copy to Downloads" }).click();
+    await app.getByRole("button", { name: "Save copy" }).click();
     await step(65, async () => (await said()).includes(`Saved ${name} to Downloads`) && existsSync(join(downloads, name)));
     return readFileSync(join(downloads, name));
   };
@@ -92,7 +92,7 @@ try {
   console.log(`PASS: a deck saves as PowerPoint with its speaker notes${can ? " (read back with python-pptx)" : ""}, then as a PDF when asked.`);
 
   // Present: the deck alone over the whole window; the arrow keys move, N shows the notes, Esc gives the window back.
-  await app.getByRole("button", { name: "Present (Esc to leave)" }).click();
+  await app.getByRole("button", { name: "Present" }).click();
   const layer = app.locator(".fd-present");
   await layer.waitFor();
   const deck = () => app.frames().find((one) => one.url().includes(idOf("deck")) && one.url().includes("present=1"));

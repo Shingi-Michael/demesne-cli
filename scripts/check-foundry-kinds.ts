@@ -108,7 +108,7 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(output, "foundry-kind-react.png") });
   // Save a copy: a page that runs on its own, then its .jsx.
-  await app.getByRole("button", { name: "Save a copy to Downloads" }).click();
+  await app.getByRole("button", { name: "Save copy" }).click();
   await step(97, async () => /Saved Counter app v1\.html to Downloads/.test((await app.locator(".fd-said").textContent()) ?? ""));
   const copy = readFileSync(join(downloads, "Counter app v1.html"), "utf8");
   assert.ok(!copy.includes('src="foundry://kit/') && copy.includes("createRoot") && copy.length > 500_000, "the copy carries its libraries");

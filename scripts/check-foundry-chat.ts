@@ -156,16 +156,17 @@ try {
     assert.equal(await inner.evaluate(() => document.querySelectorAll("button.demesne-pick").length), 0, "no Pick button on the page");
   };
   await served(1, 1);
-  // One long page: the mockup at real size under one quiet line, and nothing to press.
-  assert.match((await item(artifact.id, 1).locator(".fd-ln").textContent())!, /Idea garden.*Prototype/);
+  // One long page: the opened mockup sits under one calm canvas bar; kind and tools wait quietly below.
+  assert.match((await item(artifact.id, 1).locator(".fd-ln").textContent())!, /Idea garden.*v1/);
+  assert.match((await item(artifact.id, 1).locator(".fd-utils-meta").textContent())!, /Prototype/);
   // Pass 208 A: what it is, the version's name, and a link to its chat.
   assert.equal(await item(artifact.id, 1).locator(".fd-desc").textContent(), "A small page to try in the chat.");
   assert.equal(await item(artifact.id, 1).locator(".fd-ver b").textContent(), "v1 · First take");
   // Pass 263 A: what it is and why, as a walkthrough under the mockup; the why lines above keep only what was dropped.
   assert.equal(await item(artifact.id, 1).locator(".fd-why").count(), 0);
   assert.equal(await item(artifact.id, 1).locator(".fd-walk-v:not([hidden]) .fd-walk-what").textContent(), "A · Pills, for a check.");
-  assert.equal(await item(artifact.id, 1).locator('.fd-ln .fd-link[data-action="select-session"]').count(), 1, "from links to its chat");
-  assert.equal(await foundry.locator("button:not([data-action=foundry-day]):not(.fd-link):not(.fn-plus):not(.fd-hd-b):not(.fg-back):not(.fg-pin), form, input, .cp-tabs").count(), 0, "nothing to press on Foundry but the day strip, links, the way back and the pin");
+  assert.equal(await item(artifact.id, 1).locator('[data-action="select-session"]').count(), 2, "chat link on bar and footer");
+  assert.equal(await foundry.locator("button:not([data-action=foundry-day]):not(.fd-link):not(.fn-plus):not(.fd-bar-back):not(.fd-ver-pill):not(.fd-chat-go):not(.fd-bar-exit):not(.fd-util):not(.fg-back):not(.fg-pin), form, input, .cp-tabs").count(), 0, "nothing to press on Foundry but the canvas bar, quiet utilities, links, the way back and the pin");
   await frame.getByRole("button", { name: "Plant an idea" }).click();
   await frame.getByRole("button", { name: "Planted 1" }).waitFor();
   await page.waitForTimeout(300);

@@ -52,11 +52,11 @@ try {
   await step(52, async () => !!frame() && await frame()!.evaluate(() => document.querySelectorAll("#list li").length === 2).catch(() => false));
   assert.equal(await frame()!.evaluate(() => getComputedStyle(document.getElementById("title")!).color), "rgb(51, 51, 102)");
   console.log("PASS: a page's stylesheet, script and data file go in where it links them.");
-  await item.getByRole("button", { name: "Show the code" }).click();
+  await item.getByRole("button", { name: "View source" }).click();
   await step(56, async () => /── styles\.css/.test((await item.locator(".fd-code").textContent().catch(() => "")) ?? ""));
   console.log("PASS: the code view shows each file under its name.");
-  await item.getByRole("button", { name: "Show the page" }).click();
-  await item.getByRole("button", { name: "Save a copy to Downloads" }).click();
+  await item.getByRole("button", { name: "Show design" }).click();
+  await item.getByRole("button", { name: "Save copy" }).click();
   const copy = join(downloads, "Orders v1.html");
   await step(61, async () => existsSync(copy) && readFileSync(copy, "utf8").includes("</html>"));
   const written = readFileSync(copy, "utf8");
@@ -64,7 +64,7 @@ try {
   console.log("PASS: a saved copy carries its files and stands on its own.");
 
   // Step 7: a new one from this version opens in its place, with the same page and files; the first stays.
-  await item.getByRole("button", { name: "Start a new one from v1" }).click();
+  await item.getByRole("button", { name: "Branch" }).click();
   await step(68, async () => (await f.client.foundryList()).artifacts.some((one) => one.title === "Orders 2"));
   const made = (await f.client.foundryList()).artifacts.find((one) => one.title === "Orders 2")!;
   const opened = page.locator(`#page [data-fd="${made.id}:1"]`);

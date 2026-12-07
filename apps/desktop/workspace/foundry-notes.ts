@@ -206,8 +206,9 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
   const optionOf = (stage: HTMLElement) => {
     if (stage.dataset.split === undefined) return undefined;
     const head = stage.previousElementSibling, index = Number(stage.dataset.split) || 0;
-    const named = head?.classList.contains("fd-tabs") ? head.querySelector(`[data-variant="${index}"]`)?.firstChild?.textContent ?? ""
-      : head?.classList.contains("fd-opt") ? head.querySelector("b")?.textContent ?? "" : "";
+    const tabs = head?.classList.contains("fd-tabs") ? head : stage.closest(".fd-item")?.querySelector(".fd-tabs") ?? null;
+    const named = head?.classList.contains("fd-opt") ? head.querySelector("b")?.textContent ?? ""
+      : tabs ? tabs.querySelector(`[data-variant="${index}"]`)?.firstChild?.textContent ?? "" : "";
     return { index, name: cut(named, 60) || `option ${index + 1}` };
   };
   const onStage = (stage: HTMLElement, option: { index: number } | undefined) => (option?.index ?? -1) === (stage.dataset.split === undefined ? -1 : Number(stage.dataset.split) || 0);

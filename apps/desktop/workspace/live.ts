@@ -7328,9 +7328,10 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
     return true;
   }
   const open = foundryOpen;
-  if (!open) return action === "foundry-shrink" || action === "foundry-shown" || action === "foundry-code" || action === "foundry-copy" || action === "foundry-copy-show" || action === "foundry-edit" || action === "foundry-compare" || action === "foundry-branch" || action.startsWith("foundry-share");
-  if (action === "foundry-compare") { open.compare = !open.compare; if (open.compare) delete open.code; renderPage(); return true; }
-  if (action === "foundry-edit") { await foundryEdit(open); return true; }
+  if (!open) return action === "foundry-shrink" || action === "foundry-shown" || action === "foundry-versions" || action === "foundry-code" || action === "foundry-copy" || action === "foundry-copy-show" || action === "foundry-edit" || action === "foundry-compare" || action === "foundry-branch" || action.startsWith("foundry-share");
+  if (action === "foundry-versions") { open.versionsOpen = !open.versionsOpen; renderPage(); return true; }
+  if (action === "foundry-compare") { open.compare = !open.compare; open.versionsOpen = false; if (open.compare) delete open.code; renderPage(); return true; }
+  if (action === "foundry-edit") { open.versionsOpen = false; await foundryEdit(open); return true; }
   if (action === "foundry-knobs-send") { await sendFoundryKnobs(open); return true; }
   if (action === "foundry-present") { presentFoundry(open); return true; }
   if (action === "foundry-shrink") {
@@ -7342,12 +7343,13 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
   if (action === "foundry-shown") {
     const all = foundryVersionsOf(foundryVersions ?? [], open.id);
     if (!all.includes(args.version)) return true;
-    open.shown = args.version; open.said = ""; open.saved = null;
+    open.shown = args.version; open.versionsOpen = false; open.said = ""; open.saved = null;
     if (open.code !== undefined) { open.code = null; void foundryCode(open); }
     renderPage();
     return true;
   }
   if (action === "foundry-code") {
+    open.versionsOpen = false;
     if (open.code !== undefined) { delete open.code; renderPage(); return true; }
     open.code = null; renderPage(); void foundryCode(open);
     return true;
@@ -7440,7 +7442,7 @@ function presentFoundry(open: FoundryOpen) {
 /// Piece 5 of pass 274: where you left the knobs goes to the chat that made the mockup as one message,
 /// and that chat's model keeps them as the next version. The page stays on Foundry.
 async function sendFoundryKnobs(open: FoundryOpen) {
-  const row = document.querySelector<HTMLElement>("#page .fd-item.fd-open > .fd-knobs"), mockup = foundryList?.find((item) => item.id === open.id);
+  const row = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs"), mockup = foundryList?.find((item) => item.id === open.id);
   if (!row || !mockup || !state || row.dataset.sent) return;
   const { knobs, set, moved } = knobsSet(row), say = row.querySelector<HTMLElement>(".fd-knobs-say");
   const text = moved ? knobsMessage({ id: open.id, title: mockup.title, version: open.shown }, knobs, set) : "";
@@ -7460,7 +7462,7 @@ async function sendFoundryKnobs(open: FoundryOpen) {
     const session = state.session, name = state.sessions.find((item) => item.id === session.id)?.title || "the chat";
     const queued = Boolean(state.activeTurnId || state.busy || state.queue.trim());
     await api("submit", { text, wait: true });
-    const line = document.querySelector<HTMLElement>("#page .fd-item.fd-open > .fd-knobs .fd-knobs-say");
+    const line = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs .fd-knobs-say");
     if (line) line.innerHTML = `<span class="fd-quiet">${h(queued ? `Waiting in “${name}”: they become the next version when it is free` : `Sent to “${name}”: they become the next version`)}</span>`;
   } catch (error) {
     delete row.dataset.sent;

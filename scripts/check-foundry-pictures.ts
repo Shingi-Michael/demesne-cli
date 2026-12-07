@@ -63,7 +63,7 @@ try {
   console.log("PASS: a picture attached to the chat shows in the mockup (picture:IMAGE_ID, served by Demesne).");
 
   // A saved copy carries the picture inside it.
-  await item.getByRole("button", { name: "Save a copy to Downloads" }).click();
+  await item.getByRole("button", { name: "Save copy" }).click();
   const copy = join(downloads, "Café page v1.html");
   await step(70, async () => existsSync(copy) && readFileSync(copy, "utf8").includes("</html>"));
   const written = readFileSync(copy, "utf8");

@@ -79,8 +79,8 @@ try {
   await open.waitFor();
   await step(71, async () => (await open.getAttribute("class"))!.includes("fd-open"));
   assert.equal(await page.locator("#page .fd-open").count(), 1, "only one grows");
-  assert.equal(await page.locator("#page .fd-hd").count(), 1, "one head line, on it");
-  assert.equal(await open.locator(".fd-hd-v").textContent(), "v2");
+  assert.equal(await page.locator("#page .fd-bar").count(), 1, "one canvas bar, on it");
+  assert.equal(await open.locator(".fd-ver-pill").textContent(), "v2");
   // It takes the whole width the page has, edge to edge (pass 263 A), centred on it.
   const width = await open.evaluate((item) => { const host = document.getElementById("stage")!, css = getComputedStyle(host), room = host.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), box = item.getBoundingClientRect(), stage = document.getElementById("stage")!.getBoundingClientRect(); return { item: box.width, want: room, left: box.left - stage.left, right: stage.right - box.right }; });
   assert.ok(Math.abs(width.item - width.want) <= 1, `the whole width there is (${width.item} vs ${width.want})`);
@@ -93,20 +93,21 @@ try {
   const frameAt = (version: number) => page!.frames().find((found) => found.url().startsWith(`foundry://artifact/${mockup.id}?v=${version}`) && found.parentFrame() === page!.mainFrame() && found.url().includes("stack=1"));
   await step(86, async () => !!frameAt(2));
 
-  // ‹ shows v1 in the same place, with v1's own line.
-  await open.getByRole("button", { name: "Earlier version (v1)" }).click();
-  await step(90, async () => (await open.locator(".fd-hd-v").textContent()) === "v1");
+  // v2 pill expands inline version pills and switches to v1 in place, with v1's own line.
+  await open.getByRole("button", { name: "Switch version" }).click();
+  await open.getByRole("button", { name: "Version 1" }).click();
+  await step(90, async () => (await open.locator(".fd-ver-pill").textContent()) === "v1");
   assert.match((await open.locator("iframe.fd-frame").getAttribute("src"))!, new RegExp(`${mockup.id}\\?v=1&`));
   assert.equal(await open.locator(".fd-ver b").first().textContent(), "v1 · First take");
-  assert.equal(await open.getByRole("button", { name: "Earlier version" }).isDisabled(), true);
-  await open.getByRole("button", { name: "Later version (v2)" }).click();
-  await step(95, async () => (await open.locator(".fd-hd-v").textContent()) === "v2");
+  await open.getByRole("button", { name: "Switch version" }).click();
+  await open.getByRole("button", { name: "Version 2" }).click();
+  await step(95, async () => (await open.locator(".fd-ver-pill").textContent()) === "v2");
 
-  // The code: the page's own source, then back to the page.
-  await open.getByRole("button", { name: "Show the code" }).click();
+  // View source: the page's own source, then Show design back to the page.
+  await open.getByRole("button", { name: "View source" }).click();
   await step(99, async () => /#dfe8f5/.test((await open.locator(".fd-code").textContent()) ?? ""));
   await page.screenshot({ path: join(output, "foundry-open-code.png") });
-  await open.getByRole("button", { name: "Show the page" }).click();
+  await open.getByRole("button", { name: "Show design" }).click();
   await open.locator(".fd-stage").waitFor();
 
   // Compare (step 4): v1 lies over v2, cut by a line you drag; nothing plays; then back.
@@ -140,8 +141,8 @@ try {
   await step(104, async () => !!frameAt(2) && await frameAt(2)!.evaluate(() => !!document.querySelector(".card")).catch(() => false));
   await frameAt(2)!.evaluate(() => (document.querySelector(".card") as HTMLElement).click());
   await step(106, async () => frameAt(2)!.evaluate(() => !!document.querySelector("#making .card")));
-  // Save a copy: into Downloads, the kit inlined, and a quiet line that says where.
-  await open.getByRole("button", { name: "Save a copy to Downloads" }).click();
+  // Save copy: into Downloads, the kit inlined, and a quiet line that says where.
+  await open.getByRole("button", { name: "Save copy" }).click();
   await step(106, async () => /Saved Orders board v2\.html to Downloads/.test((await open.locator(".fd-said").textContent()) ?? ""));
   const file = join(downloads, "Orders board v2.html");
   assert.ok(existsSync(file), "the file is in Downloads");

@@ -70,8 +70,8 @@ export class ProviderAccounts {
           ? { key, label, kind: "chatgpt", status: "signed-in", detail: `Signed in as ${account.email ?? account.label}`, active }
           : { key, label, kind: "chatgpt", status: "signed-out", detail: "Signed out", active };
       }
-      if (isAnthropicEndpoint(settings.url)) return { key, label: settings.id ?? "Anthropic", kind: "anthropic", status: settings.apiKey ? "signed-in" : "signed-out", detail: settings.apiKey ? `Saved key · ${settings.model}` : "No saved API key", active: (settings.id ?? "Anthropic") === activeProvider };
-      if (isGoogleAI(settings)) return { key, label: settings.id ?? GOOGLE_AI_LABEL, kind: "google", status: settings.apiKey ? "signed-in" : "signed-out", detail: settings.apiKey ? `API key saved locally · ${settings.model}` : "No saved API key", active };
+      if (isAnthropicEndpoint(settings.url)) return { key, label: settings.id ?? "Anthropic", kind: "anthropic", status: settings.apiKey ? "signed-in" : "signed-out", detail: settings.apiKey ? "Saved key · every Claude model it can use" : "No saved API key", active: (settings.id ?? "Anthropic") === activeProvider };
+      if (isGoogleAI(settings)) return { key, label: settings.id ?? GOOGLE_AI_LABEL, kind: "google", status: settings.apiKey ? "signed-in" : "signed-out", detail: settings.apiKey ? "API key saved locally · every Gemini model it can use" : "No saved API key", active };
       if (isOpenRouter(settings)) return settings.apiKey
         ? { key, label, kind: "openrouter", status: "signed-in", detail: "Signed in", active }
         : { key, label, kind: "openrouter", status: "signed-out", detail: "Signed out", active };

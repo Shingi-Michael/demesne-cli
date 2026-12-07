@@ -14,7 +14,9 @@ test("checking is read-only; saving and removing a key updates the private provi
     expect((await anthropicSettings(path,args,false,signal,transport)).models?.[0]?.id).toBe(args.model);
     expect(existsSync(path)).toBe(false);
     await expect(anthropicSettings(path,args,true,signal,transport)).rejects.toThrow("locally");
-    await anthropicSettings(path,{...args,remember:true},true,signal,transport);
+    expect((await anthropicSettings(path,{...args,remember:true},true,signal,transport)).message).toContain("Every Claude model");
+    // No allowed list: the picker shows every model the key can use.
+    expect(readFileSync(path,"utf8")).not.toContain("allowed_models");
     const accounts = new ProviderAccounts({configPath:path,dataDirectory:dir,open:async()=>{}});
     expect((await accounts.list("Anthropic")).find(p=>p.kind === "anthropic")).toMatchObject({key:"provider",status:"signed-in",active:true});
     await accounts.signOut("provider");

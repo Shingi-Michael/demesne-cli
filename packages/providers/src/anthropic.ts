@@ -119,7 +119,14 @@ export class AnthropicProvider implements ProviderAdapter {
     for await (const model of this.client().models.list({}, { signal })) {
       const thinking = claudeThinking(model.capabilities), reasoningLevels = claudeLevels(thinking);
       this.thinking.set(model.id, thinking);
-      models.push({ id: model.id, provider: this.id, ...(reasoningLevels ? { reasoningLevels, defaultReasoningLevel: reasoningLevels.includes("medium") ? "medium" : reasoningLevels.at(-1)! } : {}) });
+      // Each model's own name and limits, so the picker reads "Claude Opus 5.5"
+      // and a 1M-token model isn't held to another model's window.
+      const limit = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined;
+      const contextWindow = limit(model.max_input_tokens), maxOutputTokens = limit(model.max_tokens);
+      models.push({ id: model.id, provider: this.id,
+        ...(typeof model.display_name === "string" && model.display_name ? { displayName: model.display_name } : {}),
+        ...(contextWindow ? { contextWindow } : {}), ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        ...(reasoningLevels ? { reasoningLevels, defaultReasoningLevel: reasoningLevels.includes("medium") ? "medium" : reasoningLevels.at(-1)! } : {}) });
       if (models.length >= 1000) break;
     }
     return models;

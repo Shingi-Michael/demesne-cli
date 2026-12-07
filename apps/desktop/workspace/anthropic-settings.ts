@@ -20,11 +20,12 @@ export async function anthropicSettings(path: string, args: Record<string, unkno
     name = cfg.provider.model ? "anthropic" : "provider";
     for (let n = 2; name !== "provider" && cfg.additionalProviders?.[name]; n++) name = `anthropic${n}`;
   } else if (!existing || !isAnthropicEndpoint(existing.url)) throw new Error("This provider changed. Reopen Anthropic settings.");
-  const profile = { id: existing?.id ?? "Anthropic", url:"https://api.anthropic.com/v1", model:model.id, allowed_models:[model.id], api_key:key, context_window:existing?.contextWindow ?? 200000, max_output_tokens:existing?.maxOutputTokens ?? 8192 };
+  // No allowed_models: the picker lists every model the key can use, new ones included.
+  const profile = { id: existing?.id ?? "Anthropic", url:"https://api.anthropic.com/v1", model:model.id, allowed_models:null, api_key:key, context_window:existing?.contextWindow ?? 200000, max_output_tokens:existing?.maxOutputTokens ?? 8192 };
   let backup;
   try { ({backup} = updateUserConfig(path, name === "provider" ? {provider:profile} : {additional_providers:{[name]:profile}})); }
   catch { throw new Error("Could not save Anthropic settings. Check local configuration permissions."); }
-  let message = `Saved Anthropic key for ${model.id}.`;
+  let message = `Saved your Anthropic key. Every Claude model it can use is in the model picker, starting with ${model.id}.`;
   try { scrubProviderBackup(backup, isAnthropicEndpoint); } catch { message += " An old key may remain in the configuration backup."; }
   return { message };
 }

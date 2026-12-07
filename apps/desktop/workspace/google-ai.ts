@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { loadConfig, renderConfigDocument, updateUserConfig, type ProviderConfig } from "@demesne/config";
 import { isRecord } from "@demesne/protocol";
-import { OpenAICompatibleProvider, ProviderError, readLimitedText, type ProviderMessage, type ProviderToolCall } from "../../../packages/providers/src/index.ts";
+import { isGeminiChatModel, OpenAICompatibleProvider, ProviderError, readLimitedText, type ProviderMessage, type ProviderToolCall } from "../../../packages/providers/src/index.ts";
 
 export const GOOGLE_AI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 export const GOOGLE_AI_LABEL = "Google AI Studio";
@@ -11,8 +11,7 @@ export interface GoogleAICatalog { models: GoogleAIModel[] }
 class GoogleAIError extends Error {}
 const fail = (message: string): never => { throw new GoogleAIError(message); };
 const modelId = (value: unknown) => typeof value === "string" ? value.replace(/^models\//, "") : "";
-const chatModel = (id: string) => /^gemini-[a-z0-9][a-z0-9._-]{0,150}$/.test(id)
-  && !/(?:image|audio|tts|live|embedding|robotics|computer-use)/.test(id);
+const chatModel = isGeminiChatModel;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /** The only text allowed across the privileged boundary is ours, never a
@@ -173,7 +172,7 @@ export class GoogleAIConnection {
         for (let n = 2; name !== "provider" && config.additionalProviders?.[name]; n++) name = `google${n}`;
       }
       const profile = { id: existing?.id ?? GOOGLE_AI_LABEL, url: GOOGLE_AI_URL, auth: null, auth_profile: null,
-        api_key: key, model: selected.id, allowed_models: [selected.id], context_window: selected.contextWindow,
+        api_key: key, model: selected.id, allowed_models: null, context_window: selected.contextWindow,
         max_output_tokens: selected.maxOutputTokens, include_usage: true, reasoning_effort: null, vision: false };
       signal.throwIfAborted();
       let backup: string | null = null;

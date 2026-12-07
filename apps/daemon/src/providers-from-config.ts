@@ -24,6 +24,16 @@ function signedOut(settings: ProviderConfig, chatgptSignedIn: Set<string>): bool
   return (settings.url ?? "").replace(/\/$/, "") === OPENROUTER_API && !settings.apiKey;
 }
 
+/// Claude and Gemini by API key once saved a single allowed model (the one
+/// picked in Settings); that list only ever repeated the default model. Such
+/// a provider now offers every model its key can use, as saving it today does.
+const GOOGLE_AI = "https://generativelanguage.googleapis.com/v1beta/openai";
+export function wholeCatalog(settings: ProviderConfig): ProviderConfig {
+  const byKey = isAnthropicEndpoint(settings.url) || (!settings.auth && (settings.url ?? "").replace(/\/$/, "") === GOOGLE_AI);
+  const onlyDefault = settings.allowedModels?.length === 1 && settings.allowedModels[0] === settings.model;
+  return byKey && onlyDefault ? { ...settings, allowedModels: undefined } : settings;
+}
+
 /// Loopback, private and Tailscale addresses, and .local names: a model on
 /// your own machines, preferred when the selected one goes away.
 export function isLocalProvider(settings: ProviderConfig): boolean {
@@ -45,7 +55,7 @@ export async function signedInAccounts(dataDirectory: string): Promise<Set<strin
 /// The configured providers you're signed in to. When none are, all are
 /// kept, so a request explains what to do instead of finding no provider.
 export function buildProviders(settings: DemesneConfig, dataDirectory: string, signedIn: Set<string>) {
-  const all = [settings.provider, ...Object.values(settings.additionalProviders ?? {})];
+  const all = [settings.provider, ...Object.values(settings.additionalProviders ?? {})].map(wholeCatalog);
   const available = all.filter((item) => !signedOut(item, signedIn));
   const configs = available.length ? available : all;
   const processors = configs.map((item) => createSingleProcessor(item, dataDirectory));

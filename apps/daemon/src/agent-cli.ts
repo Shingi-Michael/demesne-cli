@@ -193,7 +193,8 @@ export function agentArgs(id: AgentId, prompt: string, resume: { id: string; fre
     const overrides = [...(model ? ["-c", `model="${model}"`] : []), ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : [])];
     return ["exec", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check", ...overrides, ...(resume ? ["resume", resume.id] : []), prompt];
   }
-  return ["-p", prompt, "--output-format", "stream-json", "--mode", "accept-edits", ...(allow.length ? ["--settings", JSON.stringify({ permissions: { allow } })] : []),
+  const guided = "You are running headlessly in the project folder. Prefer list_dir, grep_search and view_file for inspection and the project's file tools for edits. If you need a permitted command, run it directly, one command at a time, without a shell wrapper, pipes or chaining. If the task needs a command you lack permission for, report what remains instead of attempting it.\n\n" + prompt;
+  return ["-p", guided, "--output-format", "stream-json", "--mode", "accept-edits", ...(allow.length ? ["--settings", JSON.stringify({ permissions: { allow } })] : []),
     ...(model ? ["--model", model] : []), ...(resume ? ["--conversation", resume.id] : [])];
 }
 
@@ -375,7 +376,7 @@ export function parseAgentLine(id: AgentId, line: string, cwd: string, state: Ag
 
 /// Words streamed so far by step (Antigravity), and each Claude Code tool
 /// call's line by its id, so a refused one can say so.
-export interface AgyState { words: Record<number, string>; calls?: Record<string, string> }
+export interface AgyState { words: Record<number, string>; calls?: Record<string, string>; blockedCommand?: string }
 
 /// Antigravity's stream-json: `init` names the conversation, `step_update`s
 /// stream words (text_delta) and tools by step, and `result` is the answer.
@@ -400,7 +401,12 @@ function parseAgyLine(event: Record<string, unknown>, cwd: string, state: AgySta
       const line = stepLine(String(step.tool_name ?? info.name ?? "tool"), input, cwd);
       if (step.state === "DONE") return [{ step: line }];
       const why = String(record(step.error).message ?? "");
-      return [{ step: `${line} (${/permission/i.test(why) ? "not allowed" : "failed"})` }];
+      const denied = /permission|denied|not allowed|requires approval/i.test(why);
+      if (denied && typeof input.command === "string") {
+        state.blockedCommand = short(input.command);
+        return [{ step: `Blocked command: ${state.blockedCommand}` }];
+      }
+      return [{ step: `${line} (${denied ? "not allowed" : "failed"})` }];
     }
     return [];
   }
@@ -411,7 +417,12 @@ function parseAgyLine(event: Record<string, unknown>, cwd: string, state: AgySta
     // A denied action in headless mode ends Antigravity's turn with nothing
     // said; that is a failed run, not an empty answer.
     const denied = Array.isArray(result.denied_actions) ? result.denied_actions.map((item) => String(record(item).display_name ?? record(item).action ?? "")).filter(Boolean) : [];
-    if (!answer && denied.length) return [{ error: `Antigravity stopped: it wasn't allowed to ${[...new Set(denied)].join(", ")}` }];
+    if (!answer && (denied.length || state.blockedCommand)) {
+      if (state.blockedCommand || denied.some(name => /^(bash|shell|run_command)$/i.test(name))) {
+        return [{ error: `Antigravity blocked ${state.blockedCommand ? `the command “${state.blockedCommand}”` : "a shell command (the CLI did not identify it)"}. Headless runs cannot ask for approval. Use the project file tools or a single permitted command.` }];
+      }
+      return [{ error: `Antigravity stopped: it wasn't allowed to ${[...new Set(denied)].join(", ")}` }];
+    }
     return typeof result.response === "string" ? [{ answer }] : [];
   }
   if (kind === "error") return [{ error: String(record(event.error).message ?? event.message ?? "Antigravity failed") }];

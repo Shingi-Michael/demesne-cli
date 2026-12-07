@@ -32,7 +32,10 @@ describe("agent tools", () => {
     const step = (update: Record<string, unknown>) => JSON.stringify({ event: "step_update", step_update: { conversation_id: "g1", ...update } });
     expect(parseAgentLine("gemini", JSON.stringify({ event: "init", conversation_id: "g1", init: { cwd: "/w" } }), "/w", state)).toEqual([{ session: "g1" }]);
     expect(parseAgentLine("gemini", step({ step_index: 2, state: "DONE", step_type: "tool", tool_name: "write_file", tool_info: { name: "write_file", parameters: { Path: "/w/hello.txt" } } }), "/w", state)).toEqual([{ step: "Edited hello.txt" }]);
-    expect(parseAgentLine("gemini", step({ step_index: 4, state: "ERROR", step_type: "tool", tool_name: "run_command", tool_info: { parameters: { CommandLine: "ls" } }, error: { type: "TOOL_ERROR", message: "permission check failed for run_command: user denied permission" } }), "/w", state)).toEqual([{ step: "Ran ls (not allowed)" }]);
+    expect(parseAgentLine("gemini", step({ step_index: 4, state: "ERROR", step_type: "tool", tool_name: "run_command", tool_info: { parameters: { CommandLine: "ls" } }, error: { type: "TOOL_ERROR", message: "permission check failed for run_command: user denied permission" } }), "/w", state)).toEqual([{ step: "Blocked command: ls" }]);
+    const refused = JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "", denied_actions: [{ display_name: "Bash" }] } });
+    expect(parseAgentLine("gemini", refused, "/w", state)[0]?.error).toContain("blocked the command “ls”");
+    expect(parseAgentLine("gemini", refused, "/w")[0]?.error).toContain("CLI did not identify it");
     expect(parseAgentLine("gemini", step({ step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: "do" }), "/w", state)).toEqual([]);
     expect(parseAgentLine("gemini", step({ step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: "ne" }), "/w", state)).toEqual([]);
     expect(parseAgentLine("gemini", step({ step_index: 3, state: "DONE", step_type: "agent_response", text_delta: "\n" }), "/w", state)).toEqual([{ said: "done" }]);
@@ -59,6 +62,8 @@ describe("agent tools", () => {
     expect(codex).toEqual(["exec", "--json", "--sandbox", "workspace-write", "--skip-git-repo-check", "-c", 'model="gpt-6.1-sol"', "-c", 'model_reasoning_effort="high"', "resume", "t9", "hi"]);
     expect(agentArgs("gemini", "hi", { id: "g1", fresh: false }, { model: "gemini-4-argon-high" }).slice(-4)).toEqual(["--model", "gemini-4-argon-high", "--conversation", "g1"]);
     const allowed = agentArgs("gemini", "hi", null, {}, ["write_file(/w)"]);
+    expect(allowed[1]).toContain("one command at a time");
+    expect(allowed[1]).toEndWith("\n\nhi");
     expect(allowed.slice(allowed.indexOf("--mode"), allowed.indexOf("--mode") + 4)).toEqual(["--mode", "accept-edits", "--settings", '{"permissions":{"allow":["write_file(/w)"]}}']);
     // A name that could be read as a flag never reaches the command line.
     expect(agentArgs("claude", "hi", null, { model: "--dangerously-skip-permissions" })).not.toContain("--dangerously-skip-permissions");

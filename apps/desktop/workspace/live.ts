@@ -910,7 +910,9 @@ function renderSidebar() {
     const here = project === projectWorkspace || project === null;
     // The conversation already shows this turn working; keep the state in its accessible name.
     const quietWork = selected && tone === "working";
-    const mark = quietWork ? "" : tone || !item.pinned ? dot(tone) : `<span class="sidebar-pin-mark" aria-hidden="true">${ICON_PIN}</span>`;
+    // Use the idle mark's space even when the working indicator is suppressed.
+    const markTone = quietWork ? "" : tone;
+    const mark = markTone || !item.pinned ? dot(markTone) : `<span class="sidebar-pin-mark" aria-hidden="true">${ICON_PIN}</span>`;
     const pr = pullRequests.get(id);
     // A chat that needs you says so where its time was, in its state's
     // colour: asks you, working, finished, failed, back now.

@@ -446,6 +446,11 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .model-card .mc-id { margin-top: 8px; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--t4); overflow-wrap: anywhere; }
 .desktop .mp-key { flex: none; color: var(--t4); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .desktop .mp-tick { flex: none; color: var(--acc); font-size: 12px; }
+/* Pass 282 A: one row per tool, its models open in place beneath it. */
+.desktop .mp-row.mp-tool .name { color: var(--t2); }
+.desktop .mp-row.mp-tool.open .name, .desktop .mp-row.mp-tool.selected .name { color: var(--t1); }
+.desktop .mp-chev { flex: none; width: 12px; text-align: center; color: var(--t4); font-size: 12px; }
+.desktop .mp-row.mp-in { height: 28px; padding-left: 21px; font-size: 12.5px; }
 .desktop .mp-group { display: flex; justify-content: space-between; padding: 8px 9px 3px; font-size: 11px; color: var(--t4); }
 .desktop .mp-group:first-child { padding-top: 4px; }
 .desktop .mp-sep { flex: none; height: 1px; margin: 4px 6px; background: var(--hair); }

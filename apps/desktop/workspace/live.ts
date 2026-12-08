@@ -55,7 +55,7 @@ import { foldsUp, partsLabel, pasteLabel, splitPastes, withPastes, type Paste } 
 import { fitImage, type FitOptions } from "./fit-image.ts";
 import { chatPile, pileHTML, showPile, stepPicture, stepShotHTML, type PileShot } from "./shot-pile.ts";
 import { chatRoutines, routinesCardHTML, routineTarget, ROUTINE_TOOL, ROUTINE_VERBS, ROUTINES_CARD } from "./routine-card.ts";
-import { chatShown, latestShown, shownCardHTML, SHOWN_CARD, type Shown } from "./shown-card.ts";
+import { chatShown, latestShown, lookShown, peekShown, shownCardHTML, SHOWN_CARD, unpeekShown, type Shown } from "./shown-card.ts";
 import { fileChipHTML, isPicture, MAX_FILE_BYTES, refusal, sizeWord } from "./file-chips.ts";
 import { droppedLink, fieldLink, SOURCES_CARD, sourceOfStep, sourcesCardHTML, usedSources, type SourcesView } from "./sources-card.ts";
 import { landShot, shotCardHTML, shotKey, shotPaste, shotsNote, type Rect, type WindowShot } from "./window-shots.ts";
@@ -2140,11 +2140,13 @@ function renderCards() {
   // the pile goes when the answer is done (pass 247 A).
   const shots = chatShots();
   const seenRuns = s.runs.filter((run) => !rewoundBy(run));
-  // What the chat opened or showed (pass 210 A): the newest in its own card,
-  // the earlier pictures in the pile.
+  // What the chat opened or showed (pass 210 A): the newest of the last
+  // answer as just the picture (pass 286 A), gone once you send your next
+  // message; the earlier pictures in the pile.
   const allShown = chatShown(seenRuns);
   arrivedShown(s.session?.id ?? "", seenRuns, allShown);
-  const shownNow = latestShown(allShown, shownClosed);
+  const shownNow = latestShown(chatShown(seenRuns.slice(-1)));
+  if (!shownNow) unpeekShown();
   // Routines this chat made, as it last left them.
   const madeRoutines = chatRoutines(seenRuns);
   const pile = chatPile(seenRuns.filter(active), new Set(shownNow?.picture ? [shownNow.picture.id] : []));
@@ -2155,10 +2157,10 @@ function renderCards() {
   const sourcesUsed = usedSources(sources, seenRuns.length ? tools(seenRuns.at(-1)!) : []);
   if (!showWhere && !sources.length && !dragging && !files.length && !previews.length && !showContext && !planHalfUsed && !here.length && !servers.length && !shots.length && !pile.length && !pileGoing.length && !filePreview && !shownNow && !madeRoutines.length) return hide();
   app.classList.add("cards-on");
-  app.classList.toggle("cards-wide", Boolean(filePreview?.wide) || Boolean(shownNow && shownBig));
+  app.classList.toggle("cards-wide", Boolean(filePreview?.wide));
   app.classList.toggle("cards-context", showContext || planHalfUsed);
   aside.hidden = false;
-  const signature = JSON.stringify([c, chatCacheOf?.cache, planHalfUsed && limits, planHalfUsed && Math.floor(Date.now() / 60_000), plan?.parts, plan?.budgetStatus, s.activeTurnId ? 1 : 0, plan?.estimatedMessageTokens, plan?.estimatedToolDefinitionTokens, plan?.reserves.totalTokens, files, here, previews.map((command) => command.serves), servers, Boolean(s.activeTurnId), [...cardsOpen], showWhere && where, sources, [...sourcesUsed], dragging, sourceView.field, sourceView.error, sourceView.fresh, shots.map((shot) => [shot.id, shot.big]), pile.map((shot) => shot.id), pileGoing.length, shownNow && [shownNow.id, shownBig, shownNow.picture && Boolean(pileSrc(shownNow.picture.id))], filePreview && [filePreview.path, filePreview.data?.modifiedAt, filePreview.error, filePreview.wide, filePreview.sheet, filePreview.slide], madeRoutines]);
+  const signature = JSON.stringify([c, chatCacheOf?.cache, planHalfUsed && limits, planHalfUsed && Math.floor(Date.now() / 60_000), plan?.parts, plan?.budgetStatus, s.activeTurnId ? 1 : 0, plan?.estimatedMessageTokens, plan?.estimatedToolDefinitionTokens, plan?.reserves.totalTokens, files, here, previews.map((command) => command.serves), servers, Boolean(s.activeTurnId), [...cardsOpen], showWhere && where, sources, [...sourcesUsed], dragging, sourceView.field, sourceView.error, sourceView.fresh, shots.map((shot) => [shot.id, shot.big]), pile.map((shot) => shot.id), pileGoing.length, shownNow && [shownNow.id, shownNow.picture && Boolean(pileSrc(shownNow.picture.id))], filePreview && [filePreview.path, filePreview.data?.modifiedAt, filePreview.error, filePreview.wide, filePreview.sheet, filePreview.slide], madeRoutines]);
   if (signature === cardsSignature) return;
   cardsSignature = signature;
   const row = (icon: string, label: string, right = "", title = "") => `<div class="card-row"${title ? ` title="${h(title)}"` : ""}>${icon}<span class="card-label">${label}</span>${right ? `<span class="card-right">${right}</span>` : ""}</div>`;
@@ -2244,8 +2246,6 @@ function renderCards() {
     index++;
   }
   for (const [node, shot] of landing) landWhenSeen(node, shot);
-  // Bigger in place, so a live page doesn't reload (pass 210 A).
-  aside.querySelector(`:scope > [data-card="${SHOWN_CARD}"]`)?.classList.toggle("wide", shownBig);
   // The link field keeps what you typed across redraws.
   const sourceInput = aside.querySelector<HTMLInputElement>(".src-input");
   if (sourceInput) {
@@ -2300,10 +2300,24 @@ async function landPreview(card: HTMLElement) {
   const name = previewName(open.path);
   await growPreview(card, name ? rectOfElement(name) : open.from, name);
 }
-/// Open and show (pass 210 A): closed cards, by the step that showed them,
-/// and the steps already acted on, so a file is put in its preview once.
-const shownClosed = new Set<string>(), shownSeen = new Set<string>(), shownChats = new Set<string>();
-let shownBig = false;
+/// Open and show (pass 210 A): the steps already acted on, so a file is put
+/// in its preview once.
+const shownSeen = new Set<string>(), shownChats = new Set<string>();
+/// Resting on the picture card floats a bigger copy over the chat (pass 286 A),
+/// after a short pause so passing over it does nothing.
+let shownPeekTimer: ReturnType<typeof setTimeout> | undefined;
+document.addEventListener("pointerover", (event) => {
+  const box = (event.target as HTMLElement | null)?.closest?.<HTMLElement>("#cards .sh-box");
+  if (!box || box.contains(event.relatedTarget as Node | null)) return;
+  clearTimeout(shownPeekTimer);
+  shownPeekTimer = setTimeout(() => { if (box.isConnected && box.matches(":hover")) peekShown(box); }, 160);
+});
+document.addEventListener("pointerout", (event) => {
+  const box = (event.target as HTMLElement | null)?.closest?.<HTMLElement>("#cards .sh-box");
+  if (!box || box.contains(event.relatedTarget as Node | null)) return;
+  clearTimeout(shownPeekTimer);
+  unpeekShown();
+});
 /// A step that just showed something, in the chat's last turn: a file goes
 /// to the file preview card; anything else replaces the file preview. What a
 /// chat showed before it was opened here is only remembered.
@@ -2313,18 +2327,11 @@ function arrivedShown(sessionId: string, runs: readonly WorkspaceRun[], all: rea
   const last = all.at(-1);
   if (!last || shownSeen.has(last.id) || !chatShown([runs.at(-1)!]).some((one) => one.id === last.id)) return;
   shownSeen.add(last.id);
-  shownBig = false;
   if (last.shown === "file" && last.path) {
     const open = chatPreview();
     // No room for the column: it waits for a click, it never opens over the chat.
     if (open?.path !== last.path && wideEnough()) queueMicrotask(() => void openPreview(last.path!));
   } else if (chatPreview()) queueMicrotask(() => void closePreview());
-}
-function closeShown() {
-  const card = el("cards").querySelector<HTMLElement>(`[data-card="${SHOWN_CARD}"]`);
-  if (card?.dataset.shown) shownClosed.add(card.dataset.shown);
-  shownBig = false;
-  renderCards();
 }
 async function closePreview() {
   const open = chatPreview();
@@ -7958,9 +7965,7 @@ async function dispatch(
   }
   if (action === "preview-file") return openPreview(String(args.path ?? ""), target);
   if (action === "preview-close") return closePreview();
-  if (action === "shown-close") return closeShown();
-  if (action === "shown-big") { shownBig = !shownBig; return renderCards(); }
-  if (action === "shown-front") return api("bring-to-front", { app: args.app });
+  if (action === "shown-look") { const box = target?.closest<HTMLElement>(".sh-box"); if (box) lookShown(box); return; }
   if (action === "preview-wide") return widenPreview();
   if (action === "preview-open") { const open = chatPreview(); return open?.data ? api("open-preview", { absolute: open.data.absolute }) : undefined; }
   if (action === "preview-sheet" || action === "preview-slide") {

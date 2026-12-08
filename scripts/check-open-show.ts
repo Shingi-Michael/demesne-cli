@@ -1,6 +1,8 @@
-/** Real Electron check (pass 210 A): show puts the app being built (live) and
- * a picture from the project in one quiet card on the right, the newest
- * replacing the last; the chat keeps the keyboard and never scrolls. */
+/** Real Electron check (pass 210 A, pass 286 A): show puts the app being built
+ * (live) on the right as just the picture, no buttons; resting on it floats a
+ * bigger copy over the chat, a click fills the window, and the card goes once
+ * you send your next message. A picture from the project goes to the file
+ * preview. The chat keeps the keyboard and never scrolls. */
 import { _electron as electron, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -17,7 +19,7 @@ const f = await fixture({
     const at = messages.findLastIndex(message => message.role === "user");
     const request = messages[at]?.content ?? "";
     const current = messages.slice(at + 1).filter(message => message.role === "tool");
-    if (!current.length) {
+    if (!current.length && !/thanks/.test(request)) {
       assert(tools.some(tool => tool.name === "show"), "show is offered in a chat you're in");
       assert(tools.some(tool => tool.name === "open"), "open is offered in a chat you're in");
       const input = /picture/.test(request) ? { path: "design.png" } : { url: `http://127.0.0.1:${app.port}/`, title: "Roaster pricing" };
@@ -50,38 +52,58 @@ try {
   await send("show me the app");
   const card = page.locator('#cards [data-card="shown"]');
   await card.waitFor();
-  assert.match((await card.textContent())!, /Roaster pricing/);
-  assert.match((await card.locator(".fp-foot").textContent())!, /Live · the app/);
-  assert.equal(await card.locator(".pv-live").count(), 1, "a live dot");
+  const box = card.locator(".sh-box");
+  assert.equal(await box.getAttribute("data-name"), "Roaster pricing");
+  assert.equal(await card.locator("button").count(), 0, "no buttons on the picture");
+  assert.equal(await card.locator(".sh-live").count(), 1, "a live dot");
   assert.equal(await card.locator(`iframe[src="http://127.0.0.1:${app.port}/"]`).count(), 1, "the app runs live in the card");
   await page.locator("#conversation .turn").filter({ hasText: "It's on the right." }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "the chat keeps the keyboard");
-  const box = await card.locator(".fp-box").boundingBox();
-  assert(box && Math.abs(box.width / box.height - 4 / 3) < 0.05, `a 4:3 preview (${box?.width}×${box?.height})`);
+  const rect = (await box.boundingBox())!;
+  assert(Math.abs(rect.width / rect.height - 1.6) < 0.05, `a 16:10 picture (${rect.width}×${rect.height})`);
+  const column = (await page.locator("#cards").boundingBox())!;
+  assert(rect.width > column.width - 30, `edge to edge in the column (${rect.width} of ${column.width})`);
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(output, "open-show-live.png") });
-  // Bigger on click, back on a second.
-  await card.locator(".fp-box").click();
-  await card.and(page.locator(".wide")).waitFor();
-  await page.screenshot({ path: join(output, "open-show-big.png") });
-  await card.locator(".fp-box").click();
-  await page.locator('#cards [data-card="shown"]:not(.wide)').waitFor();
-  console.log("PASS: show puts the running app live in a 4:3 card on the right, bigger on click, and the chat keeps the keyboard.");
-  // A picture goes to the file preview, and replaces the app's card.
+  console.log("PASS: show puts the running app live on the right as just the picture, 16:10, no buttons, and the chat keeps the keyboard.");
+  // Resting on it floats a bigger copy over the chat; the column doesn't move.
+  const before = (await box.boundingBox())!;
+  await box.hover();
+  const peek = page.locator(".sh-peek");
+  await peek.waitFor();
+  await page.waitForTimeout(400);
+  const big = (await peek.boundingBox())!;
+  assert(big.width >= 600, `the copy is bigger (${big.width})`);
+  const now = (await box.boundingBox())!;
+  assert(Math.abs(big.x + big.width - (now.x + now.width)) < 2, "its right edge on the card's");
+  assert.deepEqual(now, before, "the card stays where it was");
+  await page.screenshot({ path: join(output, "open-show-peek.png") });
+  await page.mouse.move(300, 300);
+  await peek.waitFor({ state: "detached" });
+  console.log("PASS: resting on it floats a bigger copy over the chat, and it goes when the pointer leaves.");
+  // A click fills the window, live; Esc comes back.
+  await box.click();
+  const look = page.locator(".sh-look");
+  await look.waitFor();
+  assert.equal(await look.locator(`iframe[src="http://127.0.0.1:${app.port}/"]`).count(), 1, "the live page fills the window");
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(output, "open-show-look.png") });
+  await page.keyboard.press("Escape");
+  await look.waitFor({ state: "detached" });
+  console.log("PASS: a click fills the window with the live page, and Esc comes back.");
+  // A picture goes to the file preview, and the app's card goes with the next message.
   await send("show the picture");
   await page.locator('#cards [data-card="file-preview"]').waitFor();
   await card.waitFor({ state: "detached" });
   await page.screenshot({ path: join(output, "open-show-file.png") });
-  console.log("PASS: a file shows in the file preview card, the newest replacing the last.");
-  // × puts it away and it stays away.
+  console.log("PASS: a file shows in the file preview card, and the picture card goes with your next message.");
+  // Shown again, then any next message takes it away.
   await send("show me the app");
   await card.waitFor();
   await page.locator('#cards [data-card="file-preview"]').waitFor({ state: "detached" });
-  await card.locator(".fp-x").click();
+  await send("thanks");
   await card.waitFor({ state: "detached" });
-  await page.waitForTimeout(500);
-  assert.equal(await card.count(), 0, "a closed card stays closed");
-  console.log("PASS: × puts the card away.");
+  console.log("PASS: the picture card goes once you send your next message.");
   assert.deepEqual(errors, []);
 } catch (error) {
   if (page) await page.screenshot({ path: join(output, "open-show-failure.png") }).catch(() => {});

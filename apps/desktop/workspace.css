@@ -3654,18 +3654,31 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) .sidebar-release:i
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12'%3E%3Cpath d='M1.5 9.5 6.6 4.6 13 7.4 19.3 2.2 28.4 6.4' fill='none' stroke='%23000' stroke-width='.8' opacity='.6'/%3E%3Cg%3E%3Ccircle cx='1.5' cy='9.5' r='1.25'/%3E%3Ccircle cx='6.6' cy='4.6' r='.95'/%3E%3Ccircle cx='13' cy='7.4' r='1.25'/%3E%3Ccircle cx='19.3' cy='2.2' r='.95'/%3E%3Ccircle cx='28.4' cy='6.4' r='1.25'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12'%3E%3Cpath d='M1.5 9.5 6.6 4.6 13 7.4 19.3 2.2 28.4 6.4' fill='none' stroke='%23000' stroke-width='.8' opacity='.6'/%3E%3Cg%3E%3Ccircle cx='1.5' cy='9.5' r='1.25'/%3E%3Ccircle cx='6.6' cy='4.6' r='.95'/%3E%3Ccircle cx='13' cy='7.4' r='1.25'/%3E%3Ccircle cx='19.3' cy='2.2' r='.95'/%3E%3Ccircle cx='28.4' cy='6.4' r='1.25'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 
-/* The cards in the pill's glass (pass 271 A). At rest each card is still one
-   quiet line. The card you open (rest on it, click it, tab into it) lifts
-   into the pill's silver glass with a still edge. A card that says something
-   new takes the glass for one lap of silver light, then settles back. Greys
-   from the theme. Read more:
-   https://www.nngroup.com/articles/progressive-disclosure/ */
+/* The cards as light tiles (pass 288 A, replaces pass 271's lifted glass).
+   Each card is its own tile: a barely-there fill and one fine outline, with
+   8px of window between tiles, so every card is clearly apart. No blur, no
+   shadow; resting on a tile only brightens its outline and text. A card
+   that says something new still makes one lap of silver light round its
+   edge (pass 271 A). The picture (pass 286 A) and the screenshot pile stay
+   bare. Greys come from the theme, so light and dark both work. Read more:
+   https://www.nngroup.com/articles/common-region/
+   https://www.nngroup.com/articles/gestalt-proximity/ */
 @property --card-a { syntax: "<angle>"; inherits: false; initial-value: -90deg; }
 @keyframes card-light { from { --card-a: -90deg; } to { --card-a: 270deg; } }
-.desktop #cards .card:has(> button.card-head):is(:hover, :focus-within, .open, .lap) { border-radius: 18px; color: var(--t2); background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 8%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px rgb(0 0 0 / 0.85); }
-.desktop #cards .card:has(> button.card-head):is(:hover, :focus-within, .open, .lap)::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; background: linear-gradient(180deg, color-mix(in srgb, var(--t1) 16%, transparent), color-mix(in srgb, var(--t1) 5%, transparent)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
-.desktop #cards .card:has(> button.card-head):is(:hover, :focus-within, .open, .lap) .card-head { border-radius: 18px; }
-.desktop #cards .card:has(> button.card-head).lap::before { background: conic-gradient(from var(--card-a), color-mix(in srgb, var(--t1) 9%, transparent), color-mix(in srgb, var(--t1) 58%, transparent), color-mix(in srgb, var(--t1) 9%, transparent) 30%, color-mix(in srgb, var(--t1) 9%, transparent) 70%, color-mix(in srgb, var(--t1) 32%, transparent), color-mix(in srgb, var(--t1) 9%, transparent)); }
+.desktop .live-app.cards-on #cards:not([hidden]) { gap: 8px; padding: 12px 12px 14px 0; }
+.desktop #cards .card:not(.sh, .pile, .src-ghost) { border-radius: 12px; color: var(--t2); background: color-mix(in srgb, var(--t1) 2.8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t1) 7%, transparent); }
+.desktop #cards .card:not(.sh, .pile, .src-ghost):is(:hover, :focus-within, .open, .lap) { color: var(--t1); background: color-mix(in srgb, var(--t1) 4.5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t1) 11%, transparent); }
+.desktop #cards .card :is(.card-head, .shot-head, .fp-head) { border-radius: 12px; }
+.desktop #cards .card > button.card-head { padding: 7px 12px; }
+.desktop #cards .card > button.card-head .ico { opacity: .6; }
+.desktop #cards .card-body { padding: 0 12px 10px 37px; }
+.desktop #cards .env { margin-bottom: 0; }
+.desktop #cards .env::after { display: none; }
+.desktop #cards .env > button.card-head { padding: 10px 12px; }
+.desktop #cards .env .card-body { padding-left: 12px; }
+.desktop #cards .card.sh, .desktop #cards .card.sh:is(:hover, :focus-within) { margin: 0; }
+.desktop #cards .sh-box { border-radius: 12px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t1) 7%, transparent); }
+.desktop #cards .card:has(> button.card-head).lap::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; background: conic-gradient(from var(--card-a), color-mix(in srgb, var(--t1) 9%, transparent), color-mix(in srgb, var(--t1) 58%, transparent), color-mix(in srgb, var(--t1) 9%, transparent) 30%, color-mix(in srgb, var(--t1) 9%, transparent) 70%, color-mix(in srgb, var(--t1) 32%, transparent), color-mix(in srgb, var(--t1) 9%, transparent)); }
 @media (prefers-reduced-motion: no-preference) {
   .desktop #cards .card:has(> button.card-head).lap::before { animation: card-light 6s linear 1 both; animation-delay: var(--lap-at, 0ms); }
 }

@@ -3781,3 +3781,48 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#
 @media (prefers-reduced-motion: no-preference) {
   :is(.project-face.ring-working, .sidebar-face.working)::after { animation: face-breathe 2.4s ease-in-out infinite; }
 }
+
+/* Pass 287 A · Glass column (Mike's pick, 2026-12-08). The sidebar keeps
+   every row and is drawn as one frosted glass column floating on the sky,
+   the same glass as the memory pill. New chat and the open chat are glass
+   pills, labels are sentence case, project names step back except the one
+   you are in, and state words go grey so colour stays only on the small
+   dot. Only the Milky Way themes get it; the folded rail is left alone. */
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop {
+  --sg-top: rgb(255 255 255 / .075); --sg-mid: rgb(255 255 255 / .03); --sg-low: rgb(255 255 255 / .02);
+  --sg-edge: rgb(255 255 255 / .06); --sg-light: rgb(255 255 255 / .10); --sg-drop: 0 12px 40px rgb(0 0 0 / .35);
+  --sg-pill-a: rgb(255 255 255 / .13); --sg-pill-b: rgb(255 255 255 / .05); --sg-pill-light: rgb(255 255 255 / .18); --sg-pill-edge: rgb(255 255 255 / .07);
+  --sg-foot: rgb(255 255 255 / .04);
+}
+html[data-theme="demesne-light"] body.desktop {
+  --sg-top: rgb(255 255 255 / .62); --sg-mid: rgb(255 255 255 / .46); --sg-low: rgb(255 255 255 / .40);
+  --sg-edge: rgb(0 0 0 / .07); --sg-light: rgb(255 255 255 / .8); --sg-drop: 0 12px 36px rgb(0 0 0 / .10);
+  --sg-pill-a: rgb(255 255 255 / .95); --sg-pill-b: rgb(255 255 255 / .7); --sg-pill-light: rgb(255 255 255 / 1); --sg-pill-edge: rgb(0 0 0 / .08);
+  --sg-foot: rgb(255 255 255 / .5);
+}
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell:not(.sidebar-collapsed) #desktop-sidebar {
+  margin: 8px 0 8px 8px; padding: 14px 8px 8px; border-radius: 18px;
+  background: linear-gradient(180deg, var(--sg-top), var(--sg-mid) 40%, var(--sg-low));
+  -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: inset 0 1px 0 var(--sg-light), inset 0 0 0 1px var(--sg-edge), var(--sg-drop);
+}
+html:is([data-theme="demesne"], [data-theme="demesne-light"]).mac-chrome #desktop-shell:not(.sidebar-collapsed) #desktop-sidebar { padding-top: 44px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-nav { gap: 2px; margin-bottom: 14px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-new { height: 34px; border-radius: 999px; background: linear-gradient(180deg, var(--sg-pill-a), var(--sg-pill-b)); box-shadow: inset 0 1px 0 var(--sg-pill-light), inset 0 0 0 1px var(--sg-pill-edge); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-nav button:not(.sidebar-new), .sidebar-search) { height: 30px; font-size: 13px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-label > span, .sidebar-group-toggle > span) { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--t4); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-project-name { font-size: 13px; font-weight: 500; color: var(--t2); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-project.active .sidebar-project-name { color: var(--t1); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .project-face.folder { box-shadow: none; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .project-face.folder::before,
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .project-face.folder::after { display: none; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) { margin-left: 10px; box-shadow: none; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats):not(.sidebar-pinned-chats):has(.sidebar-item)::before,
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) .sidebar-session.selected::after { display: none; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-session { height: 30px; font-size: 13px; border-radius: 999px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) :is(.sidebar-session, .sidebar-rename, .sidebar-more) { padding-left: 14px; border-radius: 999px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-session.selected,
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) .sidebar-session.selected { color: var(--t1); background: linear-gradient(180deg, var(--sg-pill-a), var(--sg-pill-b)); box-shadow: inset 0 1px 0 var(--sg-pill-light), inset 0 0 0 1px var(--sg-pill-edge); }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-say-state.sidebar-say-state { color: var(--t3) !important; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-release { opacity: .7; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell:not(.sidebar-collapsed) #desktop-sidebar .sidebar-foot { height: 40px; margin: 6px 0 0; padding: 0 6px 0 10px; border-radius: 999px; background: var(--sg-foot); box-shadow: inset 0 0 0 1px var(--sg-edge); }

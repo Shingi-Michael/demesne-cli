@@ -17,6 +17,7 @@ import { routineTool } from "./routine-tool.ts";
 import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
 import { githubTools } from "./github.ts";
+import { shipTool } from "./ship.ts";
 import { foundryEditTool, foundryReadTool, searchFoundry, foundrySaveTool, foundryTryTool } from "./foundry.ts";
 import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
@@ -416,7 +417,10 @@ export function createDaemonApp(options: {
   // The plan checklist the chat shows as a ribbon on a turn of several steps.
   tools.register(updatePlanTool());
   // GitHub through your gh login: a PR with its checks and open review comments, a check's log, a reply.
-  if (options.github !== false) for (const tool of githubTools()) tools.register(tool);
+  if (options.github !== false) {
+    for (const tool of githubTools()) tools.register(tool);
+    tools.register(shipTool());
+  }
   tools.register(foundrySaveTool(store, look, looks));
   tools.register(foundryReadTool(store, look));
   tools.register(foundryEditTool(store, look, looks));

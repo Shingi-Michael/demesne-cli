@@ -352,7 +352,8 @@ test("agent compact_session schedules one checkpoint after the calling turn comp
     expect(state.checkpoint?.instructions).toBe("Preserve parser tests");
     expect(state.session.turns.filter(turn => turn.kind === "compaction")).toHaveLength(1);
     expect(requests.at(-1)?.[1]?.content).toContain("Preserve parser tests");
-  }, { undo: true });
+    // A window large enough that compact_session is in the list itself, not behind tool_search.
+  }, { undo: true, capacity: 64_000 });
 });
 
 test("cancelling the calling turn discards scheduled agent compaction", async () => {

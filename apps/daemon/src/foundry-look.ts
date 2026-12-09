@@ -1,3 +1,4 @@
+import type { Observation } from "./foundry-compare.ts";
 /// Foundry looks at its own page. After a page is saved, the desktop app is
 /// started off screen (`--foundry-look`, apps/desktop/electron/foundry-look.ts)
 /// to render it once at the width it is drawn for (1280px, or 390px for a
@@ -51,8 +52,8 @@ export function electronLook(command: string[]): FoundryLook {
 /// Foundry tries its page (apps/desktop/electron/foundry-try.ts): the same
 /// off-screen app runs the steps and reads the page's tree.
 export interface TriedStep { step: string; ok: boolean; said: string }
-export interface TryResult { width: number; steps: TriedStep[]; tree: string[]; errors: string[]; pictures: { after: string; png: string }[] }
-export type FoundryTry = (page: { kind: string; source: string; title: string } & PageShots, plan: { width: number; steps: TryStep[] }, signal: AbortSignal) => Promise<TryResult | null>;
+export interface TryResult { observation?: { matches:boolean; value:string }; initialMatches?:boolean; width: number; steps: TriedStep[]; tree: string[]; errors: string[]; pictures: { after: string; png: string }[] }
+export type FoundryTry = (page: { option?:number; kind: string; source: string; title: string } & PageShots, plan: { width: number; steps: TryStep[]; expect?: Observation }, signal: AbortSignal) => Promise<TryResult | null>;
 
 export function electronTry(command: string[]): FoundryTry {
   return (page, plan, signal) => queued(async () => {
@@ -61,6 +62,8 @@ export function electronTry(command: string[]): FoundryTry {
     return {
       width: typeof parsed.width === "number" ? parsed.width : plan.width,
       steps: parsed.steps.filter((s): s is TriedStep => isRecord(s) && typeof s.step === "string" && typeof s.ok === "boolean" && typeof s.said === "string"),
+      ...(isRecord(parsed.observation) && typeof parsed.observation.matches === "boolean" && typeof parsed.observation.value === "string"
+        ? {observation:{matches:parsed.observation.matches,value:parsed.observation.value},initialMatches:parsed.initialMatches===true} : {}),
       tree: strings(parsed.tree), errors: strings(parsed.errors),
       pictures: Array.isArray(parsed.pictures) ? parsed.pictures.filter((p): p is { after: string; png: string } => isRecord(p) && typeof p.after === "string" && typeof p.png === "string").slice(0, 2) : [],
     };

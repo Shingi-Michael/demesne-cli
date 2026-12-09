@@ -72,7 +72,7 @@ export function runFoundryLook(path: string) {
       return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": FOUNDRY_CSP } });
     });
     if (job.url) { done(await tryPage(session, job.try ?? { width: 1280, steps: [] }, job.url)); return; }
-    if (job.try) { done(await tryPage(session, job.try)); return; }
+    if (job.try) { done(await tryPage(session, job.try, undefined, job.option)); return; }
     const errors: string[] = [], pages: LookPage[] = [];
     for (const view of [job.phone ? PHONE_VIEW : DESKTOP_VIEW]) {
       const win = new BrowserWindow({ show: false, width: view.width, height: view.height, useContentSize: true, paintWhenInitiallyHidden: true,
@@ -108,7 +108,7 @@ export function runFoundryLook(path: string) {
 /// after the first step that went wrong. With a url (the person's own app) it
 /// also takes one before the first step, may follow links on the same site,
 /// and says the page's title.
-async function tryPage(session: Electron.Session, plan: TryPlan, url?: string): Promise<TryResult> {
+async function tryPage(session: Electron.Session, plan: TryPlan, url?: string, option?: number): Promise<TryResult> {
   const view = plan.width < 800 ? TRY_WIDTHS.phone : TRY_WIDTHS.desktop;
   const win = new BrowserWindow({ show: false, width: view.width, height: view.height, useContentSize: true, paintWhenInitiallyHidden: true,
     webPreferences: { session, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -123,7 +123,7 @@ async function tryPage(session: Electron.Session, plan: TryPlan, url?: string): 
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     contents.on("will-navigate", (event) => { if (!url || !sameSite(url, event.url)) event.preventDefault(); });
     contents.on("console-message", (event) => { if (event.level === "error" && errors.length < 8) errors.push(event.message.slice(0, 200)); });
-    await win.loadURL(url ?? "foundry://artifact/look");
+    await win.loadURL(url ?? (option === undefined ? "foundry://artifact/look" : "foundry://artifact/look?stack=1&option="+option));
     await Promise.race([contents.executeJavaScript("document.fonts.ready.then(() => true)"), settle(3000)]);
     await settle(300);
     await contents.executeJavaScript(TRY_RUNTIME);
@@ -150,6 +150,19 @@ async function tryPage(session: Electron.Session, plan: TryPlan, url?: string): 
       await then(found.x, found.y);
       return { ok: true, said: `${found.what}${found.many > 1 ? ` (first of ${found.many} matches)` : ""}` };
     };
+    const observe = async () => {
+      if (!plan.expect || option === undefined) return undefined;
+      return contents.executeJavaScript(`((test) => {
+        const panels = [...document.querySelectorAll('d-compare > [data-option]')].filter(e=>!e.hidden && e.getBoundingClientRect().width>0);
+        const root = panels.length === 1 ? panels[0] : null;
+        if (!root) throw Error('Missing visible comparison panel');
+        const hits=[...root.querySelectorAll(test.selector)].filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>0 && e.getBoundingClientRect().height>0);
+        if (hits.length!==1) return {matches:false,value:hits.length+' visible matches'};
+        const value=test.style ? getComputedStyle(hits[0]).getPropertyValue(test.style).trim() : hits[0].innerText?.trim();
+        return {matches:value===(test.equals ?? test.text),value:String(value).slice(0,400)};
+      })(${JSON.stringify(plan.expect)})`) as Promise<{matches:boolean;value:string}>;
+    };
+    const initial = await observe();
     if (url && plan.steps.length) await picture("opening");
     let firstBad = true;
     for (const step of plan.steps) {
@@ -183,7 +196,7 @@ async function tryPage(session: Electron.Session, plan: TryPlan, url?: string): 
     }
     await picture(steps.length ? steps.at(-1)!.step : url ? "opening" : "loading");
     const tree = await contents.executeJavaScript("window.__demesneTry.tree()") as string[];
-    return { width: view.width, steps, tree, errors, pictures, ...(url ? { title: contents.getTitle(), url: contents.getURL() } : {}) };
+    return { width: view.width, steps, tree, errors, pictures, observation:await observe(), initialMatches:initial?.matches, ...(url ? { title: contents.getTitle(), url: contents.getURL() } : {}) };
   } catch (error) {
     return { width: view.width, steps, tree: [], errors: [...errors, `Could not try the page: ${error instanceof Error ? error.message : String(error)}`], pictures };
   } finally { win.destroy(); }

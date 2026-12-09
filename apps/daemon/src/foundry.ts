@@ -21,7 +21,7 @@ import { readSpec } from "./foundry-spec.ts";
 import { called, rewriteCalled } from "./tool-search.ts";
 
 // Foundry stores artifacts in Demesne, so these tools need no project folder.
-export const FOUNDRY_TOOL_NAMES = new Set(["foundry_read", "foundry_save", "foundry_edit", "foundry_try"]);
+export const FOUNDRY_TOOL_NAMES = new Set(["foundry_read", "foundry_save", "foundry_edit", "foundry_try", "foundry_compare"]);
 /// foundry_built (foundry-built.ts) is left out: it follows a build, so it needs a project.
 
 /// Where an artifact may load from (the frame's policy allows exactly this).
@@ -747,7 +747,7 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
       repairs.forget(context.turnId);
       for (const shot of shots) store.keepFoundryShot(saved.id, shot);
       return JSON.stringify({ ...savedResult(saved),
-        message: `Saved as version ${saved.version}. Its preview appears automatically in this chat and is kept in Foundry.${dropped || stageSaid(savedResult(saved).demo ? { demo: savedResult(saved).demo } : null, { kind: saved.kind, source: input.source, id: saved.id })}${REVIEW_PAGE.test(input.source) ? reviewSaid(input.source, true) : why ? ` ${WHY_ANSWER}${tasteSaid(why)}` : ""}${stylesSaid(input.source, saved.id)}` });
+        message: `Saved as version ${saved.version}. ${optionNames(saved.source).some(name=>/^today\b/i.test(name)) ? "Before completing: foundry_compare every proposal against Today. " : ""}Its preview appears automatically in this chat and is kept in Foundry.${dropped || stageSaid(savedResult(saved).demo ? { demo: savedResult(saved).demo } : null, { kind: saved.kind, source: input.source, id: saved.id })}${REVIEW_PAGE.test(input.source) ? reviewSaid(input.source, true) : why ? ` ${WHY_ANSWER}${tasteSaid(why)}` : ""}${stylesSaid(input.source, saved.id)}` });
     },
   };
   if (look) tool.executeWithArtifacts = async (input, context) => lookAfter(store, look, looks, await tool.execute(input, context), context);

@@ -89,6 +89,23 @@ test.each([false, true])("a Foundry save can repair the labels or stop after the
   });
 });
 
+test("a generic completion cannot finalize an untested Today comparison", async () => {
+  let round = 0;
+  await fixture(async function* () {
+    if (round++ === 0) {
+      const source = '<d-compare recommended="A"><section data-option="Today">Old</section><section data-option="A">New</section></d-compare>';
+      const walkthrough = [{ option: "A", what: "A compact bar.", why: "Room", differs: "A shorter bar", parts: [{name:"Tab",says:"Names it"},{name:"Status",says:"Shows state"}] }];
+      yield {type:"tool_call_delta",index:0,idDelta:"save",nameDelta:"foundry_save",argumentsDelta:JSON.stringify({title:"Toolbar",description:"Compare layouts",kind:"html",source,why:{direction:"Quiet",look_at:"Tabs",starts_from:"new",walkthrough}})};
+    } else yield {type:"text_delta",delta:"ALL VERIFIED AND DONE"};
+  }, async ({client,id,consume,requests}) => {
+    const events = await consume(await client.submitTurn(id,{content:"Mock up top bars"}));
+    expect(events.at(-1)?.type).toBe("turn.interrupted");
+    expect(events.at(-1)?.payload.message).toContain("Foundry comparison unverified");
+    expect(requests[1]?.tools.some(tool=>tool.name==="foundry_compare")).toBe(true);
+    expect(JSON.stringify(events.filter(event=>event.type==="message.delta"))).not.toContain("ALL VERIFIED AND DONE");
+  });
+});
+
 test("a single request can finish beyond both the old 8-round and 24-tool limits", async () => {
   let round = 0;
   await fixture(async function* () {

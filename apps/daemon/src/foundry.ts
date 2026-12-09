@@ -442,15 +442,15 @@ const WHY_SCHEMA = {
     followed: { type: "string", maxLength: 300, description: "Which of their learned likes (design guide) this follows, a few words each; \"none\" when none apply." },
     walkthrough: {
       type: "array", maxItems: FOUNDRY_MAX_VARIANTS,
-      description: "Required on html mockups: one entry per variant (per data-option; one entry when there is a single page), shown under it on Foundry. Omit on a fix to keep the one before.",
+      description: "HTML: one entry per variant or single page. Omit on edits to keep the walkthrough.",
       items: {
         type: "object",
         properties: {
-          option: { type: "string", description: "Required when comparing multiple variants: copy the matching section's data-option text. Optional on a single-page mockup." },
+          option: { type: "string", description: "Required per compared variant: its data-option." },
           what: { type: "string", maxLength: 500, description: "What it is and who it is for, a sentence or two." },
           parts: { type: "array", minItems: 2, maxItems: FOUNDRY_MAX_WALK_PARTS, items: { type: "object", properties: {
             name: { type: "string", maxLength: 80 }, says: { type: "string", maxLength: 300, description: "What it does and why it is there." },
-            at: { type: "string", maxLength: 200, description: "CSS selector of that piece, inside the variant; Foundry numbers it on the page." } }, required: ["name", "says"], additionalProperties: false } },
+            at: { type: "string", maxLength: 200, description: "CSS selector within the variant for its numbered pin." } }, required: ["name", "says"], additionalProperties: false } },
           why: { type: "string", maxLength: 500, description: "Why it is shaped this way." },
           differs: { type: "string", maxLength: 400, description: "How it differs from the other variants (several variants)." },
           next: { type: "string", maxLength: 400, description: "What you would do next with it." },

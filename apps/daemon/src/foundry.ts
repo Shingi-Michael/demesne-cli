@@ -13,6 +13,7 @@ import { readArtifact, type StructuredToolResult } from "./artifacts.ts";
 import { knobProblem } from "@demesne/protocol";
 import { BUILT_PAGE, DEMO_MAX_STEPS, demoControls, FOUNDRY_BACKDROPS, FOUNDRY_FRAMES, FOUNDRY_KINDS, FOUNDRY_MAX_SOURCE_BYTES, FOUNDRY_REACT_IMPORTS, MERMAID_TYPES, mermaidType, isRecord, parseStage, picturesOf, FOUNDRY_FILE_NAME, FOUNDRY_MAX_FILES, withFoundryFiles, parseSteps, REVIEW_PAGE, reviewOf, reviewProblem, shotBox, shotsOf, STYLE_NEEDS, STYLES_PAGE, styleNames, stylesProblem, cleanWalk, walkProblem, optionNames, sheetProblem, boardProblem, boardWords, FOUNDRY_MAX_VARIANTS, FOUNDRY_MAX_WALK_PARTS, TRY_MAX_STEPS, type FoundryArtifactDetail, type ImageArtifact, type FoundryKind, type FoundryStage, type FoundryWhy, type ModelMessage, type TryStep } from "@demesne/protocol";
 import type { AgentTool, ToolContext } from "./tools.ts";
+import { FoundryWalkRepairs } from "./foundry-walk-repair.ts";
 import { seenIn } from "./foundry-seen.ts";
 import { learnedIn } from "./design-guide.ts";
 import { loadProjectLook, nearest, offLook } from "./project-look.ts";
@@ -438,7 +439,7 @@ const WHY_SCHEMA = {
     direction: { type: "string", maxLength: 300, description: "Who it is for, the mood." },
     look_at: { type: "string", maxLength: 300, description: "What leads." },
     dropped: { type: "string", maxLength: 300, description: "What you left out, and why." },
-    starts_from: { type: "string", maxLength: 300, description: "New mockups: the real thing you looked at (window, files), or \"new\"." },
+    starts_from: { type: "string", maxLength: 300, description: "New mockups: observed window or files, or \"new\"." },
     followed: { type: "string", maxLength: 300, description: "Which of their learned likes (design guide) this follows, a few words each; \"none\" when none apply." },
     walkthrough: {
       type: "array", maxItems: FOUNDRY_MAX_VARIANTS,
@@ -452,8 +453,8 @@ const WHY_SCHEMA = {
             name: { type: "string", maxLength: 80 }, says: { type: "string", maxLength: 300, description: "What it does and why it is there." },
             at: { type: "string", maxLength: 200, description: "CSS selector within the variant for its numbered pin." } }, required: ["name", "says"], additionalProperties: false } },
           why: { type: "string", maxLength: 500, description: "Why it is shaped this way." },
-          differs: { type: "string", maxLength: 400, description: "How it differs from the other variants (several variants)." },
-          next: { type: "string", maxLength: 400, description: "What you would do next with it." },
+          differs: { type: "string", maxLength: 400, description: "How this variant differs." },
+          next: { type: "string", maxLength: 400, description: "What comes next." },
         },
         required: ["what", "parts", "why"],
         additionalProperties: false,
@@ -661,11 +662,12 @@ export function filesOf(value: unknown, kind: string | undefined): Record<string
 const bytesOf = (source: string, files: Record<string, string> | undefined) => Buffer.byteLength(source) + Object.entries(files ?? {}).reduce((sum, [name, text]) => sum + Buffer.byteLength(name) + Buffer.byteLength(text), 0);
 
 export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks = new Map<string, number>()): AgentTool {
+  const repairs = new FoundryWalkRepairs();
   const tool: AgentTool = {
     definition: {
       name: "foundry_save",
-      description: "Show the person something they can see, click or compare: a screen or layout, a flow, an interactive prototype, a small game or tool, a chart or diagram, a logo or palette, a page or one-pager. It opens live beside the chat. "
-        + "Omit id to create; pass id and base_version to replace the whole source as a new version (small changes: foundry_edit). "
+      description: "Show screens, flows, prototypes, games, tools, charts, logos, palettes and pages beside the chat. "
+        + "Omit id to create; id and base_version replace a version. Small changes: foundry_edit. "
         + GUIDE,
       inputSchema: {
         type: "object",
@@ -673,7 +675,8 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
           id: { type: "string", description: "Omit to create." },
           title: { type: "string", maxLength: 200 },
           kind: { type: "string", enum: [...FOUNDRY_KINDS], description: "Required when creating: deck, doc or dashboard (content Demesne designs), html (a page you design), react (one component), mermaid (a diagram), code (a file of code), svg, or markdown (plain notes)." },
-          source: { type: "string", description: "The complete source." },
+          source: { type: "string", description: "Complete source or a returned repair token." },
+          walkthrough_options: { type: "object", additionalProperties: { type: "integer", minimum: 1, maximum: FOUNDRY_MAX_VARIANTS }, description: "Repair: tab name to paragraph number." },
           base_version: { type: "integer", minimum: 1, description: "When revising: the version you read." },
           note: { type: "string", maxLength: 300, description: "This version's name, a few words." },
           description: { type: "string", maxLength: 600, description: "Required when creating: one or two sentences, what it is and what to look at." },
@@ -689,7 +692,8 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
       },
     },
     permission: () => null,
-    async execute(input, context) {
+    async execute(givenInput, context) {
+      const input = repairs.resolve(givenInput, context);
       if (!isRecord(input) || typeof input.source !== "string" || !input.source.trim()) throw new Error("[invalid_input] foundry_save needs the complete source. Hint: send the whole file as source");
       const id = typeof input.id === "string" && input.id ? input.id : undefined;
       const kind = typeof input.kind === "string" ? input.kind as FoundryKind : undefined;
@@ -710,7 +714,11 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
       if (!(said && REVIEW_PAGE.test(input.source))) checkWhy(store, id ? store.getFoundryArtifact(id)?.kind : kind, id, context.turnId, said);
       if (!id) checkStart(store, kind, input.source, said, !!basedOn, context);
       if (!REVIEW_PAGE.test(input.source)) checkTaste(store, id ? store.getFoundryArtifact(id)?.kind : kind, id, said, context);
-      const why = withLook(store, id ? store.getFoundryArtifact(id)?.kind : kind, id, withWalk(store, id ? store.getFoundryArtifact(id)?.kind : kind, id, said, input.source), input.source, context);
+      const effectiveKind = id ? store.getFoundryArtifact(id)?.kind : kind;
+      let walked;
+      try { walked = withWalk(store, effectiveKind, id, said, input.source); }
+      catch (error) { return repairs.retain(input, context, error); }
+      const why = withLook(store, effectiveKind, id, walked, input.source, context);
       checkCritique(id, context.turnId, undefined, "foundry_edit");
       const { stage: given, dropped } = stageWithPage(input);
       const stage = reviewStage(given, input.source);
@@ -728,6 +736,7 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
           description: clean(input.description, 600), basedOn, ...(recommended !== undefined ? { recommended } : {}), why, stage,
           sessionId: context.sessionId ?? null, turnId: context.turnId ?? null, workspace: session?.workspace?.root ?? null });
       } catch (error) { conflict(error); }
+      repairs.forget(context.turnId);
       for (const shot of shots) store.keepFoundryShot(saved.id, shot);
       return JSON.stringify({ ...savedResult(saved),
         message: `Saved as version ${saved.version}. Its preview appears automatically in this chat and is kept in Foundry.${dropped || stageSaid(savedResult(saved).demo ? { demo: savedResult(saved).demo } : null, { kind: saved.kind, source: input.source, id: saved.id })}${REVIEW_PAGE.test(input.source) ? reviewSaid(input.source, true) : why ? ` ${WHY_ANSWER}${tasteSaid(why)}` : ""}${stylesSaid(input.source, saved.id)}` });

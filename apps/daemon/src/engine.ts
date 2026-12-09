@@ -421,7 +421,7 @@ export class AgentEngine {
       const issue = result.startsWith("Error: " + WALK_LABEL_ERROR)
         ? result.split("\n", 1)[0] : undefined;
       const input = issue ? toolArguments(call.arguments) : undefined;
-      const key = issue && isRecord(input) ? JSON.stringify([input.id ?? input.title, issue]) : undefined;
+      const key = issue && isRecord(input) ? JSON.stringify([input.id ?? input.title ?? input.source, issue]) : undefined;
       const repeated = key !== undefined && key === lastUnlabeledSave;
       lastUnlabeledSave = key;
       return repeated;

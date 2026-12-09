@@ -76,12 +76,12 @@ test("only distinct, tested outcomes count, and edits to the same version invali
       }),
       tryer,
     );
-    const verify = (option: string) =>
+    const verify = (option: string, steps = [{click:"More"}]) =>
       proof.tool().executeWithArtifacts!(
         {
           id: page.id,
           option,
-          steps: [{ click: "More" }],
+          steps,
           expect: { selector: "h2", text: "Research" },
         },
         context,
@@ -91,6 +91,7 @@ test("only distinct, tested outcomes count, and edits to the same version invali
     baselinePasses = false;
     await expect(verify("A")).rejects.toThrow("identically");
     identical = false;
+    await expect(verify("A", [{click:"More"}, {click:"Research"}])).rejects.toThrow("without the preceding actions");
     await verify("A");
     expect(proof.status(turn.id).missing).toHaveLength(1);
     await verify("B");

@@ -299,6 +299,14 @@ export class ComparisonProof {
           throw Error(
             "Today also passes this test. Test the change claimed by this option.",
           );
+        // A claimed reveal can look successful if an allegedly hidden item was
+        // already clickable. Try the final action alone in a fresh proposal.
+        if (steps.length > 1 && "click" in steps[steps.length - 1]!) {
+          const shortcut = await this.tryer({ ...page, option: index }, { ...plan, steps: steps.slice(-1) }, ctx.signal);
+          if (!shortcut?.observation || shortcut.errors.length) throw Error("Could not verify the initial state of the final control.");
+          if (shortcut.steps[0]?.ok && shortcut.observation.matches)
+            throw Error("The final click already achieves the outcome without the preceding actions. Test the feature-specific change or fix the initial state.");
+        }
         const latest = this.store.getFoundryArtifact(a.id);
         if (!latest || revision(latest) !== stamp)
           throw Error(

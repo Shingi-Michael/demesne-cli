@@ -688,7 +688,7 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
           description: { type: "string", maxLength: 600, description: "Required when creating: one or two sentences, what it is and what to look at." },
           based_on: { type: "string", description: "Made from another mockup: its id." },
           recommended: { type: "boolean", description: "True on the one you would use when an ask makes several." },
-          why: WHY_SCHEMA,
+          why: { ...WHY_SCHEMA, required: ["direction", "look_at", "starts_from"] },
           surface: SURFACE_SCHEMA,
           demo: DEMO_SCHEMA,
           files: { type: "object", additionalProperties: { type: "string" }, description: "An html page's other files by name (styles.css, app.js, data.json), linked from the page. Omit to keep the ones before." },

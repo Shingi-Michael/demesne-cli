@@ -1,9 +1,8 @@
-/// The cards in the pill's glass (pass 271 A). At rest a card is one quiet
-/// line, as before: the cards are never the focus of the chat. The card you
-/// open lifts into the pill's silver glass with a still edge. When what a
-/// card says changes (another file changed, an agent arrived), that card
-/// takes the glass for one lap of silver light, the way a sidebar row does
-/// when its chat finishes, then settles back to its line.
+/// The cards' lap of light (pass 271 A). Each card is a light tile, one quiet
+/// line (pass 288 A): the cards are never the focus of the chat. When what a
+/// card says changes (another file changed, an agent arrived), a lap of
+/// silver light runs once round that tile's edge, the way a sidebar row does
+/// when its chat finishes, then it settles back.
 ///
 /// Read more: https://www.nngroup.com/articles/progressive-disclosure/ (the
 /// detail shows when you reach for it) and

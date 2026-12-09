@@ -637,7 +637,12 @@ describe("a mockup of something that exists starts from it", () => {
     const store = new DemesneStore(":memory:");
     const { context } = make(store);
     const options = ["Today", "A", "B", "C"].map((name) => `<section data-option="${name}">x</section>`).join("");
-    const given = input("could not look: test", `${page}<d-compare recommended="A">${options}</d-compare>`);
+    const given = input("current toolbar in src/settings.css", `${page}<d-compare recommended="A">${options}</d-compare>`);
+    const save = foundrySaveTool(store);
+    const draft = { ...given, why: { ...given.why, starts_from: "could not look: using the removed renderer", walkthrough: WV("A", "B", "C").walkthrough } };
+    await expect(save.execute(draft, context)).rejects.toThrow("omit the unverified baseline");
+    await expect(save.execute(draft, context)).rejects.toThrow("omit the unverified baseline");
+    noteSeen(context.sessionId, "read_file", { path: "src/settings.css" }, "toolbar");
     await foundrySaveTool(store).execute({ ...given, why: { ...given.why, walkthrough: WV("A", "B", "C").walkthrough } }, context);
   });
 });

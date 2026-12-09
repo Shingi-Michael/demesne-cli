@@ -60,7 +60,7 @@ test("foundry_try refuses bad steps, things with nothing to try, and a fourth tr
 test("the look points a page with controls at foundry_try, and plan mode may try", () => {
   const look = { pages: [{ width: 1280, height: 800, issues: [], png: PNG }], errors: [] };
   expect(String(lookReport(look, false).look.next)).toContain("foundry_try");
-  expect(String(lookReport(look, true).look.next)).not.toContain("foundry_try");
+  expect(String(lookReport(look, true).look.next)).toContain("foundry_try");
   expect(PLAN_MODE_TOOL_NAMES.has("foundry_try")).toBe(true);
 });
 

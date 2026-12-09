@@ -39,7 +39,9 @@ test("the report names the look's problems and says what to do next", () => {
   // A phone screen is looked at at its own width, and named so.
   expect(lookReport(result([], 390), false).look["phone 390px"]).toBe("no layout problems found");
   expect(String(lookReport(result(), false).look.next)).toContain("without saving again");
-  expect(String(lookReport(result(["x"]), true).look.next)).toContain("last look");
+  const last = String(lookReport(result(["x"]), true).look.next);
+  expect(last).toContain("last look");
+  expect(last).toContain("foundry_try");
 });
 
 test("a saved HTML page comes back with its look, twice per turn at most; SVG goes without", async () => {

@@ -446,7 +446,7 @@ const WHY_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          option: { type: "string", description: "The variant's name (its data-option)." },
+          option: { type: "string", description: "Required when comparing multiple variants: copy the matching section's data-option text. Optional on a single-page mockup." },
           what: { type: "string", maxLength: 500, description: "What it is and who it is for, a sentence or two." },
           parts: { type: "array", minItems: 2, maxItems: FOUNDRY_MAX_WALK_PARTS, items: { type: "object", properties: {
             name: { type: "string", maxLength: 80 }, says: { type: "string", maxLength: 300, description: "What it does and why it is there." },
@@ -625,7 +625,7 @@ function checkStart(store: DemesneStore, kind: FoundryKind | undefined, source: 
   lookAsked.add(context.turnId);
   if (lookAsked.size > 300) lookAsked.delete(lookAsked.values().next().value!);
   throw new Error(`[look_first] ${demesne ? "This draws Demesne, which exists" : review ? "This reviews something that exists" : "This starts from something that exists"}, and this chat has not looked at it, so it would be drawn from memory. `
-    + "Hint: look first. Load and call capture_window (application Demesne for Demesne itself), or read the real stylesheet and that screen's markup in the project. "
+    + "Hint: look first. Load and call capture_window (application Demesne for Demesne itself), or read the current screen's markup and stylesheet in the working tree. For a present-day redesign, use the running UI or its current files; historical renderers are only references for explicitly historical requests. "
     + "Then draw the screen as it is today, with its real colours, sizes, spacing and words, and change only what was asked: \"Today\" as the first option, your change as the next. "
     + "If you cannot look, save again with starts_from beginning \"could not look:\" and say so in your answer");
 }

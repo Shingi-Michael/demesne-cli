@@ -2,7 +2,7 @@ import { called, draftOfUse, moreToolsSection, searchTools, splitTools, TOOL_SEA
 import { lastRequestNote, NOTES_GUIDANCE, noteStates, notesFor, withNotes } from "./chat-notes.ts";
 import { AGENTS_TOOL, agentsDefinition, Crew, parseAgentsInput } from "./crew.ts";
 import type { CommandMonitor } from "./command-monitor.ts";
-import { isRecord, type NearbyAgent, type PermissionMode, type StoredModelMessage, type UserQuestion } from "@demesne/protocol";
+import { WALK_LABEL_ERROR, isRecord, type NearbyAgent, type PermissionMode, type StoredModelMessage, type UserQuestion } from "@demesne/protocol";
 import { DEFAULT_AGENT_LIMITS, type AgentConfig, type SubagentOften } from "@demesne/config";
 import { ingestImage, type ImageOutput } from "./artifacts.ts";
 import { hydrateImageInputs } from "./image-inputs.ts";
@@ -414,6 +414,18 @@ export class AgentEngine {
       ...(notes.length ? { notes } : {}) };
     const currentUser = this.store.appendModelMessage(turnId, userMessage);
     const currentMessages: ProviderMessage[] = [userMessage];
+    // Give the model one retry per unchanged set of missing labels on a page.
+    // Compare consecutive save attempts, not the entire generated HTML or prose.
+    let lastUnlabeledSave: string | undefined;
+    const repeatedSave = (call: AssembledToolCall, result: string) => {
+      const issue = result.startsWith("Error: " + WALK_LABEL_ERROR)
+        ? result.split("\n", 1)[0] : undefined;
+      const input = issue ? toolArguments(call.arguments) : undefined;
+      const key = issue && isRecord(input) ? JSON.stringify([input.id ?? input.title, issue]) : undefined;
+      const repeated = key !== undefined && key === lastUnlabeledSave;
+      lastUnlabeledSave = key;
+      return repeated;
+    };
     let totalToolCalls = 0;
     let totalToolResultBytes = 0;
     let visibleCharacters = 0;
@@ -754,6 +766,7 @@ export class AgentEngine {
         }
       });
 
+      let repeatedWalkError: string | undefined;
       if (allReadOnly && runRecords.length > 1) {
         const results = await Promise.all(
           runRecords.map(async ({ call, toolCallId }) => {
@@ -763,6 +776,7 @@ export class AgentEngine {
           }),
         );
         for (const { call, result, imageArtifactIds } of results) {
+          if (call.name === "foundry_save") repeatedWalkError = repeatedSave(call, result) ? result : undefined;
           totalToolResultBytes += Buffer.byteLength(result);
           const toolMessage = { role: "tool" as const, toolCallId: call.id, content: this.withReports(turnId, result), ...(imageArtifactIds.length ? { imageArtifactIds } : {}) };
           currentMessages.push(toolMessage);
@@ -772,6 +786,7 @@ export class AgentEngine {
         for (const { call, toolCallId } of runRecords) {
           const imageArtifactIds: string[] = [];
           const result = await this.executeTool(toolCallId, call, turn.permissionMode, root, turnId, session.id, signal, turn.planOnly === true, imageArtifactIds, inference);
+          if (call.name === "foundry_save") repeatedWalkError = repeatedSave(call, result) ? result : undefined;
           totalToolResultBytes += Buffer.byteLength(result);
           const toolMessage = { role: "tool" as const, toolCallId: call.id, content: this.withReports(turnId, result), ...(imageArtifactIds.length ? { imageArtifactIds } : {}) };
           currentMessages.push(toolMessage);
@@ -794,7 +809,16 @@ export class AgentEngine {
         this.store.appendModelMessage(turnId, toolMessage);
       }
       if (totalToolResultBytes >= 4 * 1024 * 1024) budgetReason = "Reached the 4 MiB tool-result allowance";
-      if (!themefy) this.deliverSteers(turnId, currentMessages, callRecords.at(-1)!.toolCallId);
+      if (!themefy && this.deliverSteers(turnId, currentMessages, callRecords.at(-1)!.toolCallId)) {
+        lastUnlabeledSave = undefined;
+      } else if (repeatedWalkError) {
+        const message = "Foundry could not save the mockup. Two save attempts omitted the same variant labels. " + repeatedWalkError.slice("Error: [invalid_input] ".length);
+        this.store.appendMessageDelta(turnId, message);
+        this.store.appendModelMessage(turnId, { role: "assistant", content: message });
+        this.closeCrew(turnId);
+        this.store.interruptTurn(turnId, message);
+        return;
+      }
     }
     throw new Error("Turn could not produce its final status report. Progress is saved; send a follow-up to continue.");
   }

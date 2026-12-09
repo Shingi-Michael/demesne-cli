@@ -58,6 +58,8 @@ export function walkFor(walk: readonly FoundryWalk[] | undefined, option: string
   return walk.length === 1 && !walk[0]!.option ? walk[0] : undefined;
 }
 
+export const WALK_LABEL_ERROR = "[invalid_input] Missing walkthrough option labels for ";
+
 /// What a walkthrough lacks for a page with these variants, as a refusal; "" when it is whole.
 export function walkProblem(walk: readonly FoundryWalk[] | undefined, variants: readonly string[]): string {
   const how = "Hint: why.walkthrough, one entry per variant: {option, what, parts: [{name, says, at}], why, differs, next}; what is a sentence on what it is and who it is for, each part names a piece of the page and says what it does (at is its CSS selector so Foundry numbers it on the page), why is why it is shaped so";
@@ -65,6 +67,12 @@ export function walkProblem(walk: readonly FoundryWalk[] | undefined, variants: 
   const named = variants.filter((name) => !/^today\b/i.test(name));
   if (named.length > 1) {
     const missing = named.filter((name) => !walkFor(walk.filter((item) => item.option), name));
+    const unlabeled = walk.filter(item => !item.option);
+    if (missing.length && unlabeled.length) {
+      const labels = missing.map(name => JSON.stringify(name)).join(", ");
+      const entries = unlabeled.map(item => JSON.stringify(item.what.slice(0, 80))).join(", ");
+      return `${WALK_LABEL_ERROR}${labels}.\nThe walkthrough already contains unlabeled entries: ${entries}. Set option on each matching entry to its data-option text (for example, "option": ${JSON.stringify(missing[0])}). Keep the existing source, parts and explanations. Add an entry only if no description fits.`;
+    }
     if (missing.length) return `[invalid_input] The walkthrough has no entry for ${missing.map((name) => `"${name}"`).join(", ")}. ${how}; differs says how each variant differs from the others`;
     const flat = walk.filter((item) => item.option && !item.differs);
     if (flat.length) return `[invalid_input] Say how ${flat.map((item) => `"${item.option}"`).join(", ")} differs from the other variants: differs. ${how}`;

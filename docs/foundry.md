@@ -193,6 +193,8 @@ A mockup can hold two to five variants of the same thing (`<d-compare>` with a `
 
 Every html mockup comes with a walkthrough, one per variant (`why.walkthrough` on `foundry_save`): what it is and who it is for, its parts by number, why it is shaped so, how it differs from the other variants, and what the model would do next. Each part can name the piece of the page it is about (`at`, a CSS selector), and Foundry draws its number there (`foundry-kit/marks.js`); resting on a line rings that piece, and resting on the piece lights its line. A save without a walkthrough, or with a variant left out, is refused and told what is missing. A later fix that sends none keeps the one before while it still covers the variants, and `foundry_read` hands it back. When there is a walkthrough, the quiet why lines above the mockup keep only what was dropped and your taste.
 
+On a comparison, each walkthrough entry's `option` identifies the matching `data-option`. If the entries are present but unlabeled, Foundry returns the missing labels and excerpts of the existing descriptions so the model can repair the mapping. A second save of the same page with the same labels still missing stops the turn and reports what needs fixing. A follow-up can continue the work.
+
 When it is done, the model writes a full answer in the chat, the way a designer hands work over: what it made and for whom, each variant in a line, its pick and why, and what to decide next. It no longer ends with two or three sentences.
 
 The opened mockup runs edge to edge across Foundry, with no box around it; its name, words and walkthrough keep a margin.

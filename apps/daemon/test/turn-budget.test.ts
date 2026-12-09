@@ -55,6 +55,32 @@ function readCall(round: number, index = 0): ProviderStreamEvent {
   return { type: "tool_call_delta", index, idDelta: `read-${round}-${index}`, nameDelta: "read_file", argumentsDelta: '{"path":"input.txt"}' };
 }
 
+test.each([false, true])("a Foundry save can repair the labels or stop after the same omission (repair: %s)", async repair => {
+  let saves = 0;
+  const names = ["A · Compact", "B · Expanded"];
+  await fixture(async function* () {
+    if (saves === 2) { yield { type: "text_delta", delta: "Saved." }; return; }
+    saves++;
+    const walkthrough = names.map(option => ({
+      ...(repair && saves === 2 ? { option } : {}), what: option + " preview", why: "Layout",
+      parts: [{ name: "Title", says: "Names it" }, { name: "Clock", says: "Shows time" }], differs: "Spacing",
+    }));
+    yield { type: "tool_call_delta", index: 0, idDelta: "save-" + saves, nameDelta: "foundry_save",
+      argumentsDelta: JSON.stringify({ title: "Test variants", kind: "html", description: "Two layouts",
+        source: '<script src="foundry://kit/parts.js"></script><d-compare recommended="A · Compact">' + names.map(n => '<section data-option="' + n + '"><p>Title</p><p>Clock</p></section>').join("") + "</d-compare>",
+        why: { direction: "Quiet", look_at: "Bars", starts_from: "new", walkthrough } }) };
+    yield { type: "finish", reason: "tool_calls" };
+  }, async ({ client, id, requests, consume }) => {
+    const events = await consume(await client.submitTurn(id, { content: "Mock up two layouts in Foundry." }));
+    const feedback = requests[1]?.messages.findLast(m => m.role === "tool")?.content;
+    expect(feedback).toContain('Missing walkthrough option labels for "A · Compact", "B · Expanded"');
+    expect(feedback).toContain('"option": "A · Compact"');
+    expect(events.at(-1)?.type).toBe(repair ? "turn.completed" : "turn.interrupted");
+    expect(events.filter(e => e.type === "tool.call_completed")).toHaveLength(repair ? 1 : 0);
+    expect(requests).toHaveLength(repair ? 3 : 2);
+  });
+});
+
 test("a single request can finish beyond both the old 8-round and 24-tool limits", async () => {
   let round = 0;
   await fixture(async function* () {

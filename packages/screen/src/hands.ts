@@ -181,12 +181,14 @@ func runningApp(_ name: String) -> NSRunningApplication? {
   let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
   return apps.first { ($0.localizedName ?? "").lowercased() == want }
     ?? apps.first { ($0.bundleURL?.deletingPathExtension().lastPathComponent ?? "").lowercased() == want }
+    // System parts with no Dock icon: a dialog's agent, the Dock, Control Center.
+    ?? NSWorkspace.shared.runningApplications.first { ($0.localizedName ?? "").lowercased() == want }
 }
 
 func frontPid() -> pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
 
 func bringForward(_ app: NSRunningApplication) {
-  if frontPid() == app.processIdentifier { return }
+  if frontPid() == app.processIdentifier || app.activationPolicy == .prohibited { return }
   app.unhide()
   app.activate(options: [.activateAllWindows])
   for _ in 0..<12 { if frontPid() == app.processIdentifier { return }; pause(0.05) }
@@ -235,6 +237,42 @@ func frontWindow(_ pid: pid_t) -> AXUIElement? {
     if let w = attribute(app, name), CFGetTypeID(w) == AXUIElementGetTypeID() { return (w as! AXUIElement) }
   }
   if let all = attribute(app, kAXWindowsAttribute) as? [AXUIElement] { return all.first }
+  return nil
+}
+
+/// Every window of the app, front to back, as the app lists them.
+func windowsOf(_ pid: pid_t) -> [AXUIElement] {
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 1.5)
+  return (attribute(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+}
+
+/// What a window is, in a word, for the list a look returns.
+func windowKind(_ w: AXUIElement) -> String {
+  switch text(w, kAXSubroleAttribute) {
+  case "AXDialog", "AXSystemDialog": return "dialog"
+  case "AXFloatingWindow", "AXSystemFloatingWindow": return "panel"
+  default: return "window"
+  }
+}
+
+/// A sheet (Save, Print, an alert) hangs off its window and holds it until
+/// answered; the look goes to the sheet then.
+func sheetOf(_ w: AXUIElement) -> AXUIElement? {
+  for kid in (attribute(w, kAXChildrenAttribute) as? [AXUIElement]) ?? [] where text(kid, kAXRoleAttribute) == "AXSheet" {
+    if let f = frameOf(kid), f.width > 0, f.height > 0 { return kid }
+  }
+  return nil
+}
+
+/// Something with a place on screen for an app with no windows at all,
+/// like the Dock's row of icons or a menu bar extra.
+func firstPart(_ pid: pid_t) -> AXUIElement? {
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 1.5)
+  for kid in (attribute(app, kAXChildrenAttribute) as? [AXUIElement]) ?? [] where text(kid, kAXRoleAttribute) != "AXMenuBar" {
+    if let f = frameOf(kid), f.width > 4, f.height > 4 { return kid }
+  }
   return nil
 }
 
@@ -850,27 +888,127 @@ func handFor(_ app: NSRunningApplication, _ command: [String: Any]) throws -> Ha
 
 // ── Commands ────────────────────────────────────────────────────────────
 
-func look(_ app: NSRunningApplication, _ front: Bool) throws -> [String: Any] {
+var lookedWindow: [pid_t: AXUIElement] = [:]
+
+/// The window to look at: one picked from the list by number, the one
+/// looked at last (same), else the app's focused window.
+func pickWindow(_ pid: pid_t, _ command: [String: Any]) throws -> AXUIElement? {
+  if let n = (command["window"] as? NSNumber)?.intValue {
+    let all = windowsOf(pid)
+    guard n >= 1, n <= all.count else { throw Fail(message: "there is no window \(n); the app has \(all.count) open, look again for the list") }
+    return all[n - 1]
+  }
+  if command["same"] as? Bool ?? false, let w = lookedWindow[pid], frameOf(w) != nil { return w }
+  return frontWindow(pid)
+}
+
+func look(_ app: NSRunningApplication, _ front: Bool, _ command: [String: Any] = [:]) throws -> [String: Any] {
   let pid = app.processIdentifier
   if front { bringForward(app); pause(0.15) } else if app.isHidden { app.unhide(); pause(0.2) }
-  var found = frontWindow(pid).flatMap { w in frameOf(w).map { (w, $0) } }
+  var found = try pickWindow(pid, command).flatMap { w in frameOf(w).map { (w, $0) } }
   var id = found.map { windowNumber(pid, $0.0, $0.1) } ?? 0
   // A window on another Space, or minimised, can't be pictured from behind.
-  if !front && (found == nil || id == 0 || !onScreen(id)) {
+  if !front && app.activationPolicy == .regular && (found == nil || id == 0 || !onScreen(id)) {
     bringForward(app)
     pause(0.2)
-    found = frontWindow(pid).flatMap { w in frameOf(w).map { (w, $0) } }
+    found = try pickWindow(pid, command).flatMap { w in frameOf(w).map { (w, $0) } }
     id = found.map { windowNumber(pid, $0.0, $0.1) } ?? 0
   }
+  var part = false
+  if found == nil, let p = firstPart(pid), let f = frameOf(p) { found = (p, f); id = 0; part = true }
   guard let pair = found else {
     throw Fail(message: "\(app.localizedName ?? "That app") has no window open; open one (key cmd+n, or open with a file) and look again")
   }
-  let (window, bounds) = pair
+  var (window, bounds) = pair
+  lookedWindow[pid] = window
+  let title = text(window, kAXTitleAttribute)
+  var sheet = false
+  if let s = sheetOf(window), let f = frameOf(s) {
+    // The sheet is a window of its own on screen: picture and outline it.
+    var sid: CGWindowID = 0
+    if axWindowNumber(s, &sid) != .success { sid = 0 }
+    if sid == 0 { sid = windowNumber(pid, s, f) }
+    window = s; bounds = f; sheet = true
+    if sid != 0 { id = sid }
+  }
   windowIds[pid] = id
   let lines = outline(pid, window, bounds)
-  return ["app": app.localizedName ?? "", "pid": pid, "title": text(window, kAXTitleAttribute), "window": Int(id),
+  let looked = lookedWindow[pid]
+  var list: [String] = []
+  for (i, w) in windowsOf(pid).prefix(20).enumerated() {
+    var line = "\(i + 1) \(windowKind(w))"
+    let name = text(w, kAXTitleAttribute)
+    if !name.isEmpty { line += " \"\(name.prefix(80))\"" }
+    if let l = looked, CFEqual(l, w) { line += " (this one)" }
+    if (attribute(w, kAXMinimizedAttribute) as? Bool) ?? false { line += " (minimised)" }
+    if sheetOf(w) != nil { line += " (has a sheet open)" }
+    list.append(line)
+  }
+  return ["app": app.localizedName ?? "", "pid": pid, "title": title, "window": Int(id),
           "x": bounds.origin.x, "y": bounds.origin.y, "width": bounds.width, "height": bounds.height,
-          "front": frontPid() == pid, "outline": lines]
+          "front": frontPid() == pid, "outline": lines, "windows": list, "sheet": sheet, "part": part]
+}
+
+/// Opens the app if it isn't running (behind, unless asked to the front),
+/// asks it for a window if it has none, and waits for one.
+func openApp(_ command: [String: Any]) throws -> [String: Any] {
+  guard let name = command["app"] as? String, !name.isEmpty else { throw Fail(message: "no app named") }
+  let front = command["front"] as? Bool ?? false
+  let was = runningApp(name)
+  let hadWindow = was.map { frontWindow($0.processIdentifier) != nil } ?? false
+  if was == nil || !hadWindow {
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = (front ? [] : ["-g"]) + ["-a", was?.bundleURL?.path ?? name]
+    open.standardOutput = FileHandle.nullDevice
+    open.standardError = FileHandle.nullDevice
+    try open.run()
+    open.waitUntilExit()
+    if open.terminationStatus != 0 { throw Fail(message: "there's no app called \(name) on this Mac; use its name as it shows in Applications") }
+  }
+  var app = was
+  var window = hadWindow
+  let until = Date(timeIntervalSinceNow: 15)
+  while !window && Date() < until {
+    if app == nil { app = runningApp(name) }
+    if let a = app, frontWindow(a.processIdentifier) != nil { window = true; break }
+    pause(0.25)
+  }
+  guard let a = app else { throw Fail(message: "\(name) didn't start within 15 seconds; try again") }
+  if front { bringForward(a) }
+  return ["started": was == nil, "window": window, "app": a.localizedName ?? name, "front": frontPid() == a.processIdentifier]
+}
+
+/// The whole screen: each display, and every window on the one asked for,
+/// front to back, with the app it belongs to. Dialogs from the system,
+/// the Dock and menu bar extras are in it too.
+func screenMap(_ command: [String: Any]) throws -> [String: Any] {
+  var count: UInt32 = 0
+  CGGetActiveDisplayList(0, nil, &count)
+  var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+  CGGetActiveDisplayList(count, &ids, &count)
+  let n = (command["display"] as? NSNumber)?.intValue ?? 1
+  guard n >= 1, n <= ids.count else { throw Fail(message: "there is no display \(n); this Mac has \(ids.count)") }
+  let shown = CGDisplayBounds(ids[n - 1])
+  let me = ProcessInfo.processInfo.processIdentifier
+  var windows: [[String: Any]] = []
+  let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+  for w in list {
+    guard let pid = w[kCGWindowOwnerPID as String] as? Int32, pid != me else { continue }
+    let layer = w[kCGWindowLayer as String] as? Int ?? 0
+    if layer < 0 || layer >= 1000 { continue }
+    if let alpha = w[kCGWindowAlpha as String] as? Double, alpha < 0.05 { continue }
+    let rect = boundsRect(w)
+    if rect.width < 8 || rect.height < 8 || !rect.intersects(shown) { continue }
+    let owner = w[kCGWindowOwnerName as String] as? String ?? "?"
+    if SYSTEM_OVERLAYS.contains(owner) && rect.width * rect.height >= shown.width * shown.height * 0.9 { continue }
+    windows.append(["app": owner, "title": w[kCGWindowName as String] as? String ?? "", "layer": layer,
+                    "x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height])
+    if windows.count >= 60 { break }
+  }
+  let displays = ids.map { d -> [String: Any] in let b = CGDisplayBounds(d); return ["x": b.minX, "y": b.minY, "width": b.width, "height": b.height, "main": CGDisplayIsMain(d) != 0] }
+  return ["display": n, "displays": displays, "x": shown.minX, "y": shown.minY, "width": shown.width, "height": shown.height,
+          "windows": windows, "in_front": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""]
 }
 
 func handle(_ command: [String: Any]) throws -> [String: Any] {
@@ -890,7 +1028,11 @@ func handle(_ command: [String: Any]) throws -> [String: Any] {
     hideSign()
     return ["sign": false]
   case "look":
-    return try look(try target(command), command["front"] as? Bool ?? false)
+    return try look(try target(command), command["front"] as? Bool ?? false, command)
+  case "open":
+    return try openApp(command)
+  case "screen":
+    return try screenMap(command)
   case "press":
     let app = try target(command)
     let hand = try handFor(app, command)
@@ -1139,4 +1281,10 @@ export function regionPicture(bounds: HandsBounds, options: ScreenOptions & { lo
 /// no shadow: what Demesne sees while it works in the background.
 export function windowPicture(window: number, bounds: HandsBounds, options: ScreenOptions & { longest?: number } = {}): Promise<Picture> {
   return capture(["-o", `-l${Math.round(window)}`], bounds, options);
+}
+
+/// The whole of one display (1 is the main one), as the person sees it,
+/// minus Demesne's own edge light and pointer.
+export function displayPicture(display: number, bounds: HandsBounds, options: ScreenOptions & { longest?: number } = {}): Promise<Picture> {
+  return capture([`-D${Math.max(1, Math.round(display))}`], bounds, options);
 }

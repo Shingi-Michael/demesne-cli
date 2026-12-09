@@ -205,7 +205,7 @@ function stepTarget(tool: ToolEntry) {
   if (tool.name === "look_at_page") return pageName(tool.input.url);
   if (tool.name === "browser") return browserTarget(tool);
   if (tool.name === "open") return [tool.input.target, tool.input.app].filter((one): one is string => typeof one === "string" && Boolean(one)).map((one) => /^[a-z][a-z0-9+.-]*:\/\//i.test(one) ? pageName(one) : one.split(/[\\/]/).at(-1) ?? one).join(" in ");
-  if (tool.name === "computer") return typeof tool.input.app === "string" ? tool.input.app : "";
+  if (tool.name === "computer") return tool.input.action !== "screen" && typeof tool.input.app === "string" ? tool.input.app : "";
   if (tool.name === "show") return typeof tool.input.url === "string" ? pageName(tool.input.url) : String(tool.input.title ?? tool.input.path ?? "").split("/").at(-1) ?? "";
   if (tool.name === "web_search") return typeof tool.input.query === "string" ? tool.input.query : "";
   if (tool.name === "web_fetch") return (tool.detail ?? "").split("/")[0] ?? "";
@@ -302,7 +302,7 @@ const tone = (status: string) =>
         ? "amber"
         : "muted";
 /// Computer use (pass 283): what it did, then the app it did it in.
-const COMPUTER_VERBS: Record<string, string> = { look: "Looked at", click: "Clicked in", type: "Typed in", select: "Selected in", key: "Pressed keys in", scroll: "Scrolled", drag: "Dragged in", move: "Pointed in" };
+const COMPUTER_VERBS: Record<string, string> = { open: "Opened", screen: "Looked at the screen", look: "Looked at", click: "Clicked in", type: "Typed in", select: "Selected in", key: "Pressed keys in", scroll: "Scrolled", drag: "Dragged in", move: "Pointed in" };
 const verb = (tool: ToolEntry) =>
   ({
     run_command: "Run",

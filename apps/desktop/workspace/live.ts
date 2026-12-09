@@ -25,6 +25,7 @@ import { StateReceiver, type StateUpdate } from "./state-wire.ts";
 import { codeDiff } from "@demesne/workbench/change-diff.ts";
 import { driveTaskList } from "@demesne/drive/drive-timeline.ts";
 import { subagentPhrase } from "@demesne/workbench/subagent-phrases.ts";
+import { editRetries, editFailed, foundryResult, type EditAttempts } from "./edit-retries.ts";
 import { fileName, readPaths, stretchWords, stretches } from "./steps-fold.ts";
 import { noteKey, notesMessage, reviewRows, type DiffNote } from "./turn-review.ts";
 import { pointLabel, pointMessage, type PointPick, type PointSource, type Pointed } from "./point.ts";
@@ -342,6 +343,7 @@ const verb = (tool: ToolEntry) =>
     foundry_models: "Every model drew",
     foundry_edit: "Changed",
     foundry_read: "Looked in Foundry",
+    foundry_compare: "Compared",
     use_skill: "Using skill",
     github_pr: "Looked at",
     github_check_log: "Read the log of",
@@ -2858,9 +2860,11 @@ function subagentSteps(tool: ToolEntry) {
 /// an agent's step shows Demesne's face.
 const stepIconFor = (kind: string) => kind === "agent" ? DEMESNE_FACE
   : chatIcon(kind in SHAPES ? kind as ChatIcon : "other", `step-ico k-${kind in SHAPES ? kind : "other"}`);
-const stepIcon = (tool: ToolEntry) => {
+const stepIcon = (tool: ToolEntry, historical = false) => {
+  if (!historical && editFailed(tool)) return stepIconFor("warning");
   const kind = tool.name === "run_command" ? "run"
-    : tool.phase === "change" ? "edit"
+    : tool.phase === "change" || ["foundry_edit", "foundry_save"].includes(tool.name) ? "edit"
+    : tool.name === "foundry_compare" ? "check" : tool.name === "foundry_read" ? "read"
     : tool.name === "search_files" || tool.name === "web_search" ? "search"
     : tool.name === "list_files" ? "list"
     : isAgentStep(tool) ? "agent"
@@ -3060,7 +3064,7 @@ function askedSignature(run: WorkspaceRun): string {
 }
 /// A step that read or wrote one file a preview can show: its path.
 const stepPreviewPath = (tool: ToolEntry) => ["read_file", "write_file", "edit_file"].includes(tool.name) && typeof tool.input.path === "string" && previewable(tool.input.path) ? tool.input.path : "";
-function toolRow(run: WorkspaceRun, tool: ToolEntry) {
+function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // The plan is the ribbon; loading tools (tool_search) is plumbing; waiting
   // on, asking or stopping background agents shows on their crew line.
   if (tool.name === UPDATE_PLAN || tool.name === "tool_search" || tool.name === "use_tool" || tool.name === "agents") return "";
@@ -3083,7 +3087,7 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry) {
   const key = `${run.id}:${tool.id}`, open = hasFileEdit(tool) ? fileEditsOpen.has(key) : stepOpen.has(key), canFold = foldable(tool);
   const now = tool.state === "running" || tool.drafting, served = serving(tool)?.serves;
   const cli = cliAgent(tool);
-  const meta = served ? `<span class="pv-live" aria-hidden="true"></span>${h(new URL(served).host)}` : tool.name === "browser" && tool.input.action === "hand_over" && now ? `<span class="amber">waiting for you</span>` : tool.waiting
+  const meta = historical && editFailed(tool) ? h(tool.state) : served ? `<span class="pv-live" aria-hidden="true"></span>${h(new URL(served).host)}` : tool.name === "browser" && tool.input.action === "hand_over" && now ? `<span class="amber">waiting for you</span>` : tool.waiting
     ? `<span class="amber">${tool.name === "ask_user" || state?.questions.some((q) => q.toolCallId === tool.toolCallId) ? "waiting for your answer" : "waiting for you"}</span>`
     : tool.phase === "change"
       ? tool.drafting ? "writing…" : tool.state === "done" ? counts(totals(run, tool)) : `<span class="${tone(tool.state)}">${h(tool.state)}</span>`
@@ -3100,9 +3104,9 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry) {
     canFold ? "step" : "tool",
     // A running step keeps its own icon and plain words: the working line
     // under the turn carries the cube and the silver.
-    `${cli ? `<span class="agent-face step-face" data-provider="${h(cli)}" aria-hidden="true">${agentFace(cli, now ? "focus" : "calm")}</span>` : stepIcon(tool)}<span class="verb">${served ? "Serving" : cli ? h(CLI_NAMES[cli]!) : h(verb(tool))}</span><code class="target"${stepPreviewPath(tool) ? ` data-preview-path="${h(stepPreviewPath(tool))}"` : ""} title="${h(tool.name === "read_files" ? readPaths(tool).join("\n") || tool.detail || tool.name : tool.detail ?? tool.name)}">${toolTarget(run, tool)}</code>${yourSource(tool)}${cli && tool.subagentWhy ? `<span class="auto-chip" title="${h(tool.subagentWhy)}">auto</span>` : ""}${canFold ? CHEVRON : ""}<span class="sp"></span><small class="meta">${meta}</small>`,
+    `${cli ? `<span class="agent-face step-face" data-provider="${h(cli)}" aria-hidden="true">${agentFace(cli, now ? "focus" : "calm")}</span>` : stepIcon(tool, historical)}<span class="verb">${served ? "Serving" : cli ? h(CLI_NAMES[cli]!) : h(verb(tool))}</span><code class="target"${stepPreviewPath(tool) ? ` data-preview-path="${h(stepPreviewPath(tool))}"` : ""} title="${h(tool.name === "read_files" ? readPaths(tool).join("\n") || tool.detail || tool.name : tool.detail ?? tool.name)}">${toolTarget(run, tool)}</code>${yourSource(tool)}${cli && tool.subagentWhy ? `<span class="auto-chip" title="${h(tool.subagentWhy)}">auto</span>` : ""}${canFold ? CHEVRON : ""}<span class="sp"></span><small class="meta">${meta}</small>`,
     { runId: run.id, id: tool.id },
-    `tool-row ${tool.state === "failed" ? "failed" : ""} ${tool.waiting ? "waiting" : ""} ${open ? "open" : ""}`,
+    `tool-row ${!historical && editFailed(tool) ? "failed" : ""} ${tool.waiting ? "waiting" : ""} ${open ? "open" : ""}`,
   ).replace("<button ", `<button aria-expanded="${canFold ? open : "false"}" `);
   // A finished step can become "now" again: files and chat go back to here.
   const back = canRewind(run) && tool.toolCallId && ["done", "failed", "denied"].includes(tool.state) && !tool.waiting
@@ -3110,8 +3114,9 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry) {
     : "";
   // Something made in Foundry opens from its step.
   // Only once the turn is over, like the chip: never while it is still being made.
+  const foundryId = tool.input.id ?? (!active(run) ? foundryResult(tool).id : undefined);
   const made = (tool.name === "foundry_save" || tool.name === "foundry_models" || tool.name === "foundry_edit") && tool.state === "done" && !active(run)
-    ? btn("foundry-open-step", "Open ›", { id: tool.input.id ?? null, title: tool.input.title ?? null, message: tool.message ?? null }, "fd-step-open")
+    ? btn("foundry-open-step", "Open ›", { id: foundryId ?? null, title: tool.input.title ?? null, message: foundryId ? null : tool.message ?? null }, "fd-step-open")
     : "";
   // A commit or a merge draws the tree under its step (repo-flow.ts); the
   // drawing itself is kept across repaints and dropped into this slot.
@@ -3125,6 +3130,27 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry) {
   const taken = active(run) ? null : stepPicture(tool);
   const shot = taken ? stepShotHTML(taken, lookPicture) : "";
   return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
+}
+function retryRow(run: WorkspaceRun, group: EditAttempts) {
+  const first = group.attempts[0]!, latest = group.attempts.at(-1)!;
+  const key = `${run.id}:retry:${first.id}`, broken = editFailed(latest);
+  const verify = latest.name === "foundry_compare", pending = latest.state === "running";
+  const verb = broken ? (verify ? "Check failed" : "Edit failed")
+    : pending ? (verify ? "Checking" : "Editing") : latest.state === "stopped" ? "Stopped" : verify ? "Verified" : "Updated";
+  const title = group.label || "Foundry page";
+  const detail = group.attempts.map((attempt, index) => {
+    const reason = editFailed(attempt) ? (attempt.message || attempt.state).split("\n")[0] : "";
+    return toolRow(run, attempt, true) + (reason ? `<div class="retry-note">Attempt ${index + 1}: ${h(reason)}</div>` : "");
+  }).join("");
+  const saved = foundryResult(latest);
+  const note = latest.state === "done" ? [latest.input.note, saved.note, latest.input.description, saved.description, latest.input.claim].find(value => typeof value === "string" && value.trim()) : "";
+  const foundryEdits = latest.name === "foundry_edit" && latest.state === "done" && Array.isArray(latest.input.edits)
+    ? latest.input.edits.filter((edit): edit is { find: string; replace: string } =>
+        Boolean(edit && typeof edit.find === "string" && typeof edit.replace === "string" && edit.find !== edit.replace)) : [];
+  const excerpts = foundryEdits.map(edit => `<pre class="retry-diff"><del>${h(edit.find.slice(0, 1200))}</del><ins>${h(edit.replace.slice(0, 1200))}</ins></pre>`).join("");
+  const changes = hasFileEdit(latest) ? counts(totals(run, latest)) : "";
+  const meta = latest.waiting ? "Waiting for approval" : group.attempts.length === 1 ? "Details" : `${group.attempts.length} attempts`;
+  return `<details class="explored stretch edit-retries" data-detail="${h(key)}"${detailsOpen.has(key) ? " open" : ""}><summary>${stepIconFor(broken ? "warning" : verify ? "check" : "edit")}<span class="verb">${verb}</span><span class="files" title="${h(title)}">${h(title)}</span>${CHEVRON}<span class="sp"></span><small class="meta">${changes} ${h(meta)}</small></summary><div>${note ? `<div class="retry-note">${h(note)}</div>` : ""}${excerpts}${detail}</div></details>`;
 }
 /// The pictures a finished turn's steps took, small beside its step count
 /// while the steps are folded away (pass 247 A): the newest three, then how
@@ -3407,6 +3433,7 @@ function runHTML(run: WorkspaceRun, index: number) {
   const quiet = new Set(making < 0 ? [] : run.entries.flatMap((entry, at) => entry.type === "assistant" && at > making && at < lastStep ? [entry.id] : []));
   // Foundry trying its own page is its business, never a step row.
   run = { ...run, entries: run.entries.filter((entry) => entry.type !== "tool" || (entry.name !== UPDATE_PLAN && entry.name !== "foundry_try")) };
+  const retries = editRetries(tools(run));
   const items = tools(run),
     files = new Set(
       items
@@ -3430,6 +3457,13 @@ function runHTML(run: WorkspaceRun, index: number) {
   for (let i = 0; i < run.entries.length; i++) {
     const entry = run.entries[i]!,
       key = `${run.id}:${entry.id}`;
+    if (entry.type === "tool") {
+      const retry = retries.get(entry.id);
+      if (retry) {
+        if (retry.attempts[0] === entry) steps += retryRow(run, retry);
+        continue;
+      }
+    }
     if (entry.type === "assistant") {
       if (quiet.has(entry.id)) continue;
       flush();
@@ -3453,7 +3487,7 @@ function runHTML(run: WorkspaceRun, index: number) {
       // writes up to the next command (or the step running now) are one
       // line, "Changed 9 files · 2 new · read 7 · live.ts, host.ts".
       let j = i + 1;
-      while (j < run.entries.length && run.entries[j]!.type === "tool") j++;
+      while (j < run.entries.length && run.entries[j]!.type === "tool" && !retries.has(run.entries[j]!.id)) j++;
       const group = run.entries.slice(i, j) as ToolEntry[];
       const themed: ToolEntry[] = [];
       if (run.kind === "themefy") for (const tool of group) { if (tool.phase === "inspect" && tool.state === "done" && !tool.waiting && tool.name !== "subagent") themed.push(tool); else break; }
@@ -3794,6 +3828,7 @@ function runningRowOnly(entry: WorkspaceRun["entries"][number], previous: Worksp
     (isAgentStep(entry) || !stepOpen.has(`${runId}:${entry.id}`));
 }
 function patchDraftRow(content: HTMLElement, run: WorkspaceRun, tool: ToolEntry) {
+  if (editRetries(tools(run)).has(tool.id)) return false;
   if (tool.name === "subagent" && !tool.drafting) return patchCrew(content, run, tool);
   const args = JSON.stringify({ runId: run.id, id: tool.id });
   const row = [...content.querySelectorAll<HTMLButtonElement>("button.tool-row")].find((node) => node.dataset.args === args);

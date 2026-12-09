@@ -193,14 +193,14 @@ export function lookReport(look: LookResult, last: boolean, designed = true, jud
   const design = designReport(designed ? look.pages[0]?.design : undefined, judged);
   const found = look.pages.some((page) => page.issues.length) || look.errors.length > 0 || design.off.length > 0;
   const next = last
-    ? "This was the last look this turn: answer now."
+    ? "This was the last look this turn. Report remaining visual issues."
     : found
       ? CRITIQUE_HOW
       : "Glance at the pictures; if nothing is off, answer without saving again.";
   // The path the ask is about gets tried once (foundry_try) before the answer.
   // Only that path: "click every control and make the dead ones do something"
   // (pass 164) is what grew a small ask into dialogs, forms and saved data.
-  const tryIt = last ? "" : ` ${TRY_THE_ASK}`;
+  const tryIt = ` ${TRY_THE_ASK} Describe a control as working only after observing the expected change.`;
   return {
     look: { ...problems, ...(look.errors.length ? { console_errors: look.errors } : {}),
       ...(design.off.length || design.ok.length ? { design: { ...(design.off.length ? { off_target: design.off } : {}), ...(design.ok.length ? { on_target: design.ok } : {}) } } : {}),

@@ -611,6 +611,12 @@ const tasteSaid = (why: FoundryWhy) => why.followed && !NO_TASTE.test(why.follow
 /// cannot look is never stuck.
 const lookAsked = new Set<string>();
 const COULD_NOT = /^could not look/i;
+/// A disclosed guess is fine for a concept, but cannot be labeled as today's UI.
+function checkTodayReference(source: string, why: FoundryWhy | null | undefined) {
+  if (COULD_NOT.test(why?.from ?? "") && optionNames(source).some(name => /^today\b/i.test(name))) {
+    throw new Error("[look_first] The comparison labels a tab Today, but why.starts_from says the current screen could not be verified. Read the current screen markup and styles or inspect the running screen; then redraw Today and identify the reference. If unavailable, omit the unverified baseline and present only proposals.");
+  }
+}
 function checkStart(store: DemesneStore, kind: FoundryKind | undefined, source: string, why: FoundryWhy | undefined, based: boolean, context: ToolContext) {
   if (kind !== "html" && kind !== "svg") return;
   const from = why?.from ?? "";
@@ -712,9 +718,11 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
       if (!id) checkPick(store, context.turnId, recommended);
       const said = whyFor(input.why, input.source);
       if (!(said && REVIEW_PAGE.test(input.source))) checkWhy(store, id ? store.getFoundryArtifact(id)?.kind : kind, id, context.turnId, said);
+      const existing = id ? store.getFoundryArtifact(id) : null;
+      const effectiveKind = existing?.kind ?? kind;
+      if (effectiveKind === "html") checkTodayReference(input.source, said?.from ? said : existing?.versions[0]?.why);
       if (!id) checkStart(store, kind, input.source, said, !!basedOn, context);
       if (!REVIEW_PAGE.test(input.source)) checkTaste(store, id ? store.getFoundryArtifact(id)?.kind : kind, id, said, context);
-      const effectiveKind = id ? store.getFoundryArtifact(id)?.kind : kind;
       let walked;
       try { walked = withWalk(store, effectiveKind, id, said, input.source); }
       catch (error) { return repairs.retain(input, context, error); }
@@ -836,6 +844,7 @@ export function foundryEditTool(store: DemesneStore, look?: FoundryLook, looks =
       if (bytesOf(source, files ?? current.files) > FOUNDRY_MAX_SOURCE_BYTES) throw new Error("[too_large] The edited source is over 512 KB. Hint: simplify it");
       checkOptions(current.kind, source);
       const said = whyFor(input.why, source);
+      if (current.kind === "html") checkTodayReference(source, said?.from ? said : current.versions[0]?.why);
       if (!(said && REVIEW_PAGE.test(source))) checkWhy(store, current.kind, input.id, context.turnId, said);
       if (!REVIEW_PAGE.test(source)) checkTaste(store, current.kind, input.id, said, context);
       const why = withLook(store, current.kind, input.id, withWalk(store, current.kind, input.id, said, source), source, context);

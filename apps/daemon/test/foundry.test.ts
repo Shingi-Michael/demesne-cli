@@ -439,6 +439,16 @@ test("a page holds at most five variants (pass 263 A, was three)", async () => {
   } finally { store.close(); }
 });
 
+test("CSS and script references do not inflate the comparison option count", async () => {
+  const store = new DemesneStore(":memory:");
+  try {
+    const references = `<style>${'[data-option="Compact"] .bar { gap: 4px }'.repeat(14)}</style><script>document.querySelector('[data-option="Compact"]')</script>`;
+    const source = references + '<d-compare recommended="Compact"><section data-option=Today>Now</section><section data-option=Compact>Compact</section><section data-option="Wide">Wide</section></d-compare>';
+    const saved = JSON.parse(await foundrySaveTool(store).execute({ title: "Toolbar comparison", kind: "html", description: "Two treatments", source, why: WV("Compact", "Wide") }, context));
+    expect(store.getFoundryArtifact(saved.id)?.source).toBe(source);
+  } finally { store.close(); }
+});
+
 test("every mockup is described, and its versions are named (pass 208 A)", async () => {
   const store = new DemesneStore(":memory:");
   try {

@@ -1855,6 +1855,8 @@ function isQualitativeWorkspaceOverview(request: string): boolean {
 export function publishesOutside(toolName: string, input: unknown): boolean {
   // Pairing another machine onto Heartbeat is the owner's call, never a turn's.
   if (toolName === "heartbeat") return isRecord(input) && input.action === "approve";
+  // ship pushes, opens pull requests and merges (ship.ts).
+  if (toolName === "ship") return true;
   if (toolName !== "run_command" || !isRecord(input) || !Array.isArray(input.argv)) return false;
   const argv = input.argv.map(String);
   const program = argv[0]?.split("/").at(-1) ?? "";

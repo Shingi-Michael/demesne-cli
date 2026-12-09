@@ -58,11 +58,19 @@ function readCall(round: number, index = 0): ProviderStreamEvent {
 test.each([false, true])("a Foundry save can repair the labels or stop after the same omission (repair: %s)", async repair => {
   let saves = 0;
   const names = ["A · Compact", "B · Expanded"];
-  await fixture(async function* () {
+  await fixture(async function* (messages) {
     if (saves === 2) { yield { type: "text_delta", delta: "Saved." }; return; }
     saves++;
+    if (repair && saves === 2) {
+      const result = String(messages.findLast(m => m.role === "tool")?.content);
+      const token = result.match(/foundry-draft:[0-9a-f-]+/)?.[0];
+      yield { type: "tool_call_delta", index: 0, idDelta: "save-repair", nameDelta: "foundry_save",
+        argumentsDelta: JSON.stringify({ source: token, walkthrough_options: Object.fromEntries(names.map((n,i) => [n,i+1])) }) };
+      yield { type: "finish", reason: "tool_calls" };
+      return;
+    }
     const walkthrough = names.map(option => ({
-      ...(repair && saves === 2 ? { option } : {}), what: option + " preview", why: "Layout",
+      what: option + " preview", why: "Layout",
       parts: [{ name: "Title", says: "Names it" }, { name: "Clock", says: "Shows time" }], differs: "Spacing",
     }));
     yield { type: "tool_call_delta", index: 0, idDelta: "save-" + saves, nameDelta: "foundry_save",
@@ -74,7 +82,7 @@ test.each([false, true])("a Foundry save can repair the labels or stop after the
     const events = await consume(await client.submitTurn(id, { content: "Mock up two layouts in Foundry." }));
     const feedback = requests[1]?.messages.findLast(m => m.role === "tool")?.content;
     expect(feedback).toContain('Missing walkthrough option labels for "A · Compact", "B · Expanded"');
-    expect(feedback).toContain('"option": "A · Compact"');
+    expect(feedback).toContain("walkthrough_options");
     expect(events.at(-1)?.type).toBe(repair ? "turn.completed" : "turn.interrupted");
     expect(events.filter(e => e.type === "tool.call_completed")).toHaveLength(repair ? 1 : 0);
     expect(requests).toHaveLength(repair ? 3 : 2);

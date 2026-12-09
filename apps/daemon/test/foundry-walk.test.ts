@@ -75,3 +75,39 @@ test("a drawing and a doc need no walkthrough", async () => {
     expect(JSON.parse(await save.execute({ title: "Brief", kind: "doc", description: "A brief.", source: "# Brief" }, turn("a brief"))).version).toBe(1);
   } finally { store.close(); }
 });
+
+test("an explicit repair binds by paragraph order, stays in its turn, and runs the remaining save checks", async () => {
+  const store = new DemesneStore(":memory:");
+  try {
+    const sessionId = store.createSession("Repair").session.id;
+    const ctx = { workspaceRoot: "/tmp", signal: new AbortController().signal, sessionId, turnId: store.createTurn(sessionId, "Compare").turn.id };
+    const save = foundrySaveTool(store);
+    const labels = ["A · Compact", "B · Spacious"];
+    const walks = [...labels].reverse().map(name => ({ ...entry(name), option: undefined }));
+    const input = { title: "Density", kind: "html", description: "Compare densities", why: why(walks), source: page(labels) };
+    const tokenFor = async (source: string) => {
+      try { await save.execute({ ...input, source }, ctx); } catch (error) {
+        const token = String(error).match(/foundry-draft:[0-9a-f-]+/)?.[0];
+        if (token) return token;
+        throw error;
+      }
+      throw new Error("Expected an unsaved draft");
+    };
+    const token = await tokenFor(input.source);
+    const request = { source: token, walkthrough_options: { [labels[0]!]: 2, [labels[1]!]: 1 } };
+    await expect(save.execute(request, { ...ctx, sessionId: "elsewhere" })).rejects.toThrow("Draft unavailable");
+    await expect(save.execute(request, { ...ctx, turnId: "other" })).rejects.toThrow("Draft unavailable");
+    await expect(save.execute({ ...request, walkthrough_options: { [labels[0]!]: 1, [labels[1]!]: 1 } }, ctx)).rejects.toThrow("distinct paragraph numbers");
+    expect(store.listFoundryVersions()).toHaveLength(0);
+    const saved = JSON.parse(await save.execute(request, ctx));
+    expect(store.getFoundryArtifact(saved.id)?.source).toBe(input.source);
+    expect(store.getFoundryArtifact(saved.id)?.versions[0]?.why?.walk?.map(row => row.option)).toEqual([...labels].reverse());
+    await expect(save.execute(request, ctx)).rejects.toThrow("Draft unavailable");
+    // A fresh session, so the artifact count in the first turn does not block a second page.
+    ctx.sessionId = store.createSession("Invalid control").session.id;
+    ctx.turnId = store.createTurn(ctx.sessionId, "Compare").turn.id;
+    const invalid = await tokenFor(input.source + '<button>Replay</button>');
+    await expect(save.execute({ ...request, source: invalid }, ctx)).rejects.toThrow("demo_control");
+    expect(store.listFoundryVersions()).toHaveLength(1);
+  } finally { store.close(); }
+});

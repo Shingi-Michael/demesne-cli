@@ -2690,3 +2690,21 @@ button:disabled {
 .ho-card .ho-actions button:disabled { opacity: 0.45; cursor: default; }
 .ho-card .ho-actions .ico { width: 13px; height: 13px; }
 .ho-card.discarded, .ho-card.failed { opacity: 0.8; }
+
+.edit-retries .retry-note {
+  margin: 3px 0 6px 24px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.steps .step-ico.k-warning { color: var(--signal); }
+
+.edit-retries .retry-diff {
+  margin: 4px 0 6px 24px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.retry-diff del, .retry-diff ins { display: block; }
+.retry-diff del { color: var(--signal); }
+.retry-diff ins { color: var(--citron); text-decoration: none; }

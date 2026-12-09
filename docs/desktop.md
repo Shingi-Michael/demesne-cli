@@ -61,6 +61,8 @@ After building the app, run `bun scripts/check-foundry-chat.ts` to verify in-cha
 
 ## Commits and merges
 
+In the chat trace, a failed file or Foundry edit and its retries share an expandable row. The row shows the latest outcome; expand it for earlier errors, the recorded change, or the Foundry page. A later edit after a successful save is a separate operation. Foundry comparison failures stay separate for each option.
+
 When a chat successfully runs `git commit` or `git merge`, its step replays the repository's recent history across the full chat width in a subtle frame. The main line draws, commit nodes appear, branches unfold, and the new commit lands with a brief pulse. The tree uses Git's branch names, commit subjects, hashes and parent relationships; full names and messages wrap in expandable branch rows below the graph. Hash labels occupy a separate band above the paths and are spaced to avoid collisions. The result shows the actual committed diff (including merge changes), with up to 200 file paths in an expandable receipt and an explicit count for any omitted files. No files fly through the tree and no waiting state runs before success. Replay works by keyboard; resizing preserves open details, and history, reload and **Reduce motion** show the finished tree. Older saved steps use their available snapshot evidence. `bun scripts/check-repo-flow.ts` checks the real app, including label clearance throughout animation and resizing.
 
 ## Compacted conversation

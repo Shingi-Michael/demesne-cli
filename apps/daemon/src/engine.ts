@@ -1,3 +1,4 @@
+import { comparisonGuide, type ComparisonProof } from "./foundry-compare.ts";
 import { called, draftOfUse, moreToolsSection, searchTools, splitTools, TOOL_SEARCH, USE_TOOL, shownTools as shownToolsIn, useToolAnswer, type ToolGuide } from "./tool-search.ts";
 import { lastRequestNote, NOTES_GUIDANCE, noteStates, notesFor, withNotes } from "./chat-notes.ts";
 import { AGENTS_TOOL, agentsDefinition, Crew, parseAgentsInput } from "./crew.ts";
@@ -73,6 +74,7 @@ interface HistoryTurn {
 }
 
 interface AgentEngineOptions extends AgentConfig {
+  comparisonProof?: ComparisonProof;
   commands?: CommandMonitor;
   /// Another provider's call for a turn whose provider dropped out; null
   /// when there is none left to try, and the turn fails as it always did.
@@ -353,6 +355,10 @@ export class AgentEngine {
         .filter((definition) => (askable || definition.name !== "ask_user") && !(plain && PROJECT_ONLY_TOOLS.has(definition.name)))
       : this.tools.definitions().filter(definition =>
         FOUNDRY_TOOL_NAMES.has(definition.name) || WEB_TOOL_NAMES.has(definition.name) || definition.name === UPDATE_PLAN || definition.name === OPEN || definition.name === SHOW || definition.name === COMPUTER || (askable && definition.name === "ask_user"));
+    // Offer comparison verification only after an actual comparison is in play.
+    // Other chats do not pay its schema cost on every inference.
+    const compareIndex = definitions.findIndex(tool => tool.name === "foundry_compare");
+    const compareTool = compareIndex >= 0 ? definitions.splice(compareIndex, 1)[0] : undefined;
     // Opening apps on the computer, and showing things on the right, are for
     // a chat you're in: never Drive, a routine or a turn nobody watches. The
     // assistant's list is cut here; a chat's stays whole and open and show
@@ -444,6 +450,8 @@ export class AgentEngine {
     const storedForget = themefy ? 0 : this.store.getForgetThrough(session.id);
     const forgetUpTo = themefy ? 0 : nextForgetThrough(history, storedForget, idleMs, inference.contextCapacity, this.cacheClock.coldAfterMs(inference));
     if (!themefy && forgetUpTo !== storedForget) this.store.setForgetThrough(session.id, forgetUpTo);
+    const comparisonPages = new Set<string>();
+    let comparisonReminders = 0;
     let round = 0, lastNoted = false, outputRecovery = false;
     // Reserve one status request after an allowance is exhausted.
     while (round <= maxModelRounds) {
@@ -451,7 +459,11 @@ export class AgentEngine {
       if (round === maxModelRounds) budgetReason ??= `Reached the configured ${maxModelRounds} model-round allowance`;
       if (totalToolCalls >= maxToolCalls) budgetReason ??= `Reached the configured ${maxToolCalls} tool-call allowance`;
       const finalizing = budgetReason !== undefined;
-      const { sent, deferrable } = deferring ? splitTools(definitions, inference.contextCapacity) : { sent: definitions, deferrable: [] };
+      const proof = this.options.comparisonProof?.status(turnId, comparisonPages);
+      const suppressUnverifiedAnswer = Boolean(proof?.missing.length);
+      const roundTools = compareTool && (suppressUnverifiedAnswer || proof?.evidence.length) && !hidden?.has(compareTool.name)
+        ? [...definitions, compareTool] : definitions;
+      const { sent, deferrable } = deferring ? splitTools(roundTools, inference.contextCapacity) : { sent: roundTools, deferrable: [] };
       this.turnDeferrable.set(turnId, { deferrable, sent: new Set(sent.map((definition) => definition.name)) });
       for (const key of this.turnDeferrable.keys()) { if (this.turnDeferrable.size <= 64) break; this.turnDeferrable.delete(key); }
       // The last request of a turn that ran out of its allowance keeps the
@@ -564,7 +576,7 @@ export class AgentEngine {
               if (visibleCharacters > streamLimits.turnCharacterLimit) throw new Error("Model output exceeded the turn limit");
               roundText += event.delta;
               const visible = noteFilter.push(event.delta);
-              if (visible) this.store.appendMessageDelta(turnId, visible);
+              if (visible && !suppressUnverifiedAnswer) this.store.appendMessageDelta(turnId, visible);
             } else if (event.type === "usage") {
               usageEventCount += 1;
               if (usageEventCount > 1) throw new Error("Provider stream emitted multiple usage events");
@@ -591,7 +603,7 @@ export class AgentEngine {
           }
           for (const call of assembled.values()) this.flushToolDraft(turnId, call, true);
           const held = noteFilter.end();
-          if (held) this.store.appendMessageDelta(turnId, held);
+          if (held && !suppressUnverifiedAnswer) this.store.appendMessageDelta(turnId, held);
           // A transport completion marker does not mean the model finished its
           // answer. Validate before settling the call or executing any tools.
           assertModelResponseComplete({ finishReason, outputTokens, maxOutputTokens: inference.maxOutputTokens,
@@ -690,6 +702,26 @@ export class AgentEngine {
 
       round += 1;
       if (assembled.size === 0) {
+        const finalProof = this.options.comparisonProof?.status(turnId, comparisonPages);
+        if (finalProof?.missing.length) {
+          const reason = `Foundry comparison unverified: ${finalProof.missing.join("; ")}. ${comparisonGuide}`;
+          if (!finalizing && comparisonReminders++ < 2) {
+            const reminder = { role: "user" as const, content: reason };
+            currentMessages.push(reminder);
+            this.store.appendModelMessage(turnId, reminder);
+            continue;
+          }
+          this.store.appendMessageDelta(turnId, reason);
+          this.store.appendModelMessage(turnId, {role: "assistant", content: reason});
+          this.closeCrew(turnId);
+          this.store.interruptTurn(turnId, reason);
+          return;
+        }
+        if (!finalizing && finalProof?.evidence.length) {
+          const receipt="\n\nVerified against Today\n"+finalProof.evidence.map(line=>"- "+line).join("\n");
+          roundText += receipt;
+          this.store.appendMessageDelta(turnId, receipt);
+        }
         if(themefy)throw new Error("Themefy ended without applying a theme. Your existing theme is unchanged; run /themefy to try again.");
         const answer = { role: "assistant" as const, content: roundText, ...(responses ? { responses } : {}) };
         this.store.appendModelMessage(turnId, answer);

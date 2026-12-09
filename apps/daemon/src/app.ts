@@ -1,3 +1,4 @@
+import { ComparisonProof } from "./foundry-compare.ts";
 import { loadProjectLook } from "./project-look.ts";
 import { previewFile, PreviewError } from "./file-preview.ts";
 import { collectDriveReview } from "./drive-review.ts";
@@ -423,6 +424,8 @@ export function createDaemonApp(options: {
   // Trying a page needs the app that renders it, like the look.
   const tryer = options.foundryTry ?? (lookWith ? electronTry(lookWith) : undefined);
   if (tryer) tools.register(foundryTryTool(store, tryer));
+  const comparisonProof = new ComparisonProof(store, look, tryer);
+  tools.register(comparisonProof.tool());
   // Built like the mockup (pass 241 A): a build beside the option it follows.
   tools.register(foundryBuiltTool(store, look));
   // Seeing the app being built: the same hidden window, opened on a local address.
@@ -578,6 +581,7 @@ export function createDaemonApp(options: {
     options.systemPrompt,
     options.contextPlanner,
     {
+      comparisonProof,
       providerFirstEventTimeoutMs: options.providerFirstEventTimeoutMs,
       providerRequestTimeoutMs: options.providerRequestTimeoutMs,
       providerEventLimit: options.providerEventLimit,

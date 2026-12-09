@@ -61,6 +61,13 @@ export function readArtifact(store: DemesneStore, artifact: ImageArtifact, previ
   return readFile(join(artifactRoot(store), `${artifact.sha256}.${preview ? "png" : "original"}`));
 }
 
+/** Hash decoded pixels so PNG metadata and compression cannot distinguish identical previews. */
+export async function renderedPixels(png: string): Promise<string> {
+  const { data, info } = await sharp(Buffer.from(png, "base64"), { limitInputPixels: 40_000_000 })
+    .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return createHash("sha256").update(`${info.width}x${info.height}:`).update(data).digest("hex");
+}
+
 /** An SVG drawn to PNG (agent socials: an agent's face as the picture model's reference). */
 export function svgToPng(svg: string, size: number, height = size): Promise<Buffer> {
   return sharp(Buffer.from(svg), { density: 300 }).resize(size, height).png().toBuffer();

@@ -1011,8 +1011,18 @@ func screenMap(_ command: [String: Any]) throws -> [String: Any] {
           "windows": windows, "in_front": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""]
 }
 
+/// A locked Mac shows the login window over everything and reports no
+/// displays, so say that instead of "no window" or "no display".
+func screenLocked() -> Bool {
+  guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+  return (session["CGSSessionScreenIsLocked"] as? Bool) ?? ((session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false)
+}
+
 func handle(_ command: [String: Any]) throws -> [String: Any] {
   let action = command["do"] as? String ?? ""
+  if action != "access" && action != "sign" && screenLocked() {
+    throw Fail(message: "LOCKED: the Mac is locked, so nothing on it can be seen or used; ask the person to unlock it")
+  }
   switch action {
   case "access":
     let ask = command["ask"] as? Bool ?? false

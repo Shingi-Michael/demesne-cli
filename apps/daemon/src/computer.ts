@@ -175,7 +175,11 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
     options.stopTurn(held.turnId);
   });
 
-  const fail = (reply: HandsReply, hint: string) => { if (typeof reply.error === "string") throw toolError("COMPUTER", reply.error.slice(0, 400), hint); return reply; };
+  const fail = (reply: HandsReply, hint: string) => {
+    if (typeof reply.error === "string" && reply.error.startsWith("LOCKED: ")) throw toolError("LOCKED", reply.error.slice(8, 400), "stop using the computer and ask the person to unlock their Mac, then try again");
+    if (typeof reply.error === "string") throw toolError("COMPUTER", reply.error.slice(0, 400), hint);
+    return reply;
+  };
 
   async function lookAt(app: string, sessionId: string, signal: AbortSignal, choose?: number): Promise<{ text: Record<string, unknown>; png: Uint8Array }> {
     if (choose !== undefined) picked.set(sessionId, app.toLowerCase());

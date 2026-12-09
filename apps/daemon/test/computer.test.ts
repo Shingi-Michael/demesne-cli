@@ -14,6 +14,7 @@ function fakeMac() {
     settleMs: 1,
     call: async (command) => {
       calls.push(command);
+      if (command.app === "Locked") return { error: "LOCKED: the Mac is locked, so nothing on it can be seen or used; ask the person to unlock it" };
       if (command.do === "access") return { screen: true, accessibility: true };
       if (command.do === "look") return { app: "TextEdit", title: "Notes", window: 42, front: false, x: 100, y: 50, width: 800, height: 600, outline: ["[1] button \"Save\"", "[2] text area"],
         windows: ["1 window \"Notes\" (this one)", "2 window \"Todo\""], sheet: command.window === 2 };
@@ -190,4 +191,9 @@ test("a look lists the app's windows; window N is used until another is picked; 
   await run(tool, { app: "TextEdit", action: "key", keys: "return" });
   expect(mac.calls.at(-1)).toMatchObject({ do: "look", same: true });
   expect(() => parseComputer({ app: "TextEdit", action: "click", element: 1, window: 2 })).toThrow("only look takes window");
+});
+
+test("a locked Mac says so instead of no window", async () => {
+  const tool = computerTool(fakeMac().driver, options);
+  await expect(run(tool, { app: "Locked", action: "look" })).rejects.toThrow("the Mac is locked");
 });

@@ -82,3 +82,11 @@ test("a picked style is written as lines a person can read, with its exact value
   ]);
   expect(styleLines(stylesOf(page(THREE))!.styles[0]!)[2]).toBe("- Type: Inter throughout");
 });
+
+test("only option attributes identify variants, including unquoted and mixed-case attributes", () => {
+  const source = `<!-- <section data-option="comment"> --><style>[data-option="css"]{}</style>
+    <script>const selector = '[data-option="js"]'</script>
+    <p title="find [data-option='attribute']">look for data-option="prose"</p>
+    <section DATA-OPTION=Today></section><section data-option='A > B'></section>`;
+  expect(optionNames(source)).toEqual(["Today", "A > B"]);
+});

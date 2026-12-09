@@ -116,10 +116,21 @@ export function optionNames(source: string): string[] {
   const body = source.replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
   if (/<d-review\b/i.test(body)) return [];
   // A page of styles (pass 246 A): each style is an option, drawn alone the same way.
-  const styles = styleNames(source);
+  const styles = styleNames(body);
   if (styles.length) return styles;
-  return [...body.matchAll(/\bdata-option\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((match) => (match[1] ?? match[2] ?? "").trim())
-    .filter(Boolean);
+  const names: string[] = [];
+  // Read attributes of opening tags. Selectors in prose, inline handlers or
+  // other attribute values are references to variants, not new panels.
+  for (const tag of body.matchAll(/<[a-z][\w:-]*(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi)) {
+    const attrs = tag[1]!.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g);
+    for (const [, key, double, single, bare] of attrs) {
+      if (key?.toLowerCase() !== "data-option") continue;
+      const name = (double ?? single ?? bare ?? "").trim();
+      if (name) names.push(name);
+      break;
+    }
+  }
+  return names;
 }
 /// The option a name picks: the one it names exactly or starts with, as "B" picks "B · Yearly first".
 export function pickOption(all: readonly string[], asked: string): number {

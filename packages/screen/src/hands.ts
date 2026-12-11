@@ -240,6 +240,20 @@ func frontWindow(_ pid: pid_t) -> AXUIElement? {
   return nil
 }
 
+/// A button inside an element by its title (any of the given, ignoring case).
+func buttonTitled(_ root: AXUIElement, _ titles: [String]) -> AXUIElement? {
+  var found: AXUIElement?
+  var seen = 0
+  func walk(_ e: AXUIElement, _ depth: Int) {
+    if found != nil || depth > 8 || seen > 800 { return }
+    seen += 1
+    if text(e, kAXRoleAttribute) == "AXButton" && titles.contains(text(e, kAXTitleAttribute).lowercased()) { found = e; return }
+    for kid in (attribute(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(kid, depth + 1) }
+  }
+  walk(root, 0)
+  return found
+}
+
 /// The window each app was last looked at in.
 var lookedWindow: [pid_t: AXUIElement] = [:]
 
@@ -668,9 +682,12 @@ func pressKeys(_ hand: Hand, _ combo: String) throws -> [String] {
       // default button; from behind, press those buttons themselves.
       if held.isEmpty, let window = lookedWindow[hand.pid] ?? frontWindow(hand.pid), let sheet = sheetOf(window) {
         let which = ["escape": kAXCancelButtonAttribute, "esc": kAXCancelButtonAttribute, "return": kAXDefaultButtonAttribute, "enter": kAXDefaultButtonAttribute][word]
-        if let name = which, let b = attribute(sheet, name), CFGetTypeID(b) == AXUIElementGetTypeID(),
-           AXUIElementPerformAction(b as! AXUIElement, kAXPressAction as CFString) == .success {
-          hows.append("sheet button \"\(text(b as! AXUIElement, kAXTitleAttribute))\""); pause(0.05); continue
+        var button: AXUIElement?
+        if let name = which, let b = attribute(sheet, name), CFGetTypeID(b) == AXUIElementGetTypeID() { button = (b as! AXUIElement) }
+        // Many sheets (TextEdit's Save) don't name their Cancel button; find it by its title.
+        if button == nil && which == kAXCancelButtonAttribute { button = buttonTitled(sheet, ["cancel", "abbrechen", "annuleren", "annuler", "cancelar", "annulla"]) }
+        if let b = button, AXUIElementPerformAction(b, kAXPressAction as CFString) == .success {
+          hows.append("sheet button \"\(text(b, kAXTitleAttribute))\""); pause(0.05); continue
         }
       }
       let own = ["return": "AXConfirm", "enter": "AXConfirm", "escape": "AXCancel", "esc": "AXCancel"]

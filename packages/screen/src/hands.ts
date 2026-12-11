@@ -240,6 +240,9 @@ func frontWindow(_ pid: pid_t) -> AXUIElement? {
   return nil
 }
 
+/// The window each app was last looked at in.
+var lookedWindow: [pid_t: AXUIElement] = [:]
+
 /// Every window of the app, front to back, as the app lists them.
 func windowsOf(_ pid: pid_t) -> [AXUIElement] {
   let app = AXUIElementCreateApplication(pid)
@@ -284,6 +287,7 @@ let KINDS: [String: String] = [
   "AXLink": "link", "AXSlider": "slider", "AXDisclosureTriangle": "disclosure", "AXIncrementor": "stepper",
   "AXMenuItem": "menu item", "AXRow": "row", "AXCell": "cell", "AXTab": "tab", "AXColorWell": "colour",
   "AXDateField": "date field", "AXSearchField": "search field", "AXSegmentedControl": "segments",
+  "AXDockItem": "dock item",
 ]
 var outlines: [pid_t: [AXUIElement]] = [:]
 var windowFrames: [pid_t: CGRect] = [:]
@@ -660,6 +664,15 @@ func pressKeys(_ hand: Hand, _ combo: String) throws -> [String] {
         if (attribute(item, kAXEnabledAttribute) as? Bool) == false { throw Dimmed() }
         if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { hows.append("menu \"\(text(item, kAXTitleAttribute))\""); pause(0.05); continue }
       }
+      // A sheet answers Escape with its Cancel button and Return with its
+      // default button; from behind, press those buttons themselves.
+      if held.isEmpty, let window = lookedWindow[hand.pid] ?? frontWindow(hand.pid), let sheet = sheetOf(window) {
+        let which = ["escape": kAXCancelButtonAttribute, "esc": kAXCancelButtonAttribute, "return": kAXDefaultButtonAttribute, "enter": kAXDefaultButtonAttribute][word]
+        if let name = which, let b = attribute(sheet, name), CFGetTypeID(b) == AXUIElementGetTypeID(),
+           AXUIElementPerformAction(b as! AXUIElement, kAXPressAction as CFString) == .success {
+          hows.append("sheet button \"\(text(b as! AXUIElement, kAXTitleAttribute))\""); pause(0.05); continue
+        }
+      }
       let own = ["return": "AXConfirm", "enter": "AXConfirm", "escape": "AXCancel", "esc": "AXCancel"]
       if held.isEmpty, let action = own[word], focusedPerform(hand.pid, action) { hows.append(word); continue }
     }
@@ -875,6 +888,18 @@ func borrow(_ app: NSRunningApplication) {
   }
 }
 
+/// Keys and typed text go to the app's focused window, so make the window
+/// Demesne last looked at the focused one (raised within the app only; the
+/// app itself stays where it is).
+func aimAt(_ pid: pid_t) {
+  guard let w = lookedWindow[pid], frameOf(w) != nil, text(w, kAXRoleAttribute) == "AXWindow" else { return }
+  if let now = frontWindow(pid), CFEqual(now, w) { return }
+  _ = AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+  _ = AXUIElementSetAttributeValue(w, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+  _ = AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+  pause(0.08)
+}
+
 /// The hand for a command. In the background it needs the window from the
 /// last look; an app whose window couldn't be found by number is used in front.
 func handFor(_ app: NSRunningApplication, _ command: [String: Any]) throws -> Hand {
@@ -883,12 +908,12 @@ func handFor(_ app: NSRunningApplication, _ command: [String: Any]) throws -> Ha
   guard let id = windowIds[pid] else { throw Fail(message: "look at \(app.localizedName ?? "the app") first") }
   if id == 0 { front = true }
   if front { borrow(app) }
+  aimAt(pid)
   return Hand(pid: pid, window: id, front: front)
 }
 
 // ── Commands ────────────────────────────────────────────────────────────
 
-var lookedWindow: [pid_t: AXUIElement] = [:]
 
 /// The window to look at: one picked from the list by number, the one
 /// looked at last (same), else the app's focused window.

@@ -292,8 +292,9 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
         did = `selected "${args.text!.slice(0, 60)}"${where({})}`;
       } else if (args.action === "key") {
         const reply = fail(await driver.call({ ...base, do: "key", keys: args.keys }, signal), "use names like cmd+s, return, tab, escape, up");
-        const menus = Array.isArray(reply.how) ? (reply.how as unknown[]).map(String).filter((how) => how.startsWith("menu ")) : [];
-        did = `pressed ${args.keys}${menus.length ? ` (through the app's ${menus.join(", ")})` : ""}${where(reply)}`;
+        const hows = Array.isArray(reply.how) ? (reply.how as unknown[]).map(String) : [];
+        const menus = hows.filter((how) => how.startsWith("menu ")), sheet = hows.filter((how) => how.startsWith("sheet button "));
+        did = `pressed ${args.keys}${menus.length ? ` (through the app's ${menus.join(", ")})` : ""}${sheet.length ? ` (the sheet's ${sheet.map((how) => how.slice(6)).join(", ")})` : ""}${where(reply)}`;
       } else if (args.action === "scroll") {
         const look = looks.get(sessionId);
         const at = args.x !== undefined ? toScreen(args.x, args.y!) : look && look.app === args.app.toLowerCase() ? toScreen(look.width / 2, look.height / 2) : toScreen(-1, -1);

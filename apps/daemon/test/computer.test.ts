@@ -22,7 +22,7 @@ function fakeMac() {
       if (command.do === "screen") return { display: 1, displays: [{}, {}], x: 0, y: 0, width: 1600, height: 1000, in_front: "Finder",
         windows: [{ app: "CoreServicesUIAgent", title: "", layer: 8, x: 600, y: 300, width: 400, height: 200 }, { app: "TextEdit", title: "Notes", layer: 0, x: 100, y: 50, width: 800, height: 600 }] };
       if (command.do === "type") return { typed: true, how: command.front ? "keys" : "inserted", front: command.front === true };
-      if (command.do === "key") return { pressed: true, how: command.front ? ["keys"] : ["menu \"Save…\""], front: command.front === true };
+      if (command.do === "key") return { pressed: true, how: command.front ? ["keys"] : command.keys === "escape" ? ["sheet button \"Cancel\""] : ["menu \"Save…\""], front: command.front === true };
       if (command.do === "press") return { how: "pressed" };
       if (command.do === "click" && Number(command.x) > 2000) return { error: "that point is over Finder, not TextEdit" };
       return { ok: true };
@@ -188,7 +188,8 @@ test("a look lists the app's windows; window N is used until another is picked; 
   const second = JSON.parse((await run(tool, { app: "TextEdit", action: "look", window: 2 })).text) as { sheet?: string };
   expect(mac.calls.at(-1)).toMatchObject({ do: "look", window: 2 });
   expect(second.sheet).toContain("sheet is open");
-  await run(tool, { app: "TextEdit", action: "key", keys: "return" });
+  const escaped = JSON.parse((await run(tool, { app: "TextEdit", action: "key", keys: "escape" })).text) as { did: string };
+  expect(escaped.did).toBe("pressed escape (the sheet's button \"Cancel\")");
   expect(mac.calls.at(-1)).toMatchObject({ do: "look", same: true });
   expect(() => parseComputer({ app: "TextEdit", action: "click", element: 1, window: 2 })).toThrow("only look takes window");
 });

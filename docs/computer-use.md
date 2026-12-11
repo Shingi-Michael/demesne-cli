@@ -5,6 +5,9 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 ## How it works
 
 - **Every call names its app.** Each call comes back with a picture of that app's front window and a numbered outline of its controls, read through macOS Accessibility.
+- **It opens and switches apps.** `open` starts an app that isn't running (with `open -g`, so it starts behind your windows), asks a running app with no window for one, and waits up to 15 seconds for it. With `in_front` it switches to the app instead.
+- **It can see the whole screen.** `screen` (no app needed) is a picture of a whole display plus a list of every window on it, front to back, by app: system alerts, the Dock, menu bar extras and other apps included. It is for finding things. To act in one, the model looks at that app by name. Seeing the whole screen is asked for on its own (`computer:screen`), because it shows every app at once.
+- **Other windows and sheets.** A look lists the app's windows when it has more than one; `look` with `window: N` works in another, and later actions stay there. When a sheet (Save, Print, an alert) hangs off the window, the look goes to the sheet, because the window takes nothing else until it is answered. Apps without windows, like the Dock, are looked at through their first part on screen.
 - **It uses numbers before points.** `click` with an `element` number presses that control directly, so your pointer doesn't move. For things the outline lacks, the model clicks a point in the picture. The picture is scaled to the window's size in points, so a point in the picture lands on the same spot on the screen.
 - **Its own pointer.** Demesne doesn't take your mouse. It sends its clicks, scrolls and drags straight to the app's process with `CGEvent.postToPid`, aimed at the app's window by number, and an arrow of its own (rounded, frosted silver, pass 285 B) glides to each spot in 120 ms, leaning into the move and dipping on each click, so you can see where it acts. Your pointer stays where you left it, and the app can stay behind your other windows.
 - **Clicks from behind.** Mac apps ignore mouse clicks sent straight to them while they're in the background (seen with TextEdit). So a click from behind asks the control under that point to act itself, through Accessibility: a button is pressed, a text field gets its cursor at that spot. Where nothing there can act that way, the model clicks again with `in_front`.
@@ -45,6 +48,10 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 - [Anthropic computer use tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool): the look, act, look loop and screenshot scaling
 - [OpenAI computer use guide](https://developers.openai.com/api/docs/guides/tools-computer-use)
 - [Codex computer use](https://learn.chatgpt.com/docs/computer-use): Always allow and background use
+- [Apple: NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace): finding, opening and activating apps
+- [`open` man page](https://ss64.com/mac/open.html): `-a` by app name, `-g` to open in the background
+- [Apple: CGWindowListCopyWindowInfo](https://developer.apple.com/documentation/coregraphics/1455137-cgwindowlistcopywindowinfo): the list of every window on screen, with its owner and layer
+- [Apple: Sheets (Human Interface Guidelines)](https://developer.apple.com/design/human-interface-guidelines/sheets): why a sheet blocks its window until answered
 - [Apple: AXUIElement](https://developer.apple.com/documentation/applicationservices/axuielement_h): reading and pressing controls
 - [Apple: CGEvent](https://developer.apple.com/documentation/coregraphics/cgevent): mouse and key events
 - [Apple: CGEvent.postToPid](https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)): sending an event to one app instead of the whole system

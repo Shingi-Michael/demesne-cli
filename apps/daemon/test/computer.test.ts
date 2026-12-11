@@ -14,15 +14,21 @@ function fakeMac() {
     settleMs: 1,
     call: async (command) => {
       calls.push(command);
+      if (command.app === "Locked") return { error: "LOCKED: the Mac is locked, so nothing on it can be seen or used; ask the person to unlock it" };
       if (command.do === "access") return { screen: true, accessibility: true };
-      if (command.do === "look") return { app: "TextEdit", title: "Notes", window: 42, front: false, x: 100, y: 50, width: 800, height: 600, outline: ["[1] button \"Save\"", "[2] text area"] };
+      if (command.do === "look") return { app: "TextEdit", title: "Notes", window: 42, front: false, x: 100, y: 50, width: 800, height: 600, outline: ["[1] button \"Save\"", "[2] text area"],
+        windows: ["1 window \"Notes\" (this one)", "2 window \"Todo\""], sheet: command.window === 2 };
+      if (command.do === "open") return command.app === "Nowhere" ? { error: "there's no app called Nowhere on this Mac" } : { started: true, window: command.app !== "Empty", app: command.app, front: command.front === true };
+      if (command.do === "screen") return { display: 1, displays: [{}, {}], x: 0, y: 0, width: 1600, height: 1000, in_front: "Finder",
+        windows: [{ app: "CoreServicesUIAgent", title: "", layer: 8, x: 600, y: 300, width: 400, height: 200 }, { app: "TextEdit", title: "Notes", layer: 0, x: 100, y: 50, width: 800, height: 600 }] };
       if (command.do === "type") return { typed: true, how: command.front ? "keys" : "inserted", front: command.front === true };
-      if (command.do === "key") return { pressed: true, how: command.front ? ["keys"] : ["menu \"Save…\""], front: command.front === true };
+      if (command.do === "key") return { pressed: true, how: command.front ? ["keys"] : command.keys === "escape" ? ["sheet button \"Cancel\""] : ["menu \"Save…\""], front: command.front === true };
       if (command.do === "press") return { how: "pressed" };
       if (command.do === "click" && Number(command.x) > 2000) return { error: "that point is over Finder, not TextEdit" };
       return { ok: true };
     },
     picture: async (bounds, _signal, window) => { pictures.push(window); return { png: new Uint8Array([1, 2]), width: bounds.width / 2, height: bounds.height / 2, scale: 0.5 }; },
+    display: async (display, bounds) => { pictures.push({ display }); return { png: new Uint8Array([3]), width: bounds.width / 2, height: bounds.height / 2, scale: 0.5 }; },
     onStop: (listener) => { stop = listener; },
   };
   return { driver, calls, pictures, stop: (by = "esc") => stop?.(by) };
@@ -137,4 +143,58 @@ test("bad input is refused with a hint", () => {
   expect(() => parseComputer({ app: "TextEdit", action: "click" })).toThrow("element or x and y");
   expect(() => parseComputer({ app: "TextEdit", action: "drag", x: 1, y: 1 })).toThrow("to_x");
   expect(() => parseComputer({ app: "/Applications/x", action: "look" })).toThrow("application's name");
+});
+
+test("open starts the app behind your windows, or switches to it", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  const opened = JSON.parse((await run(tool, { app: "TextEdit", action: "open" })).text) as { did: string; outline: string; next: string };
+  expect(opened.did).toBe("started TextEdit behind your windows");
+  expect(opened.outline).toContain("[1]");
+  expect(opened.next).not.toContain("in_front: true");
+  expect(mac.calls.slice(-2).map((call) => call.do)).toEqual(["open", "look"]);
+  const front = JSON.parse((await run(tool, { app: "TextEdit", action: "open", in_front: true })).text) as { did: string };
+  expect(front.did).toBe("started TextEdit and brought it to the front");
+  await expect(run(tool, { app: "Nowhere", action: "open" })).rejects.toThrow("no app called");
+  await expect(run(tool, { app: "Empty", action: "open" })).rejects.toThrow("no window open yet");
+  // A browser may be opened to be looked at; a password app never.
+  await run(tool, { app: "Safari", action: "open" });
+  await expect(run(tool, { app: "1Password", action: "open" })).rejects.toThrow("never uses");
+});
+
+test("screen shows the whole display and lists every window by app; it is asked for on its own", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  expect(computerAppKey({ action: "screen" })).toBe("screen");
+  expect(tool.permission({ action: "screen" })?.summary).toBe("See your whole screen");
+  const result = await run(tool, { action: "screen" });
+  const text = JSON.parse(result.text) as { windows: string; displays: string; picture_size: { width: number } };
+  expect(text.windows).toContain("CoreServicesUIAgent at 300,150 size 200×100 (floats above apps");
+  expect(text.windows).toContain("TextEdit \"Notes\" at 50,25 size 400×300");
+  expect(text.displays).toContain("2 displays");
+  expect(mac.pictures.at(-1)).toEqual({ display: 1 });
+  expect(mac.calls.find((call) => call.do === "sign")).toMatchObject({ app: "your screen" });
+  // Points from the screen picture aren't used for acting: look at the app first.
+  await expect(run(tool, { app: "TextEdit", action: "click", x: 10, y: 10 })).rejects.toThrow("look first");
+  expect(() => parseComputer({ action: "screen", x: 1 })).toThrow("only display");
+  expect(() => parseComputer({ app: "TextEdit", action: "look", display: 2 })).toThrow("only screen");
+});
+
+test("a look lists the app's windows; window N is used until another is picked; a sheet is looked at", async () => {
+  const mac = fakeMac();
+  const tool = computerTool(mac.driver, options);
+  const first = JSON.parse((await run(tool, { app: "TextEdit", action: "look" })).text) as { windows: string };
+  expect(first.windows).toContain("2 window \"Todo\"");
+  const second = JSON.parse((await run(tool, { app: "TextEdit", action: "look", window: 2 })).text) as { sheet?: string };
+  expect(mac.calls.at(-1)).toMatchObject({ do: "look", window: 2 });
+  expect(second.sheet).toContain("sheet is open");
+  const escaped = JSON.parse((await run(tool, { app: "TextEdit", action: "key", keys: "escape" })).text) as { did: string };
+  expect(escaped.did).toBe("pressed escape (the sheet's button \"Cancel\")");
+  expect(mac.calls.at(-1)).toMatchObject({ do: "look", same: true });
+  expect(() => parseComputer({ app: "TextEdit", action: "click", element: 1, window: 2 })).toThrow("only look takes window");
+});
+
+test("a locked Mac says so instead of no window", async () => {
+  const tool = computerTool(fakeMac().driver, options);
+  await expect(run(tool, { app: "Locked", action: "look" })).rejects.toThrow("the Mac is locked");
 });

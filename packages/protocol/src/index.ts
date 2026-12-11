@@ -1311,6 +1311,8 @@ export function openAppKey(input: unknown): string | null {
 /// "Always" covers that app and nothing else.
 export function computerAppKey(input: unknown): string | null {
   const args = parseRuleArguments(input);
+  // The whole-screen look sees every app, so it is asked for on its own.
+  if (args.action === "screen") return "screen";
   const app = typeof args.app === "string" ? args.app.trim().toLowerCase() : "";
   return app || null;
 }

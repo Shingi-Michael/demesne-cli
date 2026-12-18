@@ -159,7 +159,10 @@ test("an app-started daemon finds Codex from npm or Homebrew, and gives it node 
     // Not on PATH (Bun.which finds nothing for this name), but in ~/.npm-global/bin.
     const saved = Bun.which;
     (Bun as { which: typeof Bun.which }).which = () => null;
-    try { expect(new AgentCli(join(directory, "data"), { home }).agents().find((agent) => agent.id === "codex")?.path).toBe(join(bin, "codex")); }
+    // Only the folders under the fake home: a real /opt/homebrew/bin/codex
+    // on this machine would be found first.
+    const dirs = toolDirs(home, "darwin").filter((dir) => dir.startsWith(home));
+    try { expect(new AgentCli(join(directory, "data"), { home, dirs }).agents().find((agent) => agent.id === "codex")?.path).toBe(join(bin, "codex")); }
     finally { (Bun as { which: typeof Bun.which }).which = saved; }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

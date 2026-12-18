@@ -51,13 +51,19 @@ export function personalFilesTool(folders: Record<string, string>): AgentTool {
   };
 }
 
+/// The home folder's real path, so a home reached through a symlink (macOS's
+/// /var is /private/var) still counts as the whole home folder.
+function realHome(): string {
+  try { return realpathSync(homedir()); } catch { return homedir(); }
+}
+
 /// Resolves a path the model wrote to a real path inside `root`, refusing
 /// anything that could lead out of it: absolute paths, `..`, and symlinks
 /// (shortcuts) at any step.
 export function resolveInside(root: string, input: string): string {
   const realRoot = realpathSync(root);
   if (!lstatSync(realRoot).isDirectory()) throw toolError("NOT_A_FOLDER", "the shared folder isn't a folder", "check the config");
-  if (realRoot === parse(realRoot).root || realRoot === homedir()) throw toolError("TOO_BROAD", "a whole drive or home folder can't be shared", "share a narrower folder in the config");
+  if (realRoot === parse(realRoot).root || realRoot === realHome()) throw toolError("TOO_BROAD", "a whole drive or home folder can't be shared", "share a narrower folder in the config");
   if (input.includes("\0") || isAbsolute(input) || /^[a-z]:/i.test(input)) throw toolError("OUTSIDE", `${input} isn't inside the folder`, "use a path relative to the folder");
   const parts = input.split(/[\\/]/).filter((part) => part !== "" && part !== ".");
   if (parts.some((part) => part === "..")) throw toolError("OUTSIDE", `${input} leads out of the folder`, "use a path relative to the folder");

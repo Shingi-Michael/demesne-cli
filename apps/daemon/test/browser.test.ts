@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolTarget } from "@demesne/workbench/history.ts";
@@ -196,7 +196,8 @@ test("you can take the page any time: the model's next step waits, then hears th
 });
 
 test("tabs, requests, styles and uploads say what they need, and an upload takes only project files", async () => {
-  const project = mkdtempSync(join(tmpdir(), "demesne-upload-"));
+  // Uploads are given by real path; on macOS the temp folder is under a symlink (/var is /private/var).
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "demesne-upload-")));
   try {
     mkdirSync(join(project, "assets"));
     writeFileSync(join(project, "assets", "photo.png"), "png");

@@ -100,7 +100,7 @@ const thoughtFinish = new Promise<void>(resolve => { finishThought = resolve; })
 let round = 0, release: (() => void) | undefined;
 let failSuggestions = false, offerIdeas = false;
 // The plan's usage windows the stand-in provider reports.
-let smokeLimits: import("@demesne/protocol").PlanLimits[] = [];
+let smokeLimits: import("../packages/protocol/src/index.ts").PlanLimits[] = [];
 const gate = new Promise<void>(done => { release = done; });
 const f = await fixture({
   providerId: "test", modelId: "desktop-test", contextCapacity: 262144, maxOutputTokens: 1024,
@@ -377,13 +377,13 @@ const git = (...values: string[]) => execFileSync("git", ["-C", f.workspace, ...
 git("init", "-q", "-b", "master"); git("add", ".");
 git("-c", "user.name=Desktop Test", "-c", "user.email=test@example.com", "commit", "-qm", "Fixture baseline");
 
-let desktop: ElectronApplication | undefined, page: Page;
+let desktop: ElectronApplication | undefined, page!: Page;
 let log = "";
-async function until<T>(check: () => Promise<T>, label: string, timeout = 15_000): Promise<T> {
+async function until<T>(check: () => Promise<T>, label: string, timeout = 15_000): Promise<NonNullable<T>> {
   const deadline = Date.now() + timeout;
   let lastError: unknown;
   while (Date.now() < deadline) {
-    try { const value = await check(); if (value) return value; } catch (error) { lastError = error; }
+    try { const value = await check(); if (value) return value as NonNullable<T>; } catch (error) { lastError = error; }
     await Bun.sleep(100);
   }
   throw new Error(`${label} did not settle: ${String(lastError ?? "condition false")}\n${log}`);
@@ -446,7 +446,8 @@ async function open(workspace = false, welcome = false, extraEnv: Record<string,
   assert.equal(await page.locator("#composer-talk").isVisible(), process.platform === "darwin", "Talk (the Mac's Dictation) is in the Mac app only");
   assert.equal(await page.evaluate(() => typeof (window as any).require), "undefined", "No Node in the renderer");
   assert.equal(await page.evaluate(() => typeof (window as any).process), "undefined", "No process or environment in the renderer");
-  const isolation = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getLastWebPreferences());
+  // getLastWebPreferences is in Electron but not in its type declarations.
+  const isolation = await desktop.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0]!.webContents as unknown as { getLastWebPreferences(): Electron.WebPreferences }).getLastWebPreferences());
   assert(isolation.sandbox && isolation.contextIsolation && !isolation.nodeIntegration && !isolation.webviewTag);
   if (process.platform === "linux") {
     assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isMenuBarVisible()), false, "Linux has no visible native menu bar");
@@ -551,13 +552,13 @@ try {
   assert.deepEqual(await evaluate<string[]>("return [...document.querySelectorAll('#cards > .card')].map(card => card.dataset.card);"), ["where"], "a chat that uses no card has only Where on the right");
   // Native notifications: record them in the main process, and look away from the window.
   // The Dock's working bar: record what the window sets.
-  await desktop.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!; (globalThis as any).progress = []; w.setProgressBar = (value: number) => { (globalThis as any).progress.push(value); }; });
-  await desktop.evaluate(({ Notification }) => { (globalThis as any).banners = []; Notification.isSupported = () => true; Notification.prototype.show = function () { (globalThis as any).banners.push({ title: this.title, body: this.body, actions: this.actions.map(action => action.text) }); }; });
+  await desktop!.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!; (globalThis as any).progress = []; w.setProgressBar = (value: number) => { (globalThis as any).progress.push(value); }; });
+  await desktop!.evaluate(({ Notification }) => { (globalThis as any).banners = []; Notification.isSupported = () => true; Notification.prototype.show = function () { (globalThis as any).banners.push({ title: this.title, body: this.body, actions: this.actions.map(action => action.text) }); }; });
   await page.evaluate(() => { document.hasFocus = () => false; });
   await type(prompt);
   await until(() => evaluate<boolean>("return Array.from(document.querySelectorAll('#approval .approval-row')).some(element => element.textContent.includes(arguments[0]));", ["Edit"]), "file approval visible");
-  await until(() => desktop.evaluate(() => (globalThis as any).banners as { body: string }[]).then(banners => banners.some(banner => banner.body.startsWith("Wants to edit"))), "an unfocused waiting approval sends a native notification");
-  assert.deepEqual((await desktop.evaluate(() => (globalThis as any).banners as { body: string; actions: string[] }[])).find(banner => banner.body.startsWith("Wants to edit"))!.actions, ["Allow once", "Deny"], "the approval's banner can answer it");
+  await until(() => desktop!.evaluate(() => (globalThis as any).banners as { body: string }[]).then(banners => banners.some(banner => banner.body.startsWith("Wants to edit"))), "an unfocused waiting approval sends a native notification");
+  assert.deepEqual((await desktop!.evaluate(() => (globalThis as any).banners as { body: string; actions: string[] }[])).find(banner => banner.body.startsWith("Wants to edit"))!.actions, ["Allow once", "Deny"], "the approval's banner can answer it");
   await page.evaluate(() => { delete (document as any).hasFocus; });
   await capture("02-file-approval");
   // New chat lands on Home as Just a chat; the where word under the

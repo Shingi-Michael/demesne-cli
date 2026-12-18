@@ -7,11 +7,12 @@ const renderStart = live.indexOf("function renderPage() {"), renderEnd = live.in
 if (renderStart < 0 || renderEnd < renderStart) throw new Error("Missing production page renderer");
 const renderScript = new Bun.Transpiler({ loader: "ts" }).transformSync(`
 const GoogleAIForm = window.GoogleAIForm;
-let foundryStagesStop = null, foundryNotesWatch = null;
+let foundryStagesStop = null, foundryNotesWatch = null, foundryErrorsWatch = null, foundrySitesWatch = null;
 let pageOpen = 'settings', state = { workspace: '/fixture', processes: [], runs: [], approvals: [], questions: [] }, googleAIForm = null, revision = 0;
 const el = id => document.getElementById(id), follow = false, stepOpen = new Set(), overlay = null, currentMode = () => 'ask';
 ${live.slice(live.indexOf("function clearGoogleAIForm()"), live.indexOf('window.addEventListener("pagehide", clearGoogleAIForm);'))}
 function renderSettingsNav() {}
+function syncFoundryWide() {}
 function settingsView() { return {}; }
 function settingsPage() { return '<p>Revision '+revision+'</p>'+(window.anthropic ? '<div data-anthropic-provider="new:anthropic"></div>' : '<div data-google-provider="new:google"></div>'); }
 ${live.slice(live.indexOf("const recentRequests:"), live.indexOf("function notice("))}

@@ -2372,7 +2372,8 @@ function startApp(
   server: Bun.Server<unknown>;
   url: URL;
 } {
-  const app = createDaemonApp({ databasePath, processor, allowlistPath, ...providerLimits });
+  // No Mac computer tool: these tests count the tools and their tokens, which must be the same on every OS.
+  const app = createDaemonApp({ databasePath, processor, allowlistPath, computer: false, ...providerLimits });
   const server = Bun.serve({ port: 0, fetch: app.fetch });
   apps.push(app);
   servers.push(server);

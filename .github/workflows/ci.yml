@@ -69,3 +69,19 @@ jobs:
       # Read more: https://bun.com/docs/cli/test
       - name: Unit Tests
         run: HOME=$(mktemp -d) bun test --parallel
+      # The .dom.test files draw the real renderer in headless Chromium
+      # through Playwright, so they're opt-in (DEMESNE_DOM_TESTS=1). They
+      # run here rather than in their own job: Actions bills each job
+      # rounded up to the minute, and a second job would repeat checkout
+      # and bun install. The headless shell is all they launch, and the
+      # browsers live outside HOME, which the tests replace. Read more:
+      # https://playwright.dev/docs/browsers
+      - name: Install Chromium for the DOM tests
+        run: bunx playwright install --with-deps --only-shell chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+      - name: DOM Tests
+        run: HOME=$(mktemp -d) bun test --parallel .dom.test
+        env:
+          DEMESNE_DOM_TESTS: "1"
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright

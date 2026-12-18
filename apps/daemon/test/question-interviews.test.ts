@@ -29,11 +29,12 @@ function processor(batched=false) {
     yield{type:"finish",reason:"tool_calls"};
   }};return{provider,seen,offered};
 }
+// No Mac computer tool: the offered tools must be the same on every OS.
 function fixture(options:{timeout?:number;batched?:boolean}={}) {
   const root=mkdtempSync(join(tmpdir(),"demesne-interview-"));roots.push(root);
   const workspace=join(root,"workspace"),data=join(root,"data");mkdirSync(workspace);mkdirSync(data);
   const p=processor(options.batched),databasePath=join(data,"db.sqlite");
-  const start=()=>{const app=createDaemonApp({databasePath,processor:p.provider,questionTimeoutMs:options.timeout,allowlistPath:join(data,"config.toml"),agent:{maxModelRounds:5,maxToolCalls:5}});apps.push(app);
+  const start=()=>{const app=createDaemonApp({databasePath,processor:p.provider,questionTimeoutMs:options.timeout,allowlistPath:join(data,"config.toml"),computer:false,agent:{maxModelRounds:5,maxToolCalls:5}});apps.push(app);
     const client=new DemesneClient({server:"http://fixture",fetch:((url,init)=>Promise.resolve(app.fetch(new Request(url,init)))) as typeof fetch});return{app,client};};
   return{...start(),start,workspace,databasePath,...p};
 }
@@ -216,7 +217,7 @@ test("an answer given while the turn still works reaches it after its current st
     if(seen.length===2){await held;yield{type:"tool_call_delta",index:0,idDelta:"look",nameDelta:"list_files",argumentsDelta:"{}"};yield{type:"finish",reason:"tool_calls"};return;}
     yield{type:"text_delta",delta:"Done with "+String(messages.at(-1)?.content)};yield{type:"finish",reason:"stop"};
   }};
-  const app=createDaemonApp({databasePath:join(data,"db.sqlite"),processor:provider,allowlistPath:join(data,"config.toml"),agent:{maxModelRounds:6,maxToolCalls:6}});apps.push(app);
+  const app=createDaemonApp({databasePath:join(data,"db.sqlite"),processor:provider,allowlistPath:join(data,"config.toml"),computer:false,agent:{maxModelRounds:6,maxToolCalls:6}});apps.push(app);
   const client=new DemesneClient({server:"http://fixture",fetch:((url,init)=>Promise.resolve(app.fetch(new Request(url,init)))) as typeof fetch});
   const {session}=await client.createSession({workspacePath:workspace,trustWorkspace:true,title:"Open"});
   await client.submitTurn(session.id,{content:"Cache the model list",permissionMode:"ask"});

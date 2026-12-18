@@ -89,9 +89,9 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("composer keyboard and ac
   const snapshot = () => page.evaluate(() => (window as any).fixture.snapshot());
   const focused = () => page.evaluate(() => document.activeElement?.id);
 
-  test("Tab traverses empty and nonempty drafts without accepting a suggestion or changing mode", async () => {
-    await configure({ suggestion: "Review the changes" });
-    for (const text of ["", "Keep this draft"]) {
+  test("Tab traverses a nonempty draft, or an empty one with nothing suggested, without changing mode", async () => {
+    for (const [text, suggestion] of [["", null], ["Keep this draft", "Review the changes"]] as const) {
+      await configure({ suggestion });
       await draft(text);
       await page.keyboard.press("Tab");
       expect(await focused()).toBe("send");
@@ -100,6 +100,19 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("composer keyboard and ac
       expect(await focused()).toBe("before");
       expect(await snapshot()).toEqual({ modeChanges: 0, calls: [], pageOpen: "", draft: text });
     }
+  });
+
+  // #557: Tab takes the suggestion shown in the empty composer (its placeholder says Tab).
+  test("Tab in an empty composer accepts the suggestion without sending; Shift+Tab still leaves", async () => {
+    await configure({ suggestion: "Review the changes" });
+    await draft("");
+    await page.keyboard.press("Tab");
+    expect(await focused()).toBe("message");
+    expect(await snapshot()).toEqual({ modeChanges: 0, calls: [], pageOpen: "", draft: "Review the changes" });
+    await draft("");
+    await page.keyboard.press("Shift+Tab");
+    expect(await focused()).toBe("before");
+    expect(await snapshot()).toEqual({ modeChanges: 0, calls: [], pageOpen: "", draft: "" });
   });
 
   test("Shift+Tab leaves an open completion without selecting or submitting it", async () => {

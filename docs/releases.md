@@ -15,7 +15,7 @@ So releases can build on your own Mac instead. A self-hosted runner costs no min
 
 With `mac`, a release waits while the Mac is asleep or offline and builds when it is back. Linux and Windows apps keep their last release; to build them, unset the variable for one run when the budget allows.
 
-CI (`ci.yml`) runs on pull requests only, on GitHub's machines. It no longer runs again on the push to `main`.
+CI (`ci.yml`) runs on pull requests only, on GitHub's machines. It no longer runs again on the push to `main`. The same checks on macOS (`ci-macos.yml`) run once a week and when started by hand from the Actions tab, since a Mac minute bills as ten.
 
 ## Setting up the runner on the Mac
 

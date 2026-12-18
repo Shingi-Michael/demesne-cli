@@ -8459,6 +8459,7 @@ async function dispatch(
       renderOverlay();
       return dispatch(row.action, row.data);
     }
+    return;
   }
   if (action === "complete-command") return setDraft(`${args.name} `);
   if (action === "insert-file") {
@@ -8587,6 +8588,8 @@ async function dispatch(
     ].includes(action)
   )
     return api(action, args);
+  // Nothing above took it: say so, or a button with a misspelt or missing action is just dead.
+  console.warn(`Demesne: nothing handles the action "${action}"`);
 }
 /// Opens a turn's steps and unfolds the ones asked for (its edits, its
 /// checks, or every step), loading a command's recorded output as a click

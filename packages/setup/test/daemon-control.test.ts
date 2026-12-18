@@ -107,6 +107,13 @@ describe("daemonHealth", () => {
       version: "0.1.0",
     });
   });
+
+  test("a daemon that wants a token says only that it's up, and that is healthy", async () => {
+    const state = createFakeDependencies(temporaryDirectory());
+    state.health = { status: "ok" };
+    expect(await daemonHealth(state.deps)).toEqual({ status: "ok" });
+    expect((await startDaemon(state.deps)).message).toContain("already running");
+  });
 });
 
 describe("startDaemon", () => {

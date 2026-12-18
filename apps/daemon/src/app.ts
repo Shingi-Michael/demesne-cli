@@ -128,7 +128,7 @@ import { SUBAGENT_OFTEN, type AgentConfig, type HeartbeatConfig, type ImageGener
 import type { McpServerConfig } from "@demesne/config";
 import { backgroundProcesses } from "./background.ts";
 import { InferenceScheduler, InferenceSchedulers } from "./inference-scheduler.ts";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -1190,7 +1190,14 @@ export function createDaemonApp(options: {
       const url = new URL(request.url);
       const path = url.pathname.split("/").filter(Boolean);
 
+      const authorization = request.headers.get("authorization");
+      const authorized = !options.authToken || bearerMatches(authorization, options.authToken);
       if (request.method === "GET" && url.pathname === "/healthz") {
+        // Without the token, only whether a daemon is up: install.sh and the
+        // app's start/stop probe need no more. The model and build go to the
+        // app, which sends its token; a wrong token is refused as anywhere.
+        if (!authorized && authorization === null) return json({ status: "ok" });
+        if (!authorized) return apiError("unauthorized", "Daemon authentication required", 401);
         return json({
           status: "ok",
           provider: processor.providerId,
@@ -1208,7 +1215,7 @@ export function createDaemonApp(options: {
       if (bridge && path[0] === "v1" && path[1] === "mcp" && path.length === 3 && bridge.owns(path[2]!)) {
         return await bridge.handle(path[2]!, request, (turnId) => activeControllers.get(turnId)?.signal);
       }
-      if (options.authToken && request.headers.get("authorization") !== `Bearer ${options.authToken}`) {
+      if (!authorized) {
         return apiError("unauthorized", "Daemon authentication required", 401);
       }
 
@@ -2826,6 +2833,14 @@ function pathsOverlap(left: string, right: string): boolean {
   const rightToLeft = relative(right, left);
   const contains = (value: string) => value === "" || (!value.startsWith(`..${sep}`) && value !== ".." && !value.startsWith(sep));
   return contains(leftToRight) || contains(rightToLeft);
+}
+
+/// Compared in constant time, so response timing doesn't give the token away
+/// a byte at a time.
+export function bearerMatches(header: string | null, token: string): boolean {
+  if (!header) return false;
+  const given = Buffer.from(header), expected = Buffer.from(`Bearer ${token}`);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 function json(value: unknown, status = 200): Response {

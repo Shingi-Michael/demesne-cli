@@ -33,6 +33,7 @@ import { openTool, showTool } from "../src/open-show.ts";
 import { readSourceDefinition } from "../src/sources.ts";
 import { recallTurnDefinition } from "../src/turn-notes.ts";
 import { ToolRegistry } from "../src/tools.ts";
+import { DemesneClient } from "../../../packages/client/src/index.ts";
 
 /// What the person wrote: a message without the notes Demesne sends after it (chat-notes.ts).
 const said = (message?: { content?: string | null }) => withoutNotes(String(message?.content ?? ""));
@@ -1487,6 +1488,26 @@ describe("Demesne daemon", () => {
     expect((await fetch(new URL("/v1/models", server.url), {
       headers: { Authorization: "Bearer private" },
     })).status).toBe(200);
+    for (const wrong of ["Bearer privatf", "Bearer private2", "Bearer ", "private"]) {
+      expect((await fetch(new URL("/v1/models", server.url), { headers: { Authorization: wrong } })).status).toBe(401);
+    }
+  });
+
+  test("health tells a caller without the token only that the daemon is up", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-test-"));
+    temporaryDirectories.push(directory);
+    const app = createDaemonApp({ databasePath: join(directory, "demesne.sqlite"), authToken: "private", version: "0.1.0", build: "abc1234.x" });
+    const server = Bun.serve({ port: 0, fetch: app.fetch });
+    apps.push(app);
+    servers.push(server);
+
+    expect(await (await fetch(new URL("/healthz", server.url))).json()).toEqual({ status: "ok" });
+    expect((await fetch(new URL("/healthz", server.url), { headers: { Authorization: "Bearer wrong" } })).status).toBe(401);
+    const full = await (await fetch(new URL("/healthz", server.url), { headers: { Authorization: "Bearer private" } })).json();
+    expect(full).toMatchObject({ status: "ok", version: "0.1.0", build: "abc1234.x" });
+    expect(typeof full.model).toBe("string");
+    await expect(new DemesneClient({ server: server.url.href, fetch }).health()).rejects.toMatchObject({ status: 401 });
+    expect(await new DemesneClient({ server: server.url.href, token: "private", fetch }).health()).toMatchObject({ build: "abc1234.x" });
   });
 
   test("exposes sanitized runtime profile status on the authenticated route", async () => {

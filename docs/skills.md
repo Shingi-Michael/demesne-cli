@@ -9,7 +9,7 @@ description: Use when Mike asks to rebuild, reinstall or update the Mac app.
 ---
 1. Build in ~/projects/demesne-cli-build from origin/main.
 2. Keep the old app as Demesne.app.prev-<time>.
-3. Open the new app and check /healthz shows the new commit.
+3. Open the new app and check /healthz (with the token in ~/.demesne/daemon.token) shows the new commit.
 ```
 
 ## Where they live

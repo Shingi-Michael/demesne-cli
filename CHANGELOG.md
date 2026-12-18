@@ -4,6 +4,12 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ## [Unreleased]
 
+### Fixed
+
+- A chat that asks you twice in one turn alerts you twice. Desktop notifications knew a waiting chat by its last-changed time, which an approval or a question doesn't move, so a second request in the same turn (or the first one in a turn begun before the app opened) went unannounced. Each request now alerts once, by its own id; what was already waiting when the app opened still only takes stock.
+- `/healthz` says only `{"status":"ok"}` to a request without the daemon token; the provider, model, version and build go to the app, which sends it. The token is now compared in constant time.
+- Commands the model runs on Linux find bun, cargo, nvm's node, `~/.local/bin` and Linuxbrew (the PATH stays fixed, now with the folders tools install themselves in), and reach the Secret Service, so `gh` and git's libsecret helper use the sign-in your terminal has.
+
 ## [0.10.26] - 2026-12-11
 
 Everything from after 0.1.0 up to v0.10.26 (the 0.2 to 0.10 lines, 2026-10-08 to 2026-12-11), cut in one go because the changelog had not been cut since 0.1.0. Where a later change replaced an earlier one, only the later one is kept. The GitHub release of each tag lists its own merges.

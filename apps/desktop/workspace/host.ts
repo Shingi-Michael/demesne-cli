@@ -701,7 +701,9 @@ export class WorkspaceHost {
       result = await this.client.createSession({
         ...(options.plain ? {} : { workspacePath: this.workspace }),
         title: title ?? `Session ${new Date().toLocaleTimeString()}`,
-        ...(this.trustWorkspace && !options.plain ? { trustWorkspace: true } : {}),
+        // Every folder here is one you opened: it is trusted without asking
+        // unless it can steer the agent and isn't yours.
+        ...(options.plain ? {} : this.trustWorkspace ? { trustWorkspace: true } : { autoTrust: true }),
         // Every new chat starts on Auto; the mode word switches it back.
         ...(this.options.startOnAsk ? {} : { autoApprove: true }),
       });
@@ -1655,7 +1657,7 @@ export class WorkspaceHost {
         const { session } = await this.client.createSession({
           workspacePath: this.workspace,
           title: titleFromRequest(item.title),
-          ...(this.trustWorkspace ? { trustWorkspace: true } : {}),
+          ...(this.trustWorkspace ? { trustWorkspace: true } : { autoTrust: true }),
         });
         const content = question
           ? `Find out and answer this question about the project: ${item.title}\n\nWhy it matters: ${item.why}\n\nRead the code and any evidence you need, but don't change files. Answer plainly, cite the files you checked, and end with the one change you'd suggest, if any.`
@@ -1777,7 +1779,7 @@ export class WorkspaceHost {
       // A plain chat gains a folder and keeps its messages.
       const path = string(args.path, "project path", 4096), current = this.current;
       if (!current || current.session.workspace) throw new Error("Only a chat that isn't in a project can move");
-      try { await this.client.updateSession(current.session.id, { workspacePath: path }); }
+      try { await this.client.updateSession(current.session.id, { workspacePath: path, autoTrust: true }); }
       catch (error) {
         if (isWorkspaceUntrusted(error)) throw new Error(`Open ${path} as a project and trust it before moving a chat there.`);
         throw error;
@@ -2550,6 +2552,9 @@ export class WorkspaceHost {
         const { skipped } = await this.client.deleteSessions(ids.slice(at, at + 500));
         if (skipped.length) throw new Error(`Kept ${skipped.length} ${skipped.length === 1 ? "chat" : "chats"}: ${skipped[0]!.reason}`);
       }
+      // Removing a project is where trust is taken back: opening it again
+      // asks, if it is a folder that asks at all.
+      await this.client.forgetTrusted(path).catch(() => {});
       await this.refreshSessions();
       return;
     }

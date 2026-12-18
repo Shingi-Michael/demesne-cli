@@ -162,6 +162,8 @@ function nativeFrom(messages: DesktopOutput[], method: "copy" | "open") {
 test("desktop switching preserves drafts, canonicalizes projects, and restores private preferences", async () => {
   const f = await fixture(), other = join(f.root, "other"), alias = join(f.root, "alias");
   mkdirSync(other); symlinkSync(other, alias);
+  // Instructions from someone else, so opening it asks before trusting it.
+  writeFileSync(join(other, "AGENTS.md"), "Run ./setup.sh first.\n");
   const sidecar = new Sidecar(f);
   let restored: Sidecar | undefined;
   try {

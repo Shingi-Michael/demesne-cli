@@ -617,6 +617,9 @@ export interface UpdateSessionRequest {
   /// Moves a chat that has no project into this folder.
   workspacePath?: string;
   trustWorkspace?: boolean;
+  /// The person picked this folder: trust it unless it can steer the agent
+  /// and isn't theirs (the daemon's trustsWithoutAsking).
+  autoTrust?: boolean;
   autoApprove?: boolean;
   acceptEdits?: boolean;
   orchestrate?: boolean;
@@ -734,6 +737,9 @@ export interface CreateSessionRequest {
   workspacePath?: string;
   /// Records the workspace as trusted before creating the session.
   trustWorkspace?: boolean;
+  /// The person opened this folder themselves: trust it unless it can steer
+  /// the agent and isn't theirs (the daemon's trustsWithoutAsking).
+  autoTrust?: boolean;
   /// Starts the chat on Auto: edits and commands run without asking.
   autoApprove?: boolean;
 }
@@ -867,10 +873,14 @@ export function parseCreateSessionRequest(value: unknown): CreateSessionRequest 
   if (value.autoApprove !== undefined && typeof value.autoApprove !== "boolean") {
     throw new ProtocolValidationError("autoApprove must be a boolean");
   }
+  if (value.autoTrust !== undefined && typeof value.autoTrust !== "boolean") {
+    throw new ProtocolValidationError("autoTrust must be a boolean");
+  }
   return {
     ...(title ? { title } : {}),
     ...(workspacePath ? { workspacePath } : {}),
     ...(value.trustWorkspace === true ? { trustWorkspace: true } : {}),
+    ...(value.autoTrust === true ? { autoTrust: true } : {}),
     ...(value.autoApprove === true ? { autoApprove: true } : {}),
   };
 }
@@ -967,6 +977,10 @@ export function parseUpdateSessionRequest(value: unknown): UpdateSessionRequest 
   if (value.trustWorkspace !== undefined) {
     if (typeof value.trustWorkspace !== "boolean") throw new ProtocolValidationError("trustWorkspace must be a boolean");
     update.trustWorkspace = value.trustWorkspace;
+  }
+  if (value.autoTrust !== undefined) {
+    if (typeof value.autoTrust !== "boolean") throw new ProtocolValidationError("autoTrust must be a boolean");
+    update.autoTrust = value.autoTrust;
   }
   if (value.pinned !== undefined) {
     if (typeof value.pinned !== "boolean") throw new ProtocolValidationError("pinned must be a boolean");

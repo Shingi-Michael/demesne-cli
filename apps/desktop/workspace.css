@@ -1495,10 +1495,6 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .pm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pm-more { height: 26px; padding: 0 8px; border-radius: 7px; color: var(--t3); font-size: 12px; }
 .pm-more:hover { background: var(--tone2); color: var(--t1); }
-.pm-folder { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 36px; padding: 0 4px 0 16px; box-shadow: inset 0 -1px 0 var(--hair); }
-.pm-folder code { overflow: hidden; color: var(--t1); font: 11.5px "JetBrains Mono", ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
-.pm-more-row { color: var(--t3); font-size: 12px; }
-.pm-more-row:hover { color: var(--t1); }
 .pm-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; height: 26px; padding: 0 4px 0 8px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair2); }
 .pm-chip code, .pm-rule code { min-width: 0; overflow: hidden; font: 11.5px "JetBrains Mono", ui-monospace, monospace; color: var(--t1); text-overflow: ellipsis; white-space: nowrap; }
 .pm-chip.pm-group { padding-right: 8px; cursor: pointer; }

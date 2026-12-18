@@ -6513,26 +6513,31 @@ function renderNotifications() {
   const current = state.session, looking = document.hasFocus();
   const alerts = new Map<string, { title: string; body: string; kind: NotifyKind; sessionId?: string; path?: string; ask?: NotifyAsk }>();
   for (const item of state.sessions) {
-    // Whatever happened before the app opened is old news.
-    if (Date.parse(item.updatedAt) < notifyFrom) continue;
     const mine = item.id === current?.id, title = mine && inSession() ? current!.title : item.title;
     const waits = mine ? Boolean(state.approvals.length || state.questions.length) : item.waiting;
+    const approval = waits && mine ? state.approvals[0] : undefined;
+    const question = waits && mine ? state.questions.find((q) => (q.answers?.length ?? 0) < q.questions.length) : undefined;
+    const away = waits && !mine ? item.ask : null;
+    // A request doesn't move the chat's updatedAt, so a wait is known by the
+    // request itself: a second one in the same turn, or one in a turn begun
+    // before the app opened, is news. The first look still only takes stock.
+    const request = approval?.id ?? question?.id ?? away?.id;
+    // Whatever happened before the app opened is old news.
+    if (!request && Date.parse(item.updatedAt) < notifyFrom) continue;
     const where = { sessionId: item.id, path: item.workspace };
     if (waits) {
-      const approval = mine ? state.approvals[0] : undefined, input = (approval?.input ?? {}) as Record<string, unknown>;
+      const input = (approval?.input ?? {}) as Record<string, unknown>;
       const asked = approval?.overlap ? `${approval.overlap.agents[0]?.name ?? "Another agent"} changed ${approval.overlap.path.split("/").pop()}` : approval?.name === "run_command" ? `Wants to run: ${Array.isArray(input.argv) ? input.argv.join(" ") : String(input.command ?? "")}` : approval ? `Wants to ${approval.name.replace(/_/g, " ")}${input.path ? ` ${String(input.path).split("/").pop()}` : ""}` : "";
       // What the banner can answer by itself: a question's suggestions and a
       // reply field, or Allow once and Deny.
-      const question = mine ? state.questions.find((q) => (q.answers?.length ?? 0) < q.questions.length) : undefined;
       const current = question?.questions[question.answers?.length ?? 0];
-      const away = !mine ? item.ask : null;
       const ask: NotifyAsk | undefined = approval ? { kind: "permission", id: approval.id, actions: ["Allow once", "Deny"] }
         : question && current ? { kind: "question", id: question.id, actions: current.multiple ? [] : (current.suggestions ?? []).slice(0, 3) }
         : away?.kind === "permission" ? { kind: "permission", id: away.id, sessionId: item.id, actions: ["Allow once", "Deny"] }
         : away?.kind === "question" && away.id ? { kind: "question", id: away.id, sessionId: item.id, actions: away.suggestions ?? [] }
         : undefined;
       const body = asked || current?.question || (away?.kind === "question" ? away.text : "") || (mine && state.questions.length ? "Has a question for you" : "Is waiting for you");
-      alerts.set(`${item.id}:wait:${item.updatedAt}`, { title, body, kind: "wait", ...where, ...(ask ? { ask } : {}) });
+      alerts.set(`${item.id}:wait:${request ?? item.updatedAt}`, { title, body, kind: "wait", ...where, ...(ask ? { ask } : {}) });
     } else if (item.status === "failed") alerts.set(`${item.id}:failed:${item.updatedAt}`, { title, body: "Stopped with an error", kind: "error", ...where });
     else if (item.status === "completed") alerts.set(`${item.id}:done:${item.updatedAt}`, { title, body: "Finished", kind: "done", ...where });
   }

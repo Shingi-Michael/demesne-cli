@@ -84,6 +84,7 @@ export function imageGenerationTool(config: ImageGenerationConfig, store: Demesn
     definition: { name: "generate_image", description: "Generate an image from a prompt and display it in Preview. For edits, supply referenceArtifactId from an earlier image result in this session and describe the requested changes. Returns a saved artifact ID; never invent image links.",
       inputSchema: { type: "object", properties: { prompt: { type: "string", minLength: 1, maxLength: 32_000 },
         size: { type: "string", enum: sizes }, referenceArtifactId: { type: "string" } }, required: ["prompt"], additionalProperties: false } },
+    writes: true,
     permission: () => null,
     execute: async () => { throw new Error("generate_image requires artifact-aware execution"); },
     executeWithArtifacts: generate,

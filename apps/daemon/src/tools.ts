@@ -49,6 +49,9 @@ export interface ToolPermission {
 
 export interface AgentTool {
   definition: ProviderToolDefinition;
+  /// Changes something (a file, a thread, a process) though it needs no
+  /// approval, so it never runs side by side with other calls of its round.
+  writes?: boolean;
   permission(input: unknown): ToolPermission | null;
   execute(input: unknown, context: ToolContext): Promise<string>;
   executeWithArtifacts?(input: unknown, context: ToolContext): Promise<string | StructuredToolResult>;
@@ -1499,6 +1502,7 @@ function commandStopTool(): AgentTool {
         additionalProperties: false,
       },
     },
+    writes: true,
     permission: () => null,
     async execute(input) {
       const value = objectInput(input);

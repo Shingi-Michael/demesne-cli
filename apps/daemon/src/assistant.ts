@@ -137,6 +137,7 @@ export function assistantNotesTool(): AgentTool {
         additionalProperties: false,
       },
     },
+    writes: true,
     permission: () => null,
     async execute(input, context) {
       if (!isRecord(input) || typeof input.action !== "string" || typeof input.file !== "string") throw toolError("BAD_INPUT", "expected {action, file, text?}", "name an action and a file");

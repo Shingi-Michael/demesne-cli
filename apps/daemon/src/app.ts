@@ -380,6 +380,7 @@ export function createDaemonApp(options: {
       description: "Request compaction of the current session after this turn completes successfully. Use when the user asks to compact the conversation. Summarizes older context, retains recent turns and preserves the full transcript in History. This schedules compaction; it does not mean compaction has finished. Finish this turn with a short acknowledgment. Optional instructions identify facts to preserve.",
       inputSchema: { type: "object", properties: { instructions: { type: "string", maxLength: 4000 } }, additionalProperties: false },
     },
+    writes: true,
     permission: () => null,
     async execute(input, context) {
       const body = parseCompactSessionRequest(input);

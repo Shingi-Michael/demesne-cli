@@ -59,6 +59,7 @@ export interface DriveRunHost {
 export function driveRunTool(host: DriveRunHost): AgentTool {
   return {
     definition: driveRunDefinition,
+    writes: true,
     permission: () => null,
     async execute(input, context) {
       const raw = (input as { idea?: unknown } | null)?.idea;

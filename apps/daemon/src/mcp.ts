@@ -305,7 +305,7 @@ function buildAgentTool(client: McpStdioClient, definition: ProviderToolDefiniti
       description: `[${client.name}] ${definition.description ?? definition.name}`,
       inputSchema: definition.inputSchema,
     },
-    permission: () => ({ kind: "execute", summary: `${name} ${summarizeInput(definition.inputSchema)}` }),
+    permission: (input) => ({ kind: "execute", summary: `${name} ${summarizeInput(definition.inputSchema, input)}`.trimEnd() }),
     execute: async (input) => {
       await client.ensureStarted();
       return client.callTool(definition.name, input);
@@ -317,7 +317,14 @@ function buildAgentTool(client: McpStdioClient, definition: ProviderToolDefiniti
   };
 }
 
-function summarizeInput(inputSchema: Record<string, unknown>): string {
+/// What the call sends, so an approval shows what it will do: each argument
+/// with its value, long values cut. With no arguments, the schema's names.
+function summarizeInput(inputSchema: Record<string, unknown>, input?: unknown): string {
+  if (isRecord(input) && Object.keys(input).length > 0) {
+    const clip = (text: string, limit: number) => text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+    const parts = Object.entries(input).map(([key, value]) => `${key}: ${clip(JSON.stringify(value) ?? String(value), 120)}`);
+    return `(${clip(parts.join(", "), 600)})`;
+  }
   const properties = inputSchema.properties;
   if (properties && typeof properties === "object" && !Array.isArray(properties)) {
     const keys = Object.keys(properties);

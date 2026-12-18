@@ -186,8 +186,10 @@ test("a proposal that changes nothing cleans up after itself, keeping what it fo
     let settled: DriveFix | undefined;
     for (let i = 0; i < 400; i++) {
       const item = (await call(`/v1/drive/fixes?workspace=${encodeURIComponent(workspace)}`)).body.fixes.find((entry: DriveFix) => entry.id === fix.id) as DriveFix;
-      // Settled once the worktree is gone too, not just the turn.
-      if (item.status === "failed" && !existsSync(item.path)) { settled = item; break; }
+      // Settled once its cleanup has finished, not just the turn: the
+      // worktree goes first, then the branch, then the chat is archived.
+      if (item.status === "failed" && !existsSync(item.path) && !out(workspace, "branch", "--list", "drive/*")
+        && ((await call("/v1/sessions?archived=1")).body.sessions as { id: string }[]).some((session) => session.id === item.sessionId)) { settled = item; break; }
       await Bun.sleep(25);
     }
     // What it found stays on Drive's list, with nothing to apply.

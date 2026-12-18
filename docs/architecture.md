@@ -102,19 +102,29 @@ Only a completed response permits execution. Failed, incomplete or interrupted s
 
 ## API map
 
-All production routes except `/healthz` require the daemon bearer token. This is a navigation map, not a replacement for the [typed client](../packages/client/src/index.ts) and [protocol types](../packages/protocol/src/index.ts).
+All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whose token is in the path) require the daemon bearer token. Every route is in one `fetch` handler in [app.ts](../apps/daemon/src/app.ts). This is a navigation map, not a replacement for the [typed client](../packages/client/src/index.ts) and [protocol types](../packages/protocol/src/index.ts). `:id` is a session id unless said otherwise.
 
 | Surface | Routes |
 | --- | --- |
-| Health and capacity | `GET /healthz`, `GET /v1/status`, `GET /v1/runtime` |
-| Models | `GET /v1/models`, `POST /v1/model`, `GET/POST /v1/subagent-model` |
-| Sessions | `GET/POST /v1/sessions` (`?archived=1` lists archived chats), `GET/PATCH/DELETE /v1/sessions/:id` (PATCH takes `pinned`), `POST /v1/sessions/:id/restore` |
-| Routines | `GET/POST /v1/routines` (`{text, workspace}`: one sentence, when then what), `PATCH/DELETE /v1/routines/:id` (`{on}`); kept in `routines.json` in the data directory |
-| Turns and history | Session turn submission, compact, replay, export, changes, review and undo routes |
+| Health and capacity | `GET /healthz`, `GET /v1/status`, `GET /v1/runtime` ([runtime profiles](configuration.md#runtime-profiles)), `GET /v1/limits` (plan usage windows), `GET /v1/connectors`, `POST /v1/daemon/reload` |
+| Models and providers | `GET /v1/models`, `GET /v1/models/scoreboard?days=&workspace=`, `POST /v1/model`, `GET/POST /v1/subagent-model` (model, or `often`), `POST /v1/providers/reload` |
+| Sessions | `GET/POST /v1/sessions` (`?query=` searches, `?archived=1` lists archived chats), `GET /v1/sessions/cleanup`, `POST /v1/sessions/delete`, `GET /v1/sessions/prs`, `GET/PATCH/DELETE /v1/sessions/:id`, `POST /v1/sessions/:id/restore`, `GET /v1/sessions/:id/export`, `GET /v1/sessions/:id/cache`, `POST /v1/sessions/:id/keep` |
+| Files and sources | `GET /v1/sessions/:id/files`, `/file?path=`, `/preview?path=`; `GET/POST /v1/sessions/:id/sources`, `DELETE /v1/sessions/:id/sources/:sourceId`, `GET /v1/sessions/:id/turns/:turnId/sources[/:docId/content]` |
+| Turns and history | `POST /v1/sessions/:id/turns`, `/compact`, `/themefy`, `/undo`, `/steer`, `/again`, `/versions`, `/rewind`, `/rewind/redo`; `POST /v1/turns/:turnId/cancel`; `GET /v1/sessions/:id/changes`, `/review`, `/replay` |
+| Commands and sub-agents | `GET /v1/sessions/:id/commands`, `POST /v1/sessions/:id/commands/:commandId/stop` and `/rerun`, `POST /v1/sessions/:id/agents/stop` (a [background sub-agent](subagents.md#in-the-background)) |
 | Live events | `GET /v1/events` with session and event cursor |
-| Tools | Permission resolution, [question actions and recovery](questions.md), workspace file and command routes |
-| Drive | `POST /v1/drive/next`, `POST /v1/drive/decide`, worktree fixes and `GET/POST /v1/drive/away` (away mode), session Drive facts, guarded check-in cancellation |
-| Images | Session artifact list, metadata, content and import routes |
+| Questions, permissions and trust | `POST /v1/questions/:id` ([questions](questions.md)), `POST /v1/permissions/:id`, `GET /v1/permissions/asks?workspace=`, `GET /v1/trusted`, `POST /v1/trusted/forget` |
+| Images | `GET /v1/sessions/:id/input-capabilities`, `POST /v1/sessions/:id/attachments`, `GET /v1/sessions/:id/artifacts[/:artifactId[/content]]`, `POST /v1/sessions/:id/artifacts/import` ([images](images.md#http-contract)) |
+| Drive | `POST /v1/drive/next`, `POST /v1/drive/alerts`, `POST /v1/drive/decide`, `POST /v1/sessions/:id/drive/facts`, `POST /v1/drive/check-in/cancel`, `GET/POST /v1/drive/fixes`, `GET /v1/drive/fixes/:fixId/changes`, `POST /v1/drive/fixes/:fixId/finish`, `/apply`, `/pr`, `/discard`, `/start`, `/retry`, `GET/POST /v1/drive/away`, `POST /v1/drive/away/stop`, `GET/POST /v1/drive/auto` |
+| Threads and hand-offs | `GET /v1/threads?from=`, `GET/POST /v1/handoffs/:handoffId` |
+| Memory | `POST /v1/memory/forget` |
+| Routines and assistant | `GET/POST /v1/routines` (`{text, workspace, assistant}`: one sentence, when then what), `PATCH/DELETE /v1/routines/:routineId` (`{on}`), kept in `routines.json` in the data directory; `GET/POST /v1/assistant` |
+| Agents and Heartbeat | `GET/POST /v1/agent-choice`, `GET /v1/agents?workspace=`, `POST /v1/agents/open`, `GET /v1/heartbeat/agents` |
+| Today | `GET /v1/socials` and the routes under it ([socials](socials.md#where-it-lives)) |
+| Browser | `GET/POST /v1/browser/signins`, `POST /v1/browser/signins/remove`, `GET /v1/sessions/:id/browser/frame`, `POST /v1/sessions/:id/browser/take`, `/go`, `/input`, `/hand-back` |
+| Foundry | `GET/POST /v1/foundry`, `GET/PATCH/DELETE /v1/foundry/:artifactId`, `POST /v1/foundry/:artifactId/copy`, `GET/POST /v1/foundry/:artifactId/data`, `PUT /v1/foundry/:artifactId/notes`, `GET /v1/foundry/:artifactId/shots/:hash`, `POST /v1/foundry/:artifactId/ask`, `GET /v1/foundry-notes`, `GET /v1/foundry-search?q=`, `GET /v1/project-look?workspace=` |
+| Themes | `GET/POST /v1/themes` |
+| Computer use | `POST/DELETE /v1/mcp/:token`: the per-chat MCP bridge an agent tool reaches Demesne's computer tool through ([computer use](computer-use.md)) |
 
 SSE clients resume from event cursors and use bounded replay to recover gaps. Filesystem operations resolve against the session's canonical workspace. Image bytes use [authenticated binary routes](images.md#http-contract), not event JSON.
 
@@ -131,6 +141,8 @@ The default data directory is `~/.demesne`, overridden by `data_dir` or `DEMESNE
 | Codex tokens | `auth/codex.json` |
 | Drive journals, project memory and dismissals | `drive/` |
 | Daemon proposal cache | `drive-next/` |
+| Trusted folders, Drive-on-its-own switches, agent on/off, agent tool sessions | `trusted-workspaces.json`, `drive-auto.json`, `agent-choice.json`, `agent-sessions.json` |
+| The Today feed | `socials.json` |
 | Desktop project/session preferences | `desktop-ui.json` |
 
 The desktop host exits cleanly on EOF or quit and disposes its client streams and Drive without stopping the daemon. See the [desktop implementation](../apps/desktop/README.md#process-boundary) and [troubleshooting](troubleshooting.md).

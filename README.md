@@ -21,7 +21,7 @@ While the repository is private, fetch the script with a logged-in [GitHub CLI](
 gh api repos/shingi-michael/demesne-cli/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 ```
 
-macOS (Apple silicon) and Linux x86_64, any distribution (Arch included). Or download the app from the [latest release](https://github.com/Shingi-Michael/demesne-cli/releases/latest). Your model can run on this machine, come from your Codex plan, or be an OpenRouter account; sign in under **Settings › Providers**. Running it again updates; `sh -s -- --uninstall` removes it. The [desktop guide](docs/desktop.md) covers building from source and the installer’s options.
+macOS (Apple silicon) and Linux x86_64, any distribution (Arch included). Or download the app from the [latest release](https://github.com/Shingi-Michael/demesne-cli/releases/latest). Your model can run on this machine, come from your Codex plan, or be an OpenRouter account; sign in under **Settings › Accounts**. Running it again updates; `sh -s -- --uninstall` removes it. The [desktop guide](docs/desktop.md) covers building from source and the installer’s options.
 
 <table>
 <tr>

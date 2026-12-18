@@ -20,9 +20,19 @@ When Claude Code, Codex or Gemini (Antigravity's `agy`) is installed, a sub-agen
 
 Your agent tools run read-only as sub-agents: Claude Code in plan mode, Codex in its `read-only` sandbox, Antigravity allowed to read the project and nothing else. Antigravity ends its turn with no answer as soon as anything is denied, so its brief points it at its own read tools (list_dir, grep_search, view_file) and tells it never to run commands, edit, start subagents or search the web; a run that was denied and said nothing counts as failed. Each run is fresh, with no session kept. The row on the turn shows the tool's face and name, a pink "auto" when Demesne picked it, and under a running row what it's on now; unfolding it says why that tool was picked. The sidebar shows the tool as "helping" while it works for the chat. [Routing](../apps/daemon/src/subagent-route.ts) · [the run](../apps/daemon/src/agent-cli.ts) · [tests](../apps/daemon/test/cli-subagent.test.ts) · `bun scripts/check-cli-subagents.ts` in the app.
 
+## In the background
+
+A sub-agent started with `background: true` returns at once ("Started a1 in the background"), and the chat keeps working while it reads. Reports that come in meanwhile are added to the chat's next tool result. The `agents` tool works with them:
+
+- **`wait`** blocks until one reports (all working ones, or the ids given), up to 300 seconds by default and 600 at most, and returns every report not yet delivered.
+- **`message`** asks one a follow-up. A working one answers it when it reports; one that has reported runs again with its report and the question.
+- **`stop`** stops one whose answer the chat no longer needs.
+
+At most six run in the background per turn, named a1, a2 and so on. They last only as long as the turn: when the answer is written, any still working are stopped. In the window they share one row with their faces ("2 agents working"); a follow-up shows as "→ asked: …", and pointing at a working one shows **Stop** (`POST /v1/sessions/:id/agents/stop`), after which the chat is told to go on without it. [crew.ts](../apps/daemon/src/crew.ts)
+
 ## How often
 
-The chat's instructions say when to send sub-agents instead of reading everything itself: once an answer needs more than about four files it hasn't seen, or more than one area of the code, it sends one sub-agent per area in the same round and then reads only the files they point to. When they run on your agent tools, the instructions also say they cost the chat almost nothing. Settings › Models › How often (`[agent] subagent_often`, `DEMESNE_SUBAGENT_OFTEN`) sets it: `less` leaves it to the tool's description (how it used to be), `usual` is the default, `more` delegates past one or two unseen files. `POST /v1/subagent-model` with `{"often": "more"}` changes it live and saves it. To see whether it helps, `bun scripts/delegation-stats.ts <data>/demesne.sqlite --split <time you changed it>` compares sub-agents per turn, files the chat read itself, and input tokens per turn before and after.
+The chat's instructions say when to send sub-agents instead of reading everything itself: once an answer needs more than about four files it hasn't seen, or more than one area of the code, it sends one sub-agent per area in the same round and then reads only the files they point to. When they run on your agent tools, the instructions also say they cost the chat almost nothing. `[agent] subagent_often` (or `DEMESNE_SUBAGENT_OFTEN`) sets it; there is no Settings row for it: `less` leaves it to the tool's description (how it used to be), `usual` is the default, `more` delegates past one or two unseen files. `POST /v1/subagent-model` with `{"often": "more"}` changes it live and saves it. To see whether it helps, `bun scripts/delegation-stats.ts <data>/demesne.sqlite --split <time you changed it>` compares sub-agents per turn, files the chat read itself, and input tokens per turn before and after.
 
 ## Hand-offs: agents that make changes
 
@@ -38,7 +48,7 @@ Auto picks the agent for a change the way it picks sub-agents, with the job kind
 
 ## Choosing the default
 
-Use a model ID that appears in your installation, or an agent tool's `agent:<id>`. `/subagent same` keeps sub-agents on the chat's own model; `/subagent auto` (or no setting) lets Demesne pick one of your agent tools. The setting is saved under `[agent] subagent_model`; the tool's explicit model argument overrides it for that invocation. Main-model selection remains separate.
+Use a model ID that appears in your installation, or an agent tool's `agent:<id>`. `/subagent same` keeps sub-agents on the chat's own model; `/subagent auto` (or no setting) lets Demesne pick one of your agent tools. **Settings › Agents › Side work › Subagents run on** makes the same choice. The setting is saved under `[agent] subagent_model`; the tool's explicit model argument overrides it for that invocation. Main-model selection remains separate.
 
 ## Scheduling
 

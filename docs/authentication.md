@@ -8,7 +8,7 @@ The desktop host authenticates to the local daemon with `daemon.token`. Provider
 
 ## Signing in and out in the app
 
-**Settings › Providers** (or `/providers`, also `/login` and `/logout`) lists every configured provider with its state: Codex, ChatGPT and OpenRouter as signed in or out, local servers as needing no sign-in. Enter on a signed-out account opens its browser sign-in; on a signed-in one it signs out. A provider that isn't set up yet is listed too, and signing in adds it without replacing your primary provider. Each row says what pays: Codex uses your Codex plan, ChatGPT is metered as credits, OpenRouter uses its hosted models. Signing in to ChatGPT from this list is your acknowledgement that eligible requests are billed to your account, as the row says.
+**Settings › Accounts** (or `/providers`, also `/login` and `/logout`) lists every configured provider with its state: Codex, ChatGPT and OpenRouter as signed in or out, local servers as needing no sign-in. Enter on a signed-out account opens its browser sign-in; on a signed-in one it signs out. A provider that isn't set up yet is listed too, and signing in adds it without replacing your primary provider. Each row says what pays: Codex uses your Codex plan, ChatGPT is metered as credits, OpenRouter uses its hosted models. Signing in to ChatGPT from this list is your acknowledgement that eligible requests are billed to your account, as the row says.
 
 Signing out keeps the provider's configuration so signing back in is one step: Codex's tokens are deleted, ChatGPT's tokens are revoked and deleted (the account stays registered), and OpenRouter's key is removed from your config. The daemon then reloads its providers without a restart (`POST /v1/providers/reload`); a provider you're signed out of isn't offered. If it served the model you were using, demesne switches to another model, preferring one on your own machines, and says which.
 
@@ -16,7 +16,7 @@ Signing out keeps the provider's configuration so signing back in is one step: C
 
 The **Codex** provider talks to Codex's own backend (`https://chatgpt.com/backend-api/codex`) with Codex's own sign-in, so every request counts against your Codex plan the same way the Codex app does, with its 5-hour and weekly windows. It never spends credits. No Codex app or CLI is installed or read: Demesne carries the sign-in and the Responses adapter itself. Models are listed as `codex/<slug>` (for example `codex/gpt-6.1-sol`) from the plan's live catalog, with the thinking levels the catalog offers.
 
-Sign in under **Settings › Providers**. Demesne starts a listener on `localhost:1455` (the port Codex's registration allows), opens the system browser on `auth.openai.com` with PKCE, and exchanges the callback code for tokens. The first Codex sign-in becomes your primary provider when you have none; otherwise it is added beside your other providers. If an earlier Demesne build left a managed Codex home at `<data_dir>/codex/auth.json`, its sign-in is carried over once and the old file is removed on sign-out.
+Sign in under **Settings › Accounts**. Demesne starts a listener on `localhost:1455` (the port Codex's registration allows), opens the system browser on `auth.openai.com` with PKCE, and exchanges the callback code for tokens. The first Codex sign-in becomes your primary provider when you have none; otherwise it is added beside your other providers. If an earlier Demesne build left a managed Codex home at `<data_dir>/codex/auth.json`, its sign-in is carried over once and the old file is removed on sign-out.
 
 Credentials live under `<data_dir>/auth/codex.json` with private permissions, atomic writes and a cross-process refresh lock; an access token is refreshed before it expires, and a rejected refresh signs you out. The config contains `auth = "codex"` and nothing else that identifies the account. Codex's issuer offers no revocation for this client, so sign-out is local. Plan usage comes back on every answer (the `x-codex-*` headers) and shows in the model picker; at the plan's limit Demesne says so and never switches billing on its own.
 
@@ -26,7 +26,7 @@ Implementation: [Codex sign-in](../packages/codex-auth/src/index.ts), [setup wir
 
 The **ChatGPT** provider connects directly to OpenAI's public Responses API through [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) token sharing. Requests on this route are metered as credits on your account, not against the Codex plan; use **Codex** for plan billing. It can use `gpt-6.1-sol` with an eligible signed-in account. Demesne owns conversation context, tool execution and approvals; no separate coding-agent runtime is required.
 
-Sign in under **Settings › Providers** or in first-run setup. Model choices come from the signed-in account's catalog, and the default is its first available item. Existing local providers are preserved by signing in from Settings; setup's Review makes the chosen provider primary. After connecting, select `/model gpt-6.1-sol`. A configured Sol choice remains available when the account's catalog omits it; inference still requires that account's access.
+Sign in under **Settings › Accounts** or in first-run setup. Model choices come from the signed-in account's catalog, and the default is its first available item. Existing local providers are preserved by signing in from Settings; setup's Review makes the chosen provider primary. After connecting, select `/model gpt-6.1-sol`. A configured Sol choice remains available when the account's catalog omits it; inference still requires that account's access.
 
 ```mermaid
 sequenceDiagram
@@ -65,7 +65,7 @@ Implementation: [OAuth package](../packages/chatgpt-auth/src/index.ts), [setup w
 
 ## Moving from ChatGPT to Codex
 
-Sign in to **Codex** under Settings › Providers; when ChatGPT is your primary provider the new Codex entry sits beside it until you make it primary (`[provider]` with `auth = "codex"` in `config.toml`, or sign out of ChatGPT and sign in to Codex again). Transcripts recorded under ChatGPT keep their model labels; `codex/gpt-6.1-sol` is the same model on the plan route.
+Sign in to **Codex** under Settings › Accounts; when ChatGPT is your primary provider the new Codex entry sits beside it until you make it primary (`[provider]` with `auth = "codex"` in `config.toml`, or sign out of ChatGPT and sign in to Codex again). Transcripts recorded under ChatGPT keep their model labels; `codex/gpt-6.1-sol` is the same model on the plan route.
 
 ## OpenRouter and API keys
 

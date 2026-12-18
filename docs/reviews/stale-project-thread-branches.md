@@ -1,5 +1,9 @@
 # Stale project-thread branches
 
+**Update, 2026-12-18:** both branches, `claude/project-thread-0u385m` and
+`claude/project-thread-hj0xqh`, were deleted. The review below is kept as the
+record of why.
+
 Reviewed against local `main` at `9393f70` (2026-10-27). Both named refs still
 exist and each has one commit not reachable from `main`, dated 2026-10-17.
 The stale-branch finding is real, but neither branch needs merging: their useful

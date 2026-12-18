@@ -6,7 +6,7 @@ This folder holds the daemon-connected interface the [desktop app](../README.md)
 
 ## What it covers
 
-The interface uses your existing config, daemon, models, workspace tools, session journal, approvals and Drive controller. It supports live conversation and reasoning, file changes, checks, mentions, model and theme settings, queued follow-ups, questions, provider setup and browser sign-in. Setup backs up the user config. If a daemon is already running, restart it after changing its provider settings. The keyboard is documented in [Commands and keyboard](../../../docs/commands.md#keyboard-and-focus).
+The interface uses your existing config, daemon, models, workspace tools, session journal, approvals and Drive controller. It supports live conversation and reasoning, file changes, checks, mentions, model and theme settings, queued follow-ups, questions, provider setup and browser sign-in. Setup backs up the user config. The daemon watches its config file and reloads providers when it changes. The keyboard is documented in [Commands and keyboard](../../../docs/commands.md#keyboard-and-focus).
 
 Drive uses direct daemon operations and recorded evidence. It cannot answer permissions or questions; user intervention pauses it. See [Agent Drive](../../../docs/agent-drive.md).
 
@@ -18,7 +18,7 @@ Drive uses direct daemon operations and recorded evidence. It cannot answer perm
 
 ## No side panels
 
-The desktop has no side panels. The sidebar’s Drive row turns the main column into Drive’s page (`#drive-page`, `renderDrivePage` in `live.ts`): a goal box, then one list of what Drive is working on, branches ready for review and ideas, each row showing its actions on hover. Missions also appear as conversation turns, and ideas can unfold above or under the composer. A turn's edits, commands and checks unfold in place under their steps, and the top bar's **⋯** is the conversation's menu. The host still answers `files`, `changes` and `processes` for Drive and tests.
+The desktop has no side panels, and Drive has no page. `/drive` or Alt+J opens Drive's sheet under the right end of the top bar (`#drive-sheet`, `renderBriefing` in `live.ts`): one line for what Drive is doing, what broke or the branches to review, with a chevron that unfolds the rows and their actions. Missions also appear as conversation turns. A turn's edits, commands and checks unfold in place under their steps, and the top bar's **⋯** is the conversation's menu. The host still answers `files`, `changes` and `processes` for Drive and tests.
 
 ## Drive completion
 
@@ -47,7 +47,7 @@ Tab completes a command or file only while its suggestions are open; otherwise i
 On the tab strip, Left/Right wrap focus between tabs and Home/End focus the first/last tab. Enter or Space activates a chat; arrows alone do not load it. Tab leaves the strip. Closing a focused tab keeps focus on a neighbor, or New chat when no tabs remain.
 ### Google AI Studio
 
-Settings → Providers → Google AI Studio → Add key opens a local password field. It is not a chat input. Get or revoke a key at https://aistudio.google.com/apikey.
+Settings → Accounts → Google AI Studio → Add key opens a local password field. It is not a chat input. Get or revoke a key at https://aistudio.google.com/apikey.
 
 - **Check key** reads Google's native and OpenAI-compatible model catalogs, filters to compatible Gemini chat candidates, and reads their token limits. It does not generate text or save a credential.
 - **Test & forget** makes two small, potentially billable streaming requests using a synthetic tool and its result. It sends no chats or workspace files, creates no chat turns, writes no config, and clears the password field afterward. Clear / cancel and leaving the page also clear the form and cancel pending checks. This does not remove an already saved connection.

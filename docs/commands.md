@@ -13,21 +13,25 @@ These commands are handled by the interface host. The canonical grammar is in [t
 | `/resume ID` (`/switch`) | Select a session |
 | `/rename TITLE` | Rename the current session |
 | `/delete` (`/archive`) | Archive, not erase, the session |
-| `/cleanup` | Delete sessions for good: lists empty ones, quick questions that changed nothing, ones that never finished, archived ones, ones whose folder is gone, and ones unused for 30+ days, each with its reason. Sessions with no real work come ticked; Delete asks twice. The open session and running ones are never listed. Also in Settings › Conversations. |
+| `/cleanup` | Delete sessions for good: lists empty ones, quick questions that changed nothing, ones that never finished, archived ones, ones whose folder is gone, and ones unused for 30+ days, each with its reason. Sessions with no real work come ticked; Delete asks twice. The open session and running ones are never listed. Also in Settings › Chats › Clean up. |
 | `/model [ID]` | Select a model or open the picker |
 | `/subagent [MODEL]` | Choose the subagent default; `same` uses the main model |
+| `/providers` (`/login`, `/logout`) | List your providers to sign in to or out of each ([authentication](authentication.md#signing-in-and-out-in-the-app)) |
 | `/theme [NAME]` | Change the interface theme |
 | `/themefy [PREFERENCES]` | Design and apply a saved palette through an adaptive interview; `/themefy undo` restores the previous palette ([guide](themes.md)) |
 | `/status`, `/context` | Session/model status and context budget |
 | `/export [md|json]` | Export the transcript |
+| `/foundry WHAT` | Make a mockup or page in this chat ([Foundry](foundry.md)) |
 | `/diff`, `/undo [PATH]` | Review or revert recorded changes |
 | `/plan PROMPT` | Submit a read-only planning turn |
 | `/compact [instructions]` | Summarize older context, retaining two recent turns |
 | `/drive [mission]` | Open Drive or begin a continuous mission |
+| `/drive --here MISSION` | Run the mission in this chat instead of a new worktree |
 | `/drive --bounded MISSION` | Finish after one verified task |
 | `/drive --continuous MISSION` | Explicit continuous mode |
 | `/drive pause|resume|stop|status` | Mission controls |
 | `/drive reopen TASK_ID REASON` | Explicitly revisit a completed task |
+| `/drive tell NOTE` | Give a running mission a note it reads before its next step; a stopped mission takes it as the answer and goes again |
 | `/drive remember TEXT`, `/drive forget MEMORY_ID` | Project memory controls |
 | `/clear`, `/help` | Refresh the view or open help |
 | `/exit` (`/quit`, `/leave`) | Close the interface |

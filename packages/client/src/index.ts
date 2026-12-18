@@ -369,8 +369,12 @@ export class DemesneClient {
     return body as T;
   }
 
+  /// The daemon's model and build. A daemon that wants a token says only
+  /// that it's up to a request without one, which is an auth failure here.
   async health(): Promise<HealthResponse> {
-    return this.request<HealthResponse>("/healthz");
+    const health = await this.request<Partial<HealthResponse>>("/healthz");
+    if (typeof health.model !== "string") throw new ApiRequestError("Daemon authentication required", 401, "unauthorized");
+    return health as HealthResponse;
   }
 
   async listModels(): Promise<ModelDescriptor[]> {

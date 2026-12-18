@@ -6,10 +6,12 @@ import { dirname, join } from "node:path";
 /// auto-start policy. All process and network effects are injectable so the
 /// state machine can be tested without spawning anything.
 
+/// A probe sends no token, so a daemon that wants one answers only its
+/// status; the model and version come from daemons that don't.
 export interface DaemonHealth {
   status: string;
-  provider: string;
-  model: string;
+  provider?: string;
+  model?: string;
   version?: string;
 }
 
@@ -103,8 +105,8 @@ export async function daemonHealth(deps: DaemonControlDependencies): Promise<Dae
     if (body.status !== "ok") return null;
     return {
       status: "ok",
-      provider: typeof body.provider === "string" ? body.provider : "unknown",
-      model: typeof body.model === "string" ? body.model : "unknown",
+      ...(typeof body.provider === "string" ? { provider: body.provider } : {}),
+      ...(typeof body.model === "string" ? { model: body.model } : {}),
       ...(typeof body.version === "string" ? { version: body.version } : {}),
     };
   } catch {

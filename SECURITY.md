@@ -26,7 +26,7 @@ See [permissions](apps/daemon/src/permissions.ts), [workspace tools](apps/daemon
 
 ## Local service and credentials
 
-The daemon binds to loopback. All routes except `GET /healthz` require the daemon bearer token. The token defaults to `<data_dir>/daemon.token`; private data/credential files use restrictive permissions. The token is separate from provider API keys and ChatGPT credentials.
+The daemon binds to loopback. All routes except `GET /healthz` require the daemon bearer token, which is compared in constant time. Without the token `/healthz` says only `{"status":"ok"}`; the provider, model, version and build go only to a request that carries it. The token defaults to `<data_dir>/daemon.token`; private data/credential files use restrictive permissions. The token is separate from provider API keys and ChatGPT credentials.
 
 Provider URLs require HTTPS except loopback or an explicitly permitted exact Tailscale HTTP endpoint. That opt-in does not encrypt traffic and does not expose the local daemon remotely. ChatGPT tokens use fixed official destinations and are not forwarded to a configured custom model URL.
 

@@ -102,7 +102,7 @@ Only a completed response permits execution. Failed, incomplete or interrupted s
 
 ## API map
 
-All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whose token is in the path) require the daemon bearer token. Every route is in one `fetch` handler in [app.ts](../apps/daemon/src/app.ts). This is a navigation map, not a replacement for the [typed client](../packages/client/src/index.ts) and [protocol types](../packages/protocol/src/index.ts). `:id` is a session id unless said otherwise.
+All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whose token is in the path) require the daemon bearer token; without it, `/healthz` answers only `{"status":"ok"}` (the model and build need the token). Every route is in one `fetch` handler in [app.ts](../apps/daemon/src/app.ts). This is a navigation map, not a replacement for the [typed client](../packages/client/src/index.ts) and [protocol types](../packages/protocol/src/index.ts). `:id` is a session id unless said otherwise.
 
 | Surface | Routes |
 | --- | --- |

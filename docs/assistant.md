@@ -233,7 +233,7 @@ Three locks keep it yours:
 
 1. **Who can reach the PC: Tailscale.** [Tailscale](https://tailscale.com) is a private network of only your own devices, signed in with your account. Traffic between them is encrypted (WireGuard), and it works from any Wi-Fi or mobile data without opening a port on your router. Nothing on the open internet can see the PC.
 2. **The connection: `tailscale serve`.** It gives the daemon an `https://` address inside your tailnet, with a real certificate, and passes requests on to `127.0.0.1:7337`. The daemon itself still only listens on the PC (it refuses any other address), and llama-server stays on `127.0.0.1:8081`, where only the daemon talks to it.
-3. **Who can use the daemon: its token.** Every request except `/healthz` needs the token in `%USERPROFILE%\.demesne\daemon.token`, which the daemon made the first time it ran. A device on your tailnet without it gets `401 Unauthorized`. That's what limits it to your Demesne apps.
+3. **Who can use the daemon: its token.** Every request except `/healthz` (which, without the token, says only that the daemon is up) needs the token in `%USERPROFILE%\.demesne\daemon.token`, which the daemon made the first time it ran. A device on your tailnet without it gets `401 Unauthorized`. That's what limits it to your Demesne apps.
 
 Treat the token like a password. It can do anything the Demesne window on the PC can, including a coding chat that runs commands there. Copy it only over something private (a USB stick, or Taildrop between your own devices), never email or chat. If it leaks, delete `daemon.token`, restart the daemon (it makes a new one) and copy the new one to your other computers.
 

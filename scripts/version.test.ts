@@ -51,4 +51,11 @@ describe("version parsing and manipulation", () => {
     expect(inferBumpType(["feat!: remove old legacy api", "fix: something"])).toBe("major");
     expect(inferBumpType(["BREAKING CHANGE: drop node 18 support"])).toBe("major");
   });
+
+  test("inferBumpType reads only the subject for minor and type! bumps", () => {
+    expect(inferBumpType(["Fix the release line\n\nAdd a test for it"])).toBe("patch");
+    expect(inferBumpType(["Tidy the updater\n\nfeat: not the subject\nfix!: nor this"])).toBe("patch");
+    expect(inferBumpType(["Rework sessions\n\nBREAKING CHANGE: old transcripts no longer load"])).toBe("major");
+    expect(inferBumpType(["Steps fold while a turn works (#420)", "Address review notes"])).toBe("patch");
+  });
 });

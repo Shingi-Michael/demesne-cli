@@ -86,6 +86,22 @@ export function pickRelease(release: unknown, kind: InstallKind, current: string
   };
 }
 
+/// How many recent releases to look through when the latest has no file for
+/// this computer (GitHub's largest page).
+export const RECENT_RELEASES = 100;
+/// The newest of several releases that has this computer's file and is newer
+/// than ours. A release built on the Mac alone (RELEASE_RUNNER=mac) is still
+/// the latest, so Linux and Windows find their newest build further back.
+export function pickNewestRelease(releases: unknown, kind: InstallKind, current: string): ReleaseAsset | null {
+  if (!Array.isArray(releases)) return null;
+  let best: ReleaseAsset | null = null;
+  for (const release of releases) {
+    const found = pickRelease(release, kind, current);
+    if (found && (!best || newerVersion(found.version, best.version))) best = found;
+  }
+  return best;
+}
+
 /// Where `gh` may live: an app opened from the Dock or Finder gets a short PATH,
 /// so Homebrew's folders are tried as well.
 export function ghCandidates(env: Record<string, string | undefined>, platform = process.platform): string[] {
@@ -307,9 +323,18 @@ export class Updater {
     if (asked) this.set({ state: "idle", version: current, enabled, ...(checked ? { checked } : {}), checking: true });
     try {
       const token = await this.token();
-      const response = await this.options.fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { headers: this.headers(token, "application/vnd.github+json") });
-      if (!response.ok) throw new Error(response.status === 404 && !token ? "GitHub answered 404 (the repository is private and there is no GitHub login; run `gh auth login`)" : `GitHub answered ${response.status}`);
-      const found = pickRelease(await response.json(), install.kind, current);
+      const ask = async (path: string) => {
+        const response = await this.options.fetch(`https://api.github.com/repos/${UPDATE_REPO}/${path}`, { headers: this.headers(token, "application/vnd.github+json") });
+        if (!response.ok) throw new Error(response.status === 404 && !token ? "GitHub answered 404 (the repository is private and there is no GitHub login; run `gh auth login`)" : `GitHub answered ${response.status}`);
+        return response.json() as Promise<unknown>;
+      };
+      const latest = await ask("releases/latest");
+      let found = pickRelease(latest, install.kind, current);
+      // The latest is newer but has no file for this computer: look further back.
+      const latestTag = (latest as { tag_name?: unknown } | null)?.tag_name;
+      if (!found && typeof latestTag === "string" && newerVersion(latestTag, current)) {
+        found = pickNewestRelease(await ask(`releases?per_page=${RECENT_RELEASES}`), install.kind, current);
+      }
       if (!found || found.version === this.failedVersion()) { this.set({ state: "idle", version: current, enabled, checked: this.options.now?.() ?? Date.now() }); return this.status; }
       await this.download(found, token);
     } catch (error) {

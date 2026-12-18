@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkProblem, ghCandidates, githubToken, installFor, newerVersion, parseChecksum, pickRelease, swapScript, Updater, UPDATE_REPO, type UpdateStatus } from "../electron/updater.ts";
+import { checkProblem, ghCandidates, githubToken, installFor, newerVersion, parseChecksum, pickNewestRelease, pickRelease, RECENT_RELEASES, swapScript, Updater, UPDATE_REPO, type UpdateStatus } from "../electron/updater.ts";
 import { checkResult, releaseLine, updateCheckLine } from "../workspace/release-line.ts";
 
 const temp = () => mkdtempSync(join(tmpdir(), "demesne-update-"));
@@ -100,6 +100,43 @@ test("a download that doesn't match its checksum is thrown away", async () => {
   const { it } = updater(dir, github.fetch);
   expect(await it.check()).toMatchObject({ state: "idle" });
   expect(existsSync(join(dir, "updates", "0.4.52"))).toBe(false);
+});
+
+test("of several releases, the newest with this computer's file and a newer version is taken", () => {
+  const mac = ["demesne-darwin-arm64.zip", "demesne-darwin-arm64.zip.sha256"], linux = ["demesne-linux-x64.tar.gz", "demesne-linux-x64.tar.gz.sha256"];
+  const releases = [release("v0.4.55", mac), release("v0.4.54", [...mac, ...linux]), release("v0.4.53", linux), { ...release("v0.4.56", linux), draft: true }];
+  expect(pickNewestRelease(releases, "linux-portable", "0.4.51")?.version).toBe("0.4.54");
+  expect(pickNewestRelease([...releases].reverse(), "linux-portable", "0.4.51")?.version).toBe("0.4.54");
+  expect(pickNewestRelease(releases, "linux-portable", "0.4.54")).toBeNull();
+  expect(pickNewestRelease(releases, "windows", "0.4.51")).toBeNull();
+  expect(pickNewestRelease({ not: "a list" }, "linux-portable", "0.4.51")).toBeNull();
+});
+
+test("when the latest release was built on the Mac alone, Linux takes its newest build further back", async () => {
+  const dir = temp(), bytes = await portableTarball(dir, "new"), sum = createHash("sha256").update(bytes).digest("hex");
+  const base = `https://github.com/${UPDATE_REPO}/releases/download/v0.4.53/`, calls: string[] = [];
+  const mac = ["demesne-darwin-arm64.zip", "demesne-darwin-arm64.zip.sha256"], linux = ["demesne-linux-x64.tar.gz", "demesne-linux-x64.tar.gz.sha256"];
+  const fetch = async (url: string) => {
+    calls.push(url);
+    if (url.endsWith("/releases/latest")) return Response.json(release("v0.4.55", mac));
+    if (url.includes("/releases?per_page=")) return Response.json([release("v0.4.55", mac), release("v0.4.54", mac), release("v0.4.53", [...mac, ...linux]), release("v0.4.52", linux)]);
+    if (url === `${base}demesne-linux-x64.tar.gz.sha256`) return new Response(`${sum}  demesne-linux-x64.tar.gz\n`);
+    if (url === `${base}demesne-linux-x64.tar.gz`) return new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]));
+    return new Response("nope", { status: 404 });
+  };
+  expect(await updater(dir, fetch).it.check()).toMatchObject({ state: "ready", to: "0.4.53" });
+  expect(calls.some((url) => url.endsWith(`/releases?per_page=${RECENT_RELEASES}`))).toBe(true);
+  // The checksum still decides: a mismatched build is thrown away.
+  const bad = temp(), badFetch = async (url: string) => url.endsWith(".sha256") ? new Response(`${"00".repeat(32)}  x\n`) : fetch(url);
+  expect(await updater(bad, badFetch).it.check()).toMatchObject({ state: "idle" });
+  expect(existsSync(join(bad, "updates", "0.4.53"))).toBe(false);
+});
+
+test("a latest release no newer than ours ends the look there", async () => {
+  const dir = temp(), calls: string[] = [];
+  const fetch = async (url: string) => { calls.push(url); return Response.json(url.endsWith("/latest") ? release("v0.4.51", ["demesne-darwin-arm64.zip"]) : []); };
+  expect(await updater(dir, fetch).it.check()).toMatchObject({ state: "idle" });
+  expect(calls).toEqual([`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`]);
 });
 
 test("a source build, or updates switched off, never looks", async () => {

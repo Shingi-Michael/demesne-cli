@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { linkKeychain, signinEnv, toolArguments, ToolRegistry } from "../src/tools.ts";
+import { commandPath } from "../src/tool-dirs.ts";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "demesne-signins-"));
 
@@ -19,6 +20,30 @@ test("commands read your own gh config and global git config, not the scratch ho
     // Explicit settings win; nothing is invented when there is nothing there.
     expect(signinEnv(home, { GH_CONFIG_DIR: "/elsewhere/gh", GIT_CONFIG_GLOBAL: "/elsewhere/git" })).toEqual({ GH_CONFIG_DIR: "/elsewhere/gh", GIT_CONFIG_GLOBAL: "/elsewhere/git" });
     expect(signinEnv(scratch(), {})).toEqual({});
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("on Linux commands reach the Secret Service, where gh and git keep the token", () => {
+  const home = scratch();
+  try {
+    const env = { DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", XDG_RUNTIME_DIR: "/run/user/1000", DISPLAY: ":0" };
+    expect(signinEnv(home, env, "linux")).toEqual({ DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", XDG_RUNTIME_DIR: "/run/user/1000" });
+    expect(signinEnv(home, { XDG_RUNTIME_DIR: "/run/user/1000" }, "linux")).toEqual({ XDG_RUNTIME_DIR: "/run/user/1000" });
+    expect(signinEnv(home, env, "darwin")).toEqual({});
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("commands get a fixed PATH: system folders first, then where bun, cargo, nvm and Linuxbrew install", () => {
+  const home = scratch();
+  try {
+    mkdirSync(join(home, ".nvm", "versions", "node", "v22.1.0", "bin"), { recursive: true });
+    const path = commandPath(home, "linux").split(":");
+    expect(path.slice(0, 4)).toEqual(["/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
+    for (const dir of [join(home, ".local", "bin"), join(home, ".bun", "bin"), join(home, ".cargo", "bin"), join(home, ".nvm", "versions", "node", "v22.1.0", "bin"), "/home/linuxbrew/.linuxbrew/bin", "/opt/homebrew/bin", "/usr/local/bin"]) expect(path).toContain(dir);
+    // The daemon's own PATH doesn't leak in, so a command sees the same programs from the Dock or a terminal.
+    const saved = process.env.PATH;
+    process.env.PATH = "/somewhere/odd/bin";
+    try { expect(commandPath(home, "linux")).not.toContain("/somewhere/odd/bin"); } finally { process.env.PATH = saved; }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

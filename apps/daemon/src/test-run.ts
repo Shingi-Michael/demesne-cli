@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { isRecord } from "@demesne/protocol";
 import { resolveWorkspacePath, toolError, type AgentTool } from "./tools.ts";
+import { commandPath } from "./tool-dirs.ts";
 
 /// Run one test, or a few: run_tests finds how the project runs its tests
 /// (bun, vitest, jest, pytest, go, cargo), runs only the files or names
@@ -167,7 +168,7 @@ const spawnTests: TestSpawn = async (argv, cwd, timeoutMs, signal) => {
   const child = Bun.spawn(argv, {
     cwd, detached: true, stdin: "ignore", stdout: "pipe", stderr: "pipe",
     env: {
-      PATH: [dirname(argv[0]!), "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"].join(":"),
+      PATH: [dirname(argv[0]!), commandPath()].join(":"),
       // Go and Cargo keep their module caches under the real home.
       HOME: homedir(), TMPDIR: existsSync(home) ? home : tmpdir(), LANG: "C.UTF-8", TERM: "dumb", NO_COLOR: "1", FORCE_COLOR: "0", CI: "1", PAGER: "cat", GIT_TERMINAL_PROMPT: "0",
     },

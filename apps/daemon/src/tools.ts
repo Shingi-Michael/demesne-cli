@@ -24,6 +24,7 @@ import { isRecord, MAX_QUESTION_SUGGESTIONS, MAX_USER_QUESTIONS, parseUserQuesti
 import { applyEdits, EditApplyError, type EditHunk } from "./edit-engine.ts";
 import { backgroundProcesses, waitPattern } from "./background.ts";
 import { checkTypes } from "./type-check.ts";
+import { commandPath } from "./tool-dirs.ts";
 import type { StructuredToolResult } from "./artifacts.ts";
 
 const LIST_FILES_PATH_BUDGET_BYTES = 28 * 1024;
@@ -980,7 +981,7 @@ async function runGit(workspaceRoot: string, args: string[], signal: AbortSignal
     stdout: "pipe",
     stderr: "pipe",
     env: {
-      PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+      PATH: commandPath(),
       HOME: join(tmpdir(), `demesne-tool-${process.pid}`),
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
@@ -1284,13 +1285,18 @@ function deletePathTool(): AgentTool {
 /// folder, but gh and git read your real gh config and global git config, so
 /// a push uses the GitHub sign-in and commit identity your terminal has
 /// instead of asking for a new device code each session. Nothing is copied.
-export function signinEnv(home = homedir(), env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function signinEnv(home = homedir(), env: NodeJS.ProcessEnv = process.env, os: NodeJS.Platform = process.platform): Record<string, string> {
   const out: Record<string, string> = {};
   const gh = env.GH_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, ".config"), "gh");
   if (env.GH_CONFIG_DIR || existsSync(gh)) out.GH_CONFIG_DIR = gh;
   const git = env.GIT_CONFIG_GLOBAL || [join(home, ".gitconfig"), join(env.XDG_CONFIG_HOME || join(home, ".config"), "git", "config")].find((path) => existsSync(path));
   if (git) out.GIT_CONFIG_GLOBAL = git;
   if (env.SSH_AUTH_SOCK) out.SSH_AUTH_SOCK = env.SSH_AUTH_SOCK;
+  // Off a Mac, gh and git's libsecret helper keep the token in the Secret
+  // Service, reached over the session bus these name.
+  if (os !== "darwin" && os !== "win32") {
+    for (const name of ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"] as const) if (env[name]) out[name] = env[name];
+  }
   return out;
 }
 
@@ -1315,7 +1321,7 @@ function runCommandTool(): AgentTool {
     linkKeychain(toolHome);
     return {
       ...signinEnv(),
-      PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+      PATH: commandPath(),
       HOME: toolHome,
       TMPDIR: toolHome,
       LANG: "C.UTF-8",

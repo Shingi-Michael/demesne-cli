@@ -8,13 +8,14 @@
 /// A chat is an agent's when its model is `agent:<id>`. The tool runs its own
 /// tools under its own rules; Demesne shows what it did as the turn's
 /// working lines and its last message as the answer.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { ProviderMessage, ProviderStreamEvent } from "@demesne/providers";
 import type { ModelDescriptor } from "@demesne/protocol";
 import type { TurnInference } from "./processor.ts";
+import { toolDirs, toolPath } from "./tool-dirs.ts";
 
 export const AGENT_MODEL_PREFIX = "agent:";
 
@@ -503,24 +504,7 @@ async function tail(stream: ReadableStream<Uint8Array>): Promise<string> {
   try { return (await new Response(stream).text()).trim().slice(-600); } catch { return ""; }
 }
 
-/// Where agent tools install themselves. An app opened from the Dock or
-/// Finder starts the daemon with a short PATH (/usr/bin:/bin…), so Codex from
-/// Homebrew or npm, and the node it runs on, are looked for here as well.
-export function toolDirs(home = homedir(), platform = process.platform): string[] {
-  if (platform === "win32") return [join(home, "AppData", "Roaming", "npm"), join(home, ".bun", "bin"), join(home, ".local", "bin")];
-  const nvm = join(home, ".nvm", "versions", "node");
-  let nvmBins: string[] = [];
-  try { nvmBins = readdirSync(nvm).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })).map((version) => join(nvm, version, "bin")); } catch { /* no nvm */ }
-  return [join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", join(home, ".npm-global", "bin"), join(home, ".bun", "bin"),
-    join(home, ".volta", "bin"), ...nvmBins, join(home, ".cargo", "bin"), "/home/linuxbrew/.linuxbrew/bin"];
-}
-
-/// PATH with the tool folders after what was already there, so a tool's
-/// `#!/usr/bin/env node` finds node from an app-started daemon too.
-export function toolPath(path = process.env.PATH ?? "", home = homedir(), platform = process.platform): string {
-  const separator = platform === "win32" ? ";" : ":";
-  return [...new Set([...path.split(separator).filter(Boolean), ...toolDirs(home, platform)])].join(separator);
-}
+export { toolDirs, toolPath };
 
 function defaultSpawn(argv: string[], cwd: string): AgentProcess {
   const child = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, PATH: toolPath(), NO_COLOR: "1" } });

@@ -49,7 +49,7 @@ try {
   // And the proof: count what the renderer paints while only the light moves.
   const cdp = await page.context().newCDPSession(page);
   const events: { name: string; args?: { data?: { clip?: number[]; nodeName?: string } } }[] = [];
-  cdp.on("Tracing.dataCollected", (data: { value: typeof events }) => { events.push(...data.value); });
+  cdp.on("Tracing.dataCollected", (data) => { events.push(...data.value as unknown as typeof events); });
   await cdp.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["devtools.timeline"] } });
   const SECONDS = 3;
   await page.waitForTimeout(SECONDS * 1000);

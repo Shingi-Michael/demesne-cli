@@ -44,14 +44,14 @@ const f = await fixture({
     return { providerId: model.provider, modelId: model.id, profile: null, thinkingEnabled, preservesPromptCache: false, contextCapacity: 262144, maxOutputTokens: 16384,
       stream: (messages: Parameters<typeof answer>[1]) => answer(model.id, messages) };
   },
-  async *stream(messages) { yield* answer("fixture-one", messages as Parameters<typeof answer>[1]); },
+  async *stream(messages: Parameters<typeof answer>[1]) { yield* answer("fixture-one", messages as Parameters<typeof answer>[1]); },
 } as unknown as Parameters<typeof fixture>[0]);
-let desktop: Awaited<ReturnType<typeof electron.launch>> | undefined, window: Page | undefined;
+let desktop: Awaited<ReturnType<typeof electron.launch>> | undefined, appWindow: Page | undefined;
 try {
   desktop = await electron.launch({ args: [resolve("apps/desktop/build/app"), ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${join(f.root, "electron-data")}`, `--workspace=${f.workspace}`, `--server=${f.server.url}`],
     env: { ...f.env, DEMESNE_BUN: process.execPath }, timeout: 30000 });
-  window = await desktop.firstWindow();
-  const app = window;
+  appWindow = await desktop.firstWindow();
+  const app = appWindow;
   app.setDefaultTimeout(15000);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900));
   const errors: string[] = [];
@@ -97,7 +97,7 @@ try {
   console.log("PASS: each model's take is a tab named by the model, and each keeps its own colours.");
   assert.deepEqual(errors, []);
 } finally {
-  await window?.close().catch(() => {});
+  await appWindow?.close().catch(() => {});
   await desktop?.close().catch(() => {});
   await f.close();
 }

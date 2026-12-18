@@ -5,7 +5,7 @@
  * run bun scripts/prepare-desktop.ts first. */
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ProviderMessage, ProviderStreamEvent } from "@demesne/providers";
+import type { ProviderMessage, ProviderStreamEvent } from "../packages/providers/src/index.ts";
 import { fixture } from "../apps/desktop/workspace/test/fixture.ts";
 import type { AgentProcess } from "../apps/daemon/src/agent-cli.ts";
 

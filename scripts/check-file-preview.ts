@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import type { ProviderMessage, ProviderStreamEvent } from "@demesne/providers";
+import type { ProviderMessage, ProviderStreamEvent } from "../packages/providers/src/index.ts";
 import { fixture } from "../apps/desktop/workspace/test/fixture.ts";
 
 const root = resolve(import.meta.dir, ".."), desktop = join(root, "apps/desktop");

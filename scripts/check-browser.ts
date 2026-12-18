@@ -34,7 +34,7 @@ if (INAPP) {
 
 const page = (title: string, body: string) => new Response(`<!doctype html><title>${title}</title><body style="font:16px sans-serif">${body}</body>`, { headers: { "Content-Type": "text/html" } });
 let reachedInside = 0;
-const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Response {
   const url = new URL(request.url);
   if (url.pathname === "/") return page("Sign in", `<h1>Sign in</h1><label>Name <input id="name" placeholder="Your name"></label><button id="go">Sign in</button><p id="said"></p>
     <a href="/list">The list</a> <a href="https://example.com/">Elsewhere</a> <button id="boom">Break</button> <button id="ask">Ask</button>
@@ -70,8 +70,8 @@ const drive = electronBrowser(command);
 // The check's own name lookup: .test sites are public, lan.test sits in the local network.
 const tool = browserTool(drive, new Map(), async (host) => host === "lan.test" ? ["10.0.0.5"] : ["93.184.215.14"]);
 const context = (chat: string) => ({ sessionId: chat, turnId: "t1", workspaceRoot: root, signal: new AbortController().signal }) as never;
-const call = async (input: Record<string, unknown>, chat = "chat-a") => {
-  const result = await tool.executeWithArtifacts!(input, context(chat)) as { text: string; images: { data: Buffer; filename: string }[] };
+const call = async (input: Record<string, unknown>, chat = "chat-a"): Promise<Record<string, any>> => {
+  const result = await tool.executeWithArtifacts!(input, context(chat)) as unknown as { text: string; images: { data: Buffer; filename: string }[] };
   return { ...JSON.parse(result.text) as Record<string, any>, images: result.images, size: result.text.length };
 };
 const number = (outline: string[], words: string) => { const line = outline.find((item) => item.includes(words)); assert(line, `the outline has ${words}:\n${outline.join("\n")}`); return Number(/^\[(\d+)\]/.exec(line)![1]); };

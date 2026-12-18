@@ -4,17 +4,18 @@ import { _electron as electron } from "playwright";
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { fixture } from "../apps/desktop/workspace/test/fixture.ts";
+import type { ProviderStreamEvent } from "../packages/providers/src/index.ts";
 
 const f = await fixture({
   providerId: "fixture", modelId: "slow",
   async listModels() { return [{ id: "slow", provider: "fixture", contextWindow: 262144 }]; },
-  async *stream(messages) {
+  async *stream(messages): AsyncGenerator<ProviderStreamEvent> {
     const done = messages.slice(messages.findLastIndex(m => m.role === "user") + 1).some(m => m.role === "tool");
     if (!done) {
       yield { type: "text_delta", delta: "Let me check." };
       const args = JSON.stringify({ argv: ["git", "log", "--oneline", "-n", "5", "--decorate", "--graph", "--all"] });
       yield { type: "tool_call_delta" as const, index: 0, idDelta: "run-1", nameDelta: "run_command", argumentsDelta: "" };
-      for (let i = 0; i < args.length; i += 3) { await Bun.sleep(60); yield { type: "tool_call_delta" as const, index: 0, argumentsDelta: args.slice(i, i + 3) }; }
+      for (let i = 0; i < args.length; i += 3) { await Bun.sleep(60); yield { type: "tool_call_delta" as const, index: 0, idDelta: "", nameDelta: "", argumentsDelta: args.slice(i, i + 3) }; }
       yield { type: "finish", reason: "tool_calls" }; return;
     }
     yield { type: "text_delta", delta: "Done." }; yield { type: "finish", reason: "stop" };

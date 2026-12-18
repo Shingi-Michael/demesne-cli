@@ -35,12 +35,12 @@ const f = await fixture({
     yield { type: "finish", reason: "tool_calls" };
   },
 });
-let desktop: Awaited<ReturnType<typeof electron.launch>> | undefined, window: Page | undefined;
+let desktop: Awaited<ReturnType<typeof electron.launch>> | undefined, appWindow: Page | undefined;
 try {
   desktop = await electron.launch({ args: [resolve("apps/desktop/build/app"), ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${join(f.root, "electron-data")}`, `--workspace=${f.workspace}`, `--server=${f.server.url}`],
     env: { ...f.env, DEMESNE_BUN: process.execPath }, timeout: 30000 });
-  window = await desktop.firstWindow();
-  const app = window;
+  appWindow = await desktop.firstWindow();
+  const app = appWindow;
   app.setDefaultTimeout(15000);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900));
   const errors: string[] = [];
@@ -101,7 +101,7 @@ try {
   console.log("PASS: knobs show only with an opened mockup.");
   assert.deepEqual(errors, []);
 } finally {
-  await window?.close().catch(() => {});
+  await appWindow?.close().catch(() => {});
   await desktop?.close().catch(() => {});
   await f.close();
 }

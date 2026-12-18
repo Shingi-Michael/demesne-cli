@@ -14,6 +14,23 @@ The existing PR already adds the installer, restart wrapper, model arguments,
 matching config, consistency tests and user guide. This review does not copy
 those files or implement a competing startup mechanism.
 
+## Fixed since (2026-12-18)
+
+The three findings below are fixed in `scripts/assistant`:
+
+- P1: `Read-Arguments` splits only a line that starts with `-` (a flag and
+  its value). Any other line, such as Bun's script path, is one argument,
+  spaces and all.
+- P2: the program's output goes through the loop line by line, and the log
+  size is checked every 500 lines as well as before each launch. Past 20 MB
+  the log moves to `.old`, so the two files stay under about 40 MB.
+- P2: the installer fills in `@MODEL@` with a literal `.Replace`, so `$&`
+  and other `$` sequences in a model path are kept as written.
+
+`apps/daemon/test/assistant-services.test.ts` checks the script text for
+these. PowerShell wasn't available, so the scripts weren't parsed or run, and
+the Windows evidence listed below is still needed.
+
 ## Findings to resolve in the existing PR
 
 ### P1: source fallback breaks when the checkout path contains spaces

@@ -58,6 +58,20 @@ describe("assistant services", () => {
     expect(guide).toContain("Remove-Item $HOME\\.demesne\\daemon.managed");
   });
 
+  test("paths with spaces or $ survive, and the log is bounded while the program runs", () => {
+    const loop = readFileSync(join(assistant, "keep-running.ps1"), "utf8");
+    // Only a flag's line splits: bun's script path from a checkout with spaces stays one argument.
+    expect(loop).toContain("if ($line.StartsWith('-')) { $arguments += $line -split '\\s+', 2 }");
+    expect(loop).toContain("else { $arguments += $line }");
+    // The size is checked inside the output pipeline, not only between launches.
+    expect(loop).not.toContain("*>> $Log");
+    expect(loop).toMatch(/& \$Program @arguments 2>&1 \| ForEach-Object \{[^}]*Add-Content[^}]*Limit-Log/);
+    const installer = readFileSync(join(assistant, "install.ps1"), "utf8");
+    // A model path like C:\models\Qwen$&.gguf is put in as written.
+    expect(installer).not.toContain("-replace '@MODEL@'");
+    expect(installer).toContain(".Replace('@MODEL@', $modelPath)");
+  });
+
   test("the installer's header explains every option it takes", () => {
     const installer = readFileSync(join(assistant, "install.ps1"), "utf8");
     const options = [...installer.slice(installer.indexOf("param(")).split(")\n")[0]!.matchAll(/\] \$(\w+)/g)].map((match) => match[1]!);

@@ -12,17 +12,26 @@ param(
 )
 
 # One argument per line, "--flag value"; blank lines and # comments are
-# skipped. Only the first space splits, so a value can be a path with spaces.
+# skipped. Only the first space of a flag's line splits, so a value can be a
+# path with spaces. A line that isn't a flag (bun's script path) stays whole.
 function Read-Arguments([string] $Path) {
   $arguments = @()
   if (-not $Path) { return $arguments }
   foreach ($line in Get-Content -LiteralPath $Path) {
     $line = $line.Trim()
     if (-not $line -or $line.StartsWith('#')) { continue }
-    $parts = $line -split '\s+', 2
-    $arguments += $parts
+    if ($line.StartsWith('-')) { $arguments += $line -split '\s+', 2 }
+    else { $arguments += $line }
   }
   return $arguments
+}
+
+# Keep the log from growing without end: past 20 MB it starts over, and the
+# one before is kept as .old, so the two stay under 40 MB.
+function Limit-Log {
+  if ((Test-Path -LiteralPath $Log) -and (Get-Item -LiteralPath $Log).Length -gt 20MB) {
+    Move-Item -LiteralPath $Log -Destination "$Log.old" -Force
+  }
 }
 
 # Stopping the task ends this PowerShell, and on its own Windows would leave
@@ -100,12 +109,14 @@ try { Stop-WithParent }
 catch { Add-Content -LiteralPath $Log -Value "--- $(Get-Date -Format s) could not watch this task's console ($_); stopping the task may leave $Program running" }
 Stop-LeftOver $Program $arguments
 while ($true) {
-  # Keep the log from growing without end: start over past 20 MB.
-  if ((Test-Path -LiteralPath $Log) -and (Get-Item -LiteralPath $Log).Length -gt 20MB) {
-    Move-Item -LiteralPath $Log -Destination "$Log.old" -Force
-  }
+  Limit-Log
   Add-Content -LiteralPath $Log -Value "--- $(Get-Date -Format s) starting $Program"
-  & $Program @arguments *>> $Log
+  # Line by line, so the size is checked while the program runs for days too.
+  $lines = 0
+  & $Program @arguments 2>&1 | ForEach-Object {
+    Add-Content -LiteralPath $Log -Value "$_"
+    if (++$lines % 500 -eq 0) { Limit-Log }
+  }
   Add-Content -LiteralPath $Log -Value "--- $(Get-Date -Format s) exited with code $LASTEXITCODE; restarting in 5 seconds"
   Start-Sleep -Seconds 5
 }

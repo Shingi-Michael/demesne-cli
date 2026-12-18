@@ -44,7 +44,9 @@ if (-not $NoModel) {
   if ($serverArgs -match '@MODEL@') {
     if (-not $Model) { throw "Pass -Model C:\path\to\model.gguf (or -NoModel if you start llama-server yourself)." }
     if (-not (Test-Path -LiteralPath $Model -PathType Leaf)) { throw "No model file at $Model." }
-    $serverArgs = $serverArgs -replace '@MODEL@', (Resolve-Path -LiteralPath $Model).Path
+    # A literal replace: -replace would read $& or $1 in the path as regex substitutions.
+    $modelPath = (Resolve-Path -LiteralPath $Model).Path
+    $serverArgs = $serverArgs | ForEach-Object { $_.Replace('@MODEL@', $modelPath) }
   }
   if (-not $LlamaServer) { $LlamaServer = (Get-Command llama-server -ErrorAction SilentlyContinue).Source }
   if (-not $LlamaServer -or -not (Test-Path -LiteralPath $LlamaServer)) {

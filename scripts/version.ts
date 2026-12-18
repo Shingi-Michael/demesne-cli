@@ -84,19 +84,27 @@ export function getCommitsSince(tag: string | null): string[] {
   }
 }
 
+/** Each merge is a release, so most are patches. A minor bump needs a commit
+ * whose subject (first line) is `feat:` or starts with "Add " (a new
+ * feature, like "Add deep research"); a line in a commit's body doesn't
+ * count, so a squash-merge listing "Add tests" stays a patch. A major bump
+ * needs `BREAKING CHANGE:` anywhere or a `type!:` subject. */
 export function inferBumpType(commits: string[]): "major" | "minor" | "patch" {
   let hasMinor = false;
   for (const commit of commits) {
-    if (/BREAKING[ -]CHANGE:/i.test(commit) || /^[a-z]+(\([^\)]+\))?!:/m.test(commit)) {
+    const subject = commit.split("\n", 1)[0]!.trim();
+    if (/BREAKING[ -]CHANGE:/i.test(commit) || /^[a-z]+(\([^\)]+\))?!:/.test(subject)) {
       return "major";
     }
-    if (/^(feat|feature)(\([^\)]+\))?:/im.test(commit) || /^Add /m.test(commit)) {
+    if (/^(feat|feature)(\([^\)]+\))?:/i.test(subject) || /^Add /.test(subject)) {
       hasMinor = true;
     }
   }
   return hasMinor ? "minor" : "patch";
 }
 
+/** package.json's version: a fallback for a checkout without tags. Releases
+ * never write it back (a commit to main would cut another release). */
 export function getCurrentPackageVersion(): string {
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
   return pkg.version ?? "0.1.0";
@@ -156,15 +164,9 @@ if (import.meta.main) {
     if (commits.length === 0 && latestTag) {
       targetVersion = formatSemVer(parsedBase);
     } else {
-      const inferred = inferBumpType(commits);
-      const bumped = bumpSemVer(parsedBase, inferred);
-      // If package.json is already higher than bumped, honor package.json
-      const parsedPkg = parseSemVer(pkgVersion);
-      if (compareSemVer(parsedPkg, bumped) > 0) {
-        targetVersion = formatSemVer(parsedPkg);
-      } else {
-        targetVersion = formatSemVer(bumped);
-      }
+      // Tags are the source of truth; package.json's version is only the
+      // starting point before the first tag. To jump ahead, use --set.
+      targetVersion = formatSemVer(bumpSemVer(parsedBase, inferBumpType(commits)));
     }
   }
 

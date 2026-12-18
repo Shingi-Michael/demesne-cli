@@ -59,6 +59,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.0
+      # The version comes from the newest v* tag plus the commits since it
+      # (scripts/version.ts). Tags are the source of truth: nothing is
+      # written back to package.json, since a commit to main would cut
+      # another release. Local builds read the same tags
+      # (scripts/build-version.ts).
       - id: step_version
         shell: bash
         run: |
@@ -291,6 +296,9 @@ jobs:
             git tag "$tag" "${{ github.sha }}"
             git push origin "$tag" || true
           fi
+      # Marked latest even when only the Mac app was built
+      # (RELEASE_RUNNER=mac): the updater then finds the newest release that
+      # has its own computer's file. See docs/releases.md.
       - name: Publish release
         shell: bash
         env:

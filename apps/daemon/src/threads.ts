@@ -74,6 +74,7 @@ export function startThreadsTool(host: ThreadsHost): AgentTool {
     definition,
     // No approval: threads only work in worktrees, and nothing reaches the
     // person's checkout until they merge.
+    writes: true,
     permission: () => null,
     async execute(input, context) {
       const raw = (input as { threads?: unknown } | null)?.threads;
@@ -154,6 +155,7 @@ export function messageThreadTool(host: MessageThreadHost): AgentTool {
         additionalProperties: false,
       },
     },
+    writes: true,
     permission: () => null,
     async execute(input, context) {
       const value = (input ?? {}) as { thread?: unknown; purpose?: unknown; text?: unknown };

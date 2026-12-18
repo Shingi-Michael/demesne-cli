@@ -789,7 +789,7 @@ export class AgentEngine {
       const allReadOnly = runRecords.every(({ call }) => {
         if (call.name === SUBAGENT_TOOL || call.name === RESEARCH_TOOL || call.name === AGENTS_TOOL) return true;
         const tool = this.tools.get(call.name);
-        if (!tool) return false;
+        if (!tool || tool.writes) return false;
         try {
           const input = toolArguments(call.arguments);
           return tool.permission(input) === null;
@@ -1356,6 +1356,15 @@ export class AgentEngine {
       this.store.settleToolCall(toolCallId, "denied", result);
       return result;
     }
+    // Orchestrate mode and a chat's hidden tools cut the list the model is
+    // offered; a tool it names anyway is refused here, not run.
+    if (!themefy && !assistant) {
+      const orchestrating = Boolean(workspaceRoot) && this.store.isSessionOrchestrate(sessionId);
+      const off = orchestrating && !ORCHESTRATE_TOOL_NAMES.has(call.name) && !ALWAYS_OFFERED_TOOLS.has(call.name)
+        ? `Error: ${call.name} is not available in orchestrate mode: threads change files and run commands`
+        : this.options.hiddenTools?.(sessionId)?.has(call.name) ? `Error: ${call.name} is not available in this chat` : null;
+      if (off) { this.store.settleToolCall(toolCallId, "denied", off); return off; }
+    }
     // A chat's tool list is the same every turn (chat-notes.ts), so what a
     // turn can't use is refused here: nobody to show things to, or to answer.
     if (!themefy && !assistant) {
@@ -1814,6 +1823,9 @@ export const ORCHESTRATE_TOOL_NAMES = new Set([
   "session_tools", "ask_user", "subagent", "agents", "start_threads", "message_thread", "web_search", "web_fetch", "remember", "update_plan",
   "github_pr", "github_check_log",
 ]);
+/// Added to every chat's list after orchestrate mode cuts it: they read, or
+/// only explain how a tool is called.
+const ALWAYS_OFFERED_TOOLS = new Set([RECALL_TURN, READ_SOURCE, TOOL_SEARCH, USE_TOOL]);
 /// Tools that only mean something in a project, left out of a chat with none.
 const PROJECT_ONLY_TOOLS = new Set(["remember", "start_threads", "message_thread"]);
 const ORCHESTRATE_GUIDANCE = "Orchestrate mode: you are this project's orchestrator. You never change files or run commands yourself; threads do all the work. Read and plan, then hand the work out with start_threads (each thread a clear brief and the files it may change), pass the person's rules, corrections and answers to a thread with message_thread (a short note that says what it is for), and read the reports as they come back. When the person asks for a change, start or message a thread rather than explaining how they could do it. Only the person merges threads.";

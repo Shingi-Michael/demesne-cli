@@ -8575,6 +8575,7 @@ async function dispatch(
   if (
     [
       "permission",
+      "permission-mode",
       "auto-approve",
       "cancel",
       "clear-queue",

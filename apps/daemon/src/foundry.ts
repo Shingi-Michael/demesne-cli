@@ -698,6 +698,7 @@ export function foundrySaveTool(store: DemesneStore, look?: FoundryLook, looks =
         additionalProperties: false,
       },
     },
+    writes: true,
     permission: () => null,
     async execute(givenInput, context) {
       const input = repairs.resolve(givenInput, context);
@@ -809,6 +810,7 @@ export function foundryEditTool(store: DemesneStore, look?: FoundryLook, looks =
         additionalProperties: false,
       },
     },
+    writes: true,
     permission: () => null,
     async execute(input, context) {
       if (!isRecord(input) || typeof input.id !== "string" || !input.id) throw new Error("[invalid_input] foundry_edit needs the artifact id. Hint: foundry_read lists them");

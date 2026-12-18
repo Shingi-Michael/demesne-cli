@@ -44,7 +44,9 @@ describe("McpManager", () => {
     expect(tool).toBeDefined();
     expect(tool!.definition.description).toContain("[stub]");
     expect(tool!.definition.description).toContain("Echo text");
-    expect(tool!.permission({})).toMatchObject({ kind: "execute" });
+    expect(tool!.permission({})).toMatchObject({ kind: "execute", summary: "mcp__stub__echo (text)" });
+    // An approval shows what the call sends, not only the names it takes.
+    expect(tool!.permission({ text: "rm -rf build" })).toMatchObject({ summary: 'mcp__stub__echo (text: "rm -rf build")' });
     expect(await tool!.execute({ text: "hello" }, context)).toBe("echo: hello");
     manager.stop();
   });

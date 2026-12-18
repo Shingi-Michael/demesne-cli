@@ -19,7 +19,7 @@ import { deckPPTX, docDOCX, sheetXLSX } from "./foundry-files.ts";
 import { copyFormats, otherFormats, type CopyFormat } from "@demesne/protocol";
 import { startCaptureKeys } from "./capture-keys.ts";
 import { githubToken, installFor, Updater } from "./updater.ts";
-import { APP_URL, allowAppReload, assetPath, desktopBlurs, desktopGlass, FOUNDRY_CSP, FOUNDRY_DEMO_KINDS, FOUNDRY_KIT, foundryKitFile, foundryPageCall, type PageCall, foundryShotURL, withShots, withPictures, type ShotPlace, liquidGlass, usesRemember, withRemember, exportedSource, copyName, macVibrancy, windowPlace, foundryDocument, foundryURL, localAppURL, nextZoom, openTarget, placeRect, previewURL, validateRequest, ZOOM_LEVELS, ZOOM_VERSION } from "./policy.ts";
+import { APP_URL, allowAppReload, assetPath, desktopBlurs, desktopGlass, FOUNDRY_CSP, FOUNDRY_DEMO_KINDS, FOUNDRY_KIT, foundryKitFile, foundryPageCall, type PageCall, foundryId, foundryShotURL, takesInstanceLock, withShots, withPictures, type ShotPlace, liquidGlass, usesRemember, withRemember, exportedSource, copyName, macVibrancy, windowPlace, foundryDocument, foundryURL, localAppURL, nextZoom, openTarget, placeRect, previewURL, validateRequest, ZOOM_LEVELS, ZOOM_VERSION } from "./policy.ts";
 import { withFoundryFiles } from "../../../packages/protocol/src/foundry-stage.ts";
 import { readPins, readShares, sharePage, unsharePage, type GitHubCall, type Shared, type Shares } from "./foundry-share.ts";
 protocol.registerSchemesAsPrivileged([{ scheme: "demesne", privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: "foundry", privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } }]);
@@ -34,6 +34,13 @@ else if (lookJob) runFoundryLook(lookJob);
 if (process.platform === "win32") app.setAppUserModelId("com.demesne.desktop");
 const userData = app.commandLine.getSwitchValue("user-data-dir");
 if (userData && isAbsolute(userData)) app.setPath("userData", userData);
+/// One app per settings folder: a second launch brings the open window
+/// forward and goes, so two backends never share desktop.pid. The lock is
+/// held until this process ends, so the updater's reopen (which waits for it
+/// to exit) and a test app with its own --user-data-dir still start.
+/// app.exit, not quit: the before-quit cleanup would remove the first app's desktop.pid.
+const secondLaunch = takesInstanceLock(process.argv) && !app.requestSingleInstanceLock();
+if (secondLaunch) app.exit(0);
 /// Stops the capture keys (capture-keys.ts) when the app quits.
 let stopCaptureKeys: (() => void) | undefined;
 /// How long each step of a launch took, from the process starting (ms), for
@@ -57,6 +64,8 @@ const keepFoundryShare = (id: string, one: Shared | null) => {
   if (one) all[id] = one; else delete all[id];
   writeFileSync(sharesFile(), JSON.stringify(all, null, 2));
 };
+/// Own keys only: an id like "constructor" passes foundryId but must not find Object's.
+const foundryShare = (id: string): Shared | undefined => { const all = foundryShares(); return Object.hasOwn(all, id) ? all[id] : undefined; };
 /// Pass 273 A: the mockups pinned to the top of Foundry's front page, newest pin first.
 const pinsFile = () => join(app.getPath("userData"), "foundry-pins.json");
 const foundryPins = (): string[] => readPins(existsSync(pinsFile()) ? readFileSync(pinsFile(), "utf8") : null);
@@ -96,8 +105,14 @@ async function quit() {
   exited = true;
   app.quit();
 }
-if (!lookJob) app.on("before-quit", event => { if (!exited) { event.preventDefault(); void quit(); } });
+if (!lookJob && !secondLaunch) app.on("before-quit", event => { if (!exited) { event.preventDefault(); void quit(); } });
 app.on("activate", () => { window?.show(); window?.focus(); });
+app.on("second-instance", () => {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show(); window.focus();
+  if (process.platform === "darwin") app.focus({ steal: true });
+});
 /// macOS's cooperative activation can leave a just-launched app behind the
 /// app that launched it (a terminal, a script): the window opens but stays in
 /// back, with no window reported until something brings it forward. On its
@@ -110,7 +125,7 @@ function launchToFront() {
   app.focus({ steal: true });
 }
 
-if (!lookJob) void app.whenReady().then(async () => {
+if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
   startupMark("ready");
   const base = app.getAppPath();
   const resources = app.isPackaged ? process.resourcesPath : join(base, "..");
@@ -528,8 +543,8 @@ if (!lookJob) void app.whenReady().then(async () => {
     // the kit, its libraries, its files and its pictures inside it. `page`
     // makes every kind a page (a graphic, notes or code drawn as Foundry draws them).
     type Found = { kind: string; source: string; title: string; version: number; shots?: { id: string; width: number; height: number; scale: number }[]; files?: Record<string, string> };
-    const foundryFound = async (id: unknown, version: unknown) => {
-      if (typeof id !== "string" || !/^[\w-]{1,200}$/.test(id)) throw new Error("No such mockup");
+    const foundryFound = async (asked: unknown, version: unknown) => {
+      const id = foundryId(asked);
       const found = await backend!.request("foundry-get", { id, ...(typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? { version } : {}) }) as Found;
       if (found.files) found.source = withFoundryFiles(found.source, found.files);
       return { id, found };
@@ -577,7 +592,7 @@ if (!lookJob) void app.whenReady().then(async () => {
     if (method === "desktop-foundry-share") {
       const { version, yes } = args as Record<string, unknown>;
       const { id, found } = await foundryFound((args as Record<string, unknown>).id, version);
-      const before = foundryShares()[id];
+      const before = foundryShare(id);
       if (!before && yes !== true) return { ask: true };
       const call = await gitHubCall();
       const shared = await sharePage(call, { html: await standalone(id, found, true), title: found.title, version: found.version, ...(before ? { slug: before.slug } : {}) });
@@ -585,8 +600,8 @@ if (!lookJob) void app.whenReady().then(async () => {
       return { url: shared.url, version: found.version, first: !before };
     }
     if (method === "desktop-foundry-unshare") {
-      const id = String((args as Record<string, unknown>).id ?? "");
-      const before = foundryShares()[id];
+      const id = foundryId((args as Record<string, unknown>).id);
+      const before = foundryShare(id);
       if (!before) return { gone: true };
       await unsharePage(await gitHubCall(), before.slug);
       keepFoundryShare(id, null);
@@ -595,16 +610,14 @@ if (!lookJob) void app.whenReady().then(async () => {
     // Pass 273 A: what Foundry's front page marks: the mockups you pinned and the ones shared to a link.
     if (method === "desktop-foundry-gallery") return { pins: foundryPins(), shared: Object.keys(foundryShares()) };
     if (method === "desktop-foundry-pin") {
-      const { id, pinned } = args as Record<string, unknown>;
-      if (typeof id !== "string" || !/^[\w-]{1,200}$/.test(id)) throw new Error("No such mockup");
+      const id = foundryId((args as Record<string, unknown>).id), pinned = (args as Record<string, unknown>).pinned;
       const pins = foundryPins().filter((one) => one !== id);
       if (pinned === true) pins.unshift(id);
       writeFileSync(pinsFile(), JSON.stringify(pins.slice(0, 200)));
       return { pins: pins.slice(0, 200) };
     }
     if (method === "desktop-foundry-shared") {
-      const id = String((args as Record<string, unknown>).id ?? "");
-      const one = foundryShares()[id];
+      const one = foundryShare(foundryId((args as Record<string, unknown>).id));
       return one ? { url: one.url, version: one.version } : null;
     }
     // Real data (Foundry step 5): you allowed a mockup to read a site, on the Foundry page.

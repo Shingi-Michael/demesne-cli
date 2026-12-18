@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { APP_URL, allowAppReload, desktopBlurs, desktopGlass, foundryPageCall, foundryShotURL, usesRemember, withRemember, withShots, liquidGlass, macVibrancy, FOUNDRY_CSP, FOUNDRY_KIT, foundryDocument, foundryKitFile, foundryURL, previewURL, assetPath, localAppURL, nextZoom, browserKey, outsideSignin, openTarget, placeRect, validateRequest, windowPlace } from "../electron/policy.ts";
+import { APP_URL, allowAppReload, desktopBlurs, desktopGlass, foundryPageCall, foundryShotURL, usesRemember, withRemember, withShots, liquidGlass, macVibrancy, FOUNDRY_CSP, FOUNDRY_KIT, foundryDocument, foundryId, foundryKitFile, takesInstanceLock, foundryURL, previewURL, assetPath, localAppURL, nextZoom, browserKey, outsideSignin, openTarget, placeRect, validateRequest, windowPlace } from "../electron/policy.ts";
 
 test("project switching may reload only the exact main application document", () => {
   expect(allowAppReload(APP_URL, true)).toBe(true);
@@ -214,4 +215,38 @@ test("the window opens where you left it, when that still fits a display", () =>
   expect(windowPlace(onMonitor, [laptop, monitor])).toEqual({ x: 2000, y: 100, width: 1400, height: 900 });
   // Hanging off an edge: pulled back on.
   expect(windowPlace('{"x":1200,"y":500,"width":1000,"height":700}', [laptop])).toEqual({ x: 512, y: 282, width: 1000, height: 700 });
+});
+
+test("a second launch hands over to the open window; the daemon's headless copies don't", () => {
+  const exe = "/Applications/Demesne.app/Contents/MacOS/Demesne";
+  expect(takesInstanceLock([exe])).toBe(true);
+  expect(takesInstanceLock([exe, "--workspace=/tmp/p", "--server=http://127.0.0.1:1"])).toBe(true);
+  // The updater's reopen is a plain launch, after the old app has exited.
+  expect(takesInstanceLock([exe, "--no-sandbox", "--user-data-dir=/tmp/d"])).toBe(true);
+  expect(takesInstanceLock([exe, "--browser-host", "--browser-profile=/tmp/b"])).toBe(false);
+  expect(takesInstanceLock([exe, "--foundry-look=/tmp/job.json"])).toBe(false);
+  // An empty look job is no look (lookJobPath): that launch opens the app.
+  expect(takesInstanceLock([exe, "--foundry-look="])).toBe(true);
+  const main = readFileSync(resolve(import.meta.dir, "../electron/main.ts"), "utf8");
+  const lock = main.indexOf("app.requestSingleInstanceLock()");
+  // Taken in the settings folder the launch named, and before anything starts.
+  expect(lock).toBeGreaterThan(main.indexOf('app.setPath("userData", userData)'));
+  expect(lock).toBeLessThan(main.indexOf("app.whenReady()"));
+  // Gone without the quit cleanup, which would remove the first app's desktop.pid.
+  expect(main).toContain("if (secondLaunch) app.exit(0);");
+  expect(main).toContain('if (!lookJob && !secondLaunch) app.on("before-quit"');
+  expect(main).toContain("if (!lookJob && !secondLaunch) void app.whenReady()");
+  expect(main).toContain('app.on("second-instance"');
+});
+
+test("Foundry's share handlers take only a mockup's id, looked up as its own", () => {
+  expect(foundryId("abc-123_x")).toBe("abc-123_x");
+  for (const id of ["", "../x", "a/b", "x".repeat(201), 7, null, undefined, { id: "a" }]) expect(() => foundryId(id)).toThrow("No such mockup");
+  const main = readFileSync(resolve(import.meta.dir, "../electron/main.ts"), "utf8");
+  for (const method of ["desktop-foundry-share", "desktop-foundry-unshare", "desktop-foundry-shared", "desktop-foundry-pin"]) {
+    const body = main.slice(main.indexOf(`method === "${method}"`), main.indexOf("if (method ===", main.indexOf(`method === "${method}"`) + 1));
+    expect(body).toMatch(/foundryId\(|foundryFound\(/);
+    expect(body).not.toContain("foundryShares()[");
+  }
+  expect(main).toContain("Object.hasOwn(all, id)");
 });

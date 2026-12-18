@@ -238,6 +238,17 @@ export function validateRequest(method: unknown, args: unknown): asserts method 
   const limit = PICTURE_REQUESTS.has(method) ? PICTURE_REQUEST_BYTES : 260_000;
   if (Buffer.byteLength(JSON.stringify(args)) > limit) throw new Error(PICTURE_REQUESTS.has(method) ? "That picture is too big to send" : "Desktop request is too large");
 }
+/// A mockup's id from the page: word characters and dashes only, never a path.
+export function foundryId(id: unknown): string {
+  if (typeof id !== "string" || !/^[\w-]{1,200}$/.test(id)) throw new Error("No such mockup");
+  return id;
+}
+/// Whether a launch takes the one-app lock. The daemon's headless copies of
+/// the app (the model's browser, a Foundry look) run beside the open window,
+/// so they never do.
+export function takesInstanceLock(argv: readonly string[]): boolean {
+  return !argv.some((arg) => arg === "--browser-host" || /^--foundry-look=./.test(arg));
+}
 export function openTarget(value: unknown): "url" | "file" {
   if (typeof value !== "string" || !value || value.includes("\0")) throw new Error("Invalid item to open");
   if (isAbsolute(value)) return "file";

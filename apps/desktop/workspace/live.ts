@@ -5716,11 +5716,11 @@ function composerFrame(width: number) {
       : threadsProposedHere() ? "Change the split in your own words…"
       : suggestion ? `${suggestion}   Tab` : inAssistant() ? "Ask your assistant…" : "Continue the conversation…"
     : isPlain() ? "Ask anything…" : "Ask about this project…");
-  editor.disabled =
+  composerDOM.property(editor, "disabled",
     state.connection !== "online" ||
     state.busy ||
     answeringQuestion ||
-    Boolean(answered);
+    Boolean(answered));
   // Like the terminal: no stop hint while running (Esc Esc still stops; only
   // the armed confirmation shows). In a session, an empty composer shows
   // / and @, and a draft shows ↵ send instead. The start screen keeps / and
@@ -5728,15 +5728,15 @@ function composerFrame(width: number) {
   const armed = Date.now() < stopArmed;
   const draft = Boolean(editor.value.trim()) || diffNotes.size > 0 || pointed.length > 0 || state.attachments.length > 0 || pastes.length > 0, session = inSession();
   const attachRow = el("attach-row");
-  attachRow.hidden = (!state.attachments.length && !pastes.length && !refusedFiles.length) || Boolean(question);
+  composerDOM.property(attachRow, "hidden", (!state.attachments.length && !pastes.length && !refusedFiles.length) || Boolean(question));
   // A screenshot from the capture keys shows in its card; here only a note.
   // (A narrow window has no card column: then it's an ordinary picture chip.)
   const waitingShots = getComputedStyle(el("cards")).display === "none" ? [] : chatShots().filter((shot) => state!.attachments.some((image) => image.id === shot.id));
-  attachRow.innerHTML = shotsNote(waitingShots) + state.attachments.filter((image) => !waitingShots.some((shot) => shot.id === image.id)).map((image) => {
+  composerDOM.html(attachRow, shotsNote(waitingShots) + state.attachments.filter((image) => !waitingShots.some((shot) => shot.id === image.id)).map((image) => {
     if (image.kind === "file") return fileChipHTML(image, { remove: "detach" });
     const preview = attachmentPreviews.get(image.id);
     return `<span class="att" title="${h(`${image.filename} · ${image.width}×${image.height}`)}">${preview ? `<img src="${preview}" alt="${h(image.filename)}">` : `<span class="att-name">${h(image.filename)}</span>`}${btn("source-keep", "Keep", { id: image.id }, "att-keep").replace("<button ", `<button title="Keep it with this chat as a source" `)}${btn("detach", "×", { id: image.id }, "att-x").replace("<button ", `<button aria-label="Remove ${h(image.filename)}" `)}</span>`;
-  }).join("") + refusedFiles.map((file) => fileChipHTML(file, { remove: "unrefuse", bad: file.why })).join("") + pastes.map((paste) => `<span class="att paste" title="${h(paste.text.split("\n").slice(0, 8).join("\n"))}">${PASTE_ICON}<span class="att-name">${h(pasteLabel(paste.text))}</span>${btn("unpaste", "×", { id: paste.id }, "att-x").replace("<button ", '<button aria-label="Remove the pasted text" ')}</span>`).join("");
+  }).join("") + refusedFiles.map((file) => fileChipHTML(file, { remove: "unrefuse", bad: file.why })).join("") + pastes.map((paste) => `<span class="att paste" title="${h(paste.text.split("\n").slice(0, 8).join("\n"))}">${PASTE_ICON}<span class="att-name">${h(pasteLabel(paste.text))}</span>${btn("unpaste", "×", { id: paste.id }, "att-x").replace("<button ", '<button aria-label="Remove the pasted text" ')}</span>`).join(""));
   // While a turn runs the send button is Stop; Enter queues what you type.
   composerDOM.html(el("send-label"), question ? "answer" : state.activeTurnId
     ? armed ? `Press ${k("Esc")} again to stop` : `${draft ? `<span class="queue-hint">${asking ? `${k("Enter")} send instead` : `${k("↵")} steer · ${k("⌥↵")} after this turn`}</span>` : ""}<span class="stop-word">■ Stop</span>`
@@ -5744,15 +5744,15 @@ function composerFrame(width: number) {
   // The send mark sits in the box's corner, faint until there is something
   // to send; while a turn runs it is Stop.
   const send = form.querySelector<HTMLButtonElement>(".send")!;
-  send.hidden = Boolean(question) && !draft;
-  send.setAttribute("aria-label", state.activeTurnId && !question ? "Stop" : "Send");
-  form.classList.toggle("has-draft", draft);
-  form.querySelector<HTMLElement>(".hints")!.hidden = Boolean(state.activeTurnId) || (session && draft);
-  (form.querySelector(".send") as HTMLButtonElement).disabled =
-    state.connection !== "online" || state.busy || answeringQuestion;
-  form.querySelector<HTMLElement>(".send>kbd")!.hidden = Boolean(
+  composerDOM.property(send, "hidden", Boolean(question) && !draft);
+  composerDOM.attribute(send, "aria-label", state.activeTurnId && !question ? "Stop" : "Send");
+  composerDOM.toggle(form, "has-draft", draft);
+  composerDOM.property(form.querySelector<HTMLElement>(".hints")!, "hidden", Boolean(state.activeTurnId) || (session && draft));
+  composerDOM.property(send, "disabled",
+    state.connection !== "online" || state.busy || answeringQuestion);
+  composerDOM.property(form.querySelector<HTMLElement>(".send>kbd")!, "hidden", Boolean(
     state.activeTurnId && !question,
-  );
+  ));
   composerDraftKey = "";
 }
 let composerDraftKey = "", composerChipsHTML = "";
@@ -5767,9 +5767,13 @@ function composerDraft(width: number) {
   composerDraftKey = key;
   const tokens = `~${num(Math.ceil(new TextEncoder().encode(editor.value).length / 3))} tok`, count = el("tokens");
   if (count.textContent !== tokens) count.textContent = tokens;
-  if (!sized) editor.style.height = "20px";
-  const height = `${Math.min(132, Math.max(20, editor.scrollHeight))}px`;
-  if (editor.style.height !== height) editor.style.height = height;
+  // Windows measures offscreen, so a focused editor is never shrunk to measure.
+  if (composerHeight) composerHeight.resize(editor);
+  else {
+    if (!sized) editor.style.height = "20px";
+    const height = `${Math.min(132, Math.max(20, editor.scrollHeight))}px`;
+    if (editor.style.height !== height) editor.style.height = height;
+  }
   const mentions = [...editor.value.matchAll(/(?:^|\s)@([^\s]+)/g)]
     .map((match) => match[1]!)
     .filter((path) => state!.files.some((file) => file.path === path || (path.endsWith("/") && file.path.startsWith(path))));

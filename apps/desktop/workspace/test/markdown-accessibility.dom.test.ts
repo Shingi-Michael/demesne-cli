@@ -52,6 +52,11 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("semantic math DOM", () =
       (window as any).view = view;
       document.getElementById("output")!.append(view.element);
       view.update('Stable $x^2$.\n\nNew ', true);
+    });
+    // KaTeX loads on first use and fills the formula in where it stands.
+    await page.waitForFunction(() => (window as any).view.element.querySelector("math"));
+    await page.evaluate(() => {
+      const view = (window as any).view;
       (window as any).stableMath = view.element.querySelector('math');
       view.update('Stable $x^2$.\n\nNew $\\frac{1}{2}$ words.', true);
     });

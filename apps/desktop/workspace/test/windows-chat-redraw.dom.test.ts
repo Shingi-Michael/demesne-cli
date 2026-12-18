@@ -32,6 +32,9 @@ let question = null, suggestion = null, whereOpen = null, stopArmed = 0, answeri
 const pendingQuestion = () => question, questionIndex = () => 0, nextSuggestion = () => suggestion;
 const diffNotes = new Map(), pointed = [], pastes = [], attachmentPreviews = new Map([['image','data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>')]]);
 const PASTE_ICON = '', pasteLabel = text => text.slice(0,20), pointLabel = point => point.label;
+const threadsProposedHere = () => false, openQuestion = () => undefined, refusedFiles = [];
+const foundryNotes = {waiting:new Map()}, foundryList = null, ridingNotes = () => [];
+const chatShots = () => [], shotsNote = () => '', fileChipHTML = file => '<span class="att">' + h(file.filename) + '</span>';
 let composerSignature = '', composerFiles = null, composerWidth = 0, pendingMode = null;
 ${section('type Mode =', 'let pendingMode:')}
 const whereRow = () => '<button type="button">Current project</button>';
@@ -62,7 +65,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Windows desktop chat red
     browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined });
   }, 20_000);
   const mount = async (mode: string | undefined, platform: string) => {
-    await page.setContent(`<!doctype html><body class="desktop"><div class="harness" style="width:540px"><div id="app" class="live-app"><div id="stage" style="height:100px;overflow:auto"><div style="height:1000px">Conversation</div></div><form id="composer" class="composer"><div class="composer-box"><div id="queue-label"></div><div id="attach-row"></div><div id="mention-chips"></div><textarea id="message" rows="1" aria-label="Message"></textarea><button type="button" class="send"><kbd>Enter</kbd><span id="send-label"></span><span id="tokens"></span></button></div><div class="composer-bar"><button type="button" id="composer-mode"></button><button type="button" id="composer-where"></button><span class="hints"><span id="hint-mention">@</span></span></div><div id="where-row"></div></form></div></div></body>`);
+    await page.setContent(`<!doctype html><body class="desktop"><div class="harness" style="width:540px"><div id="app" class="live-app"><div id="stage" style="height:100px;overflow:auto"><div style="height:1000px">Conversation</div></div><form id="composer" class="composer"><div class="composer-box"><div id="queue-label"></div><div id="attach-row"></div><div id="mention-chips"></div><textarea id="message" rows="1" aria-label="Message"></textarea><button type="button" class="send"><kbd>Enter</kbd><span id="send-label"></span><span id="tokens"></span></button></div><div class="composer-bar"><button type="button" id="composer-mode"></button><button type="button" id="composer-where"></button><span class="hints"><span id="hint-mention">@</span></span></div><div id="where-row"></div></form></div><aside id="cards" hidden></aside></div></body>`);
     await page.addStyleTag({ content: styles });
     await page.evaluate(async ({ source, mode, platform }) => {
       (window as any).boot = { mode, platform: { platform } };

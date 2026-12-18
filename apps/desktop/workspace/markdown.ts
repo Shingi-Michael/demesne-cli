@@ -16,8 +16,10 @@ let katexLoading: Promise<void> | null = null, hljsLoading: Promise<void> | null
 const KATEX = { throwOnError: false, output: "htmlAndMathml", strict: "ignore", trust: false } as const;
 function renderMath(element: HTMLElement) {
   if (!katex) return;
-  // A formula KaTeX cannot parse stays readable as its source.
-  katex.render(element.dataset.math ?? "", element, { ...KATEX, displayMode: element.dataset.display === "1" });
+  // A formula KaTeX cannot parse stays readable as its source. Parsed markup,
+  // not katex.render's DOM: a formula filled in where it stands must equal the
+  // same formula drawn later (isEqualNode), or a redraw replaces it.
+  element.innerHTML = katex.renderToString(element.dataset.math ?? "", { ...KATEX, displayMode: element.dataset.display === "1" });
   element.classList.add("math-done");
 }
 function colourCode(code: HTMLElement) {

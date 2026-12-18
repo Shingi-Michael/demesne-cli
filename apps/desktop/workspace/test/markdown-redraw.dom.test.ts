@@ -89,6 +89,8 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Windows opt-in Markdown 
 
   test("same-block math keeps its identity and MathML namespace; changed formulas remain atomic and safe", async () => {
     await update("Math $x^2$ and text");
+    // KaTeX loads on first use and fills the formula in where it stands.
+    await page.waitForFunction(() => document.querySelector(".math math"));
     await page.evaluate(() => { (window as any).math = document.querySelector(".math"); });
     await update("Math $x^2$ and text grows", true);
     expect(await page.evaluate(() => (window as any).math === document.querySelector(".math"))).toBe(true);

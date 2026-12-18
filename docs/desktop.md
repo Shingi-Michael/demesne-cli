@@ -6,7 +6,7 @@ Demesne uses Electron and bundled Chromium on macOS, Linux and Windows. Its HTML
 
 ## Prerequisites
 
-For development, install [Bun 1.4.0](https://bun.sh) and Node.js 22 or newer for packaging tools. No Rust or system webview development libraries are needed. Build on the target operating system and architecture so the compiled Bun backends and native image codecs match the package.
+For development, install [Bun 1.4.5](https://bun.sh) and Node.js 22 or newer for packaging tools. No Rust or system webview development libraries are needed. Build on the target operating system and architecture so the compiled Bun backends and native image codecs match the package.
 
 On macOS, install Xcode command-line tools for packaging. Linux needs a graphical session and Chromium runtime libraries (GTK 3, NSS, ALSA, GBM). Windows packaging uses NSIS. Native window capture remains macOS-only; Windows end-to-end behavior is not yet verified.
 

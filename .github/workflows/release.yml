@@ -58,7 +58,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
       # The version comes from the newest v* tag plus the commits since it
       # (scripts/version.ts). Tags are the source of truth: nothing is
       # written back to package.json, since a commit to main would cut
@@ -128,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

@@ -4,7 +4,7 @@
 
 ## Start with the running state
 
-`/status` and `/context` show the active provider, model, context and output limits; **Settings › Models** lists what the daemon discovered. Configuration on disk is not proof that an existing process loaded it. Avoid sharing bearer tokens, credential files or unsanitized project logs.
+`/status` and `/context` show the active provider, model, context and output limits; the model picker lists what the daemon discovered. Configuration on disk is not proof that an existing process loaded it. Avoid sharing bearer tokens, credential files or unsanitized project logs.
 
 ## Rebuilds and running processes
 
@@ -17,21 +17,19 @@ bun run build:desktop
 
 ## The app doesn't open
 
-On macOS, move `Demesne.app` to `/Applications` or `~/Applications` and clear the unsigned-download flag (`xattr -dr com.apple.quarantine`). From a checkout, `bun run desktop` builds and opens it. On Linux the window needs a desktop session; see [desktop prerequisites](desktop.md#prerequisites).
+On macOS, move `Demesne.app` to `/Applications` or `~/Applications` and clear the download quarantine flag (`xattr -dr com.apple.quarantine`). From a checkout, `bun run desktop` builds and opens it. On Linux the window needs a desktop session; see [desktop prerequisites](desktop.md#prerequisites).
 
 ## ChatGPT sign-in or incomplete tool calls
 
-Sign in under **Settings › Providers** and check the account's model catalog. In-app sign-in reloads providers automatically; restart the daemon after manually changing provider configuration. Model availability and supported reasoning levels come from the signed-in account. A separate image backend is still required for generation.
+Sign in under **Settings › Accounts** and check the account's model catalog. In-app sign-in reloads providers automatically, and so does saving the config file by hand ([apply changes](configuration.md#apply-changes)). Model availability and supported reasoning levels come from the signed-in account. A separate image backend is still required for generation.
 
 The Responses adapter retains completed output items from streaming events when the terminal response contains an empty output array. It requires a completed response before executing tool calls. Actual truncation, malformed arguments or a failed/incomplete response remain failures; silently executing partial JSON would be incorrect. Update an older daemon before diagnosing repeated incomplete-call errors. Inspect the recorded failure and output allowance; do not assume every incomplete response is an auth error.
 
-## Retired provider after an upgrade
-
 ## Codex bills credits, or says the plan's limit is reached
 
-Turns are billed to the Codex plan only through the **Codex** provider (`auth = "codex"`, models `codex/…`). The **ChatGPT** provider is metered as credits on the same account, so a turn that spent credits ran on ChatGPT: make Codex primary under Settings › Providers, or set `[provider]` to `auth = "codex"`, and sign out of ChatGPT if nothing else should reach it. "Usage limit reached" means the plan's 5-hour or weekly window is full; Demesne waits for you rather than switching billing. "This ChatGPT plan does not include Codex" means the signed-in account has no Codex plan. A sign-in that fails with "port 1455 is in use" has another app's listener on that port (the Codex app, for instance); quit it and try again.
+Turns are billed to the Codex plan only through the **Codex** provider (`auth = "codex"`, models `codex/…`). The **ChatGPT** provider is metered as credits on the same account, so a turn that spent credits ran on ChatGPT: make Codex primary under Settings › Accounts, or set `[provider]` to `auth = "codex"`, and sign out of ChatGPT if nothing else should reach it. "Usage limit reached" means the plan's 5-hour or weekly window is full; Demesne waits for you rather than switching billing. "This ChatGPT plan does not include Codex" means the signed-in account has no Codex plan. A sign-in that fails with "port 1455 is in use" has another app's listener on that port (the Codex app, for instance); quit it and try again.
 
-If the picker stays stale after signing in, reopen it and check **Settings › Models** to distinguish daemon discovery from UI state. An older daemon may require restarting after active work finishes. Build mode offers edit tools under Demesne's approval policy; Plan mode remains read only. Switching provider does not change filesystem permissions.
+If the picker stays stale after signing in, close it and open it again; its list comes from the daemon. An older daemon may require restarting after active work finishes. Build mode offers edit tools under Demesne's approval policy; Plan mode remains read only. Switching provider does not change filesystem permissions.
 
 ## Qwen thinking for too long or subagents waiting
 
@@ -45,7 +43,7 @@ Do not load a second model process just to review a busy worker. The scheduler s
 
 Plain `/drive MISSION` is continuous. Use `/drive --bounded MISSION` for a finite mission, or choose NEXT’s **Run**. Check the stable task ledger and completion evidence before reopening work. Explicit reopen requires a task ID and reason; automatic reopen requires relevant changed evidence. [Drive memory and loop rules](agent-drive.md) explain how completed tasks and vetoes persist.
 
-“Not now” hides a proposal for 24 hours; it is not a permanent veto. “Never” records a veto. Refreshing proposals gathers current signals and may still produce distinct new work.
+“Not now” hides a proposal for 24 hours; it is not a permanent veto. To steer Drive away from something for good, tell it with `/drive remember TEXT` (a standing preference the planner reads). **Never for this** on a breakage alert records a veto for that alert. Refreshing proposals gathers current signals and may still produce distinct new work.
 
 ## Checks or file views seem stale
 
@@ -53,4 +51,4 @@ Historical changes are immutable evidence; Files shows the current workspace. Us
 
 ## Images missing from Preview or model context
 
-Supported inputs are static PNG, JPEG and WebP within ingestion limits. Check whether the image was ingested into this session and whether its content files still exist. Merely writing a path in prose does not create an artifact. A stored image does not mean the selected model can see it: vision hydration must be enabled. The desktop window does not display images yet. See [images](images.md).
+Supported inputs are static PNG, JPEG and WebP within ingestion limits. Check whether the image was ingested into this session and whether its content files still exist. Merely writing a path in prose does not create an artifact. A stored image does not mean the selected model can see it: vision hydration must be enabled. A picture a tool took shows on its step once the turn is done, and one you sent stays in your message. See [images](images.md).

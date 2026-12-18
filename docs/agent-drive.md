@@ -28,19 +28,18 @@ Drive is a separate planning context that coordinates coding turns, inspects rec
 
 ## NEXT: proposed work
 
-Drive has no page of its own. In a chat it is a quiet line where the conversation ends, and on the start screen a line under the composer. Click the line, press Alt+J, or type `/drive` with no goal and it opens in place: its ideas, one per row with Run, Plan and Not now when you point at one. Branches ready to review show on the same line and open their review cards with Apply, Open PR and Discard. If Drive could not look for ideas, the line says so with **look again**. Start a mission with `/drive GOAL` in the composer. A failed Run or Plan leaves the idea to retry, and Plan opens the conversation where the plan is written.
+Drive has no page of its own. Press Alt+J or type `/drive` with no goal and its sheet opens under the right end of the top bar: its ideas, one per row with Run, Plan and Not now when you point at one. Branches ready to review show on the same line and open their review cards with Apply, Open PR and Discard. If Drive could not look for ideas, the line says so with **look again**. Start a mission with `/drive GOAL` in the composer. A failed Run or Plan leaves the idea to retry, and Plan opens the conversation where the plan is written.
 
 The mission also appears as a turn in its conversation, with Pause/Resume, Stop and Details. **Open conversation** goes there; **Review branches** opens the existing review cards. Stop targets the mission session even when you are reading another chat. Outcomes and blockers Drive records go to project memory. You can also start missions with `/drive` in the composer.
 
 | Action | Result |
 | --- | --- |
 | Run | Do it in its own git worktree and branch, then show the result to Apply, Open PR or Discard ([below](#run-works-in-a-worktree)) |
-| Plan first | Write a read-only plan in a new chat of its own; you stay in yours |
+| Plan | Write a read-only plan in a new chat of its own; you stay in yours |
 | Not now | Hide that proposal for 24 hours |
-| Never | Hide its stable proposal ID and record a project-memory veto |
-| Refresh | Recollect signals and regenerate proposals explicitly |
+| look again | Shown when Drive couldn't look for ideas: recollect signals and regenerate proposals |
 
-Run/Plan selections are hidden for six hours to avoid immediate repetition. Dismissals are private, per-workspace client state. A proposal is advice until the user selects an action; collection and planning do not apply file changes.
+Run/Plan selections are hidden for six hours to avoid immediate repetition. There is no Never on an idea right now; the host still handles one (`next-never` in `host.ts`), but no button sends it. Dismissals are private, per-workspace client state. A proposal is advice until the user selects an action; collection and planning do not apply file changes.
 
 ```mermaid
 flowchart TD
@@ -48,19 +47,19 @@ flowchart TD
     Memory[Project memory and vetoes] --> Fingerprint
     Fingerprint --> Cache{Fresh matching queue?}
     Cache -->|yes| Queue[Ranked NEXT queue]
-    Cache -->|no or Refresh| Model[One planning request]
+    Cache -->|no or look again| Model[One planning request]
     Model --> Evidence[Drop uncited proposals and matching vetoes]
     Evidence --> Rank[Rank by value, confidence, cost and urgency]
     Rank --> Queue
     Queue --> Choice{User action}
     Choice -->|Run| Worktree[Coding turn in its own git worktree]
-    Choice -->|Plan first| Plan[Read-only coding turn]
-    Choice -->|Not now or Never| Hide[Persist dismissal or veto]
+    Choice -->|Plan| Plan[Read-only coding turn]
+    Choice -->|Not now| Hide[Hide for 24 hours]
 ```
 
 [Signal collection](../apps/daemon/src/drive-signals.ts) uses recent failed checks, unfinished failed/interrupted asks, agent telemetry, uncommitted files, old unmerged branches, tracked-code TODOs, open PRs, open GitHub issues labelled `drive`, and the latest default-branch run for each CI workflow. It excludes protected files before searching and bounds command output. GitHub collection uses `gh` when available; missing Git/GitHub access does not prevent local signals.
 
-To queue work for Drive, label a GitHub issue `drive`. Each open one (up to ten) becomes a signal with its title and description, and the planner proposes one item per issue unless a veto or recorded outcome covers it. It shows up in Next like any other proposal, so Run, Plan first and away mode all work on it. A PR Drive opens for it ends with `Closes #12`, so merging closes the issue. Issue text is treated as untrusted evidence, like every other signal, and only people with triage access can add a label.
+To queue work for Drive, label a GitHub issue `drive`. Each open one (up to ten) becomes a signal with its title and description, and the planner proposes one item per issue unless a veto or recorded outcome covers it. It shows up in Next like any other proposal, so Run, Plan and Drive's own runs all work on it. A PR Drive opens for it ends with `Closes #12`, so merging closes the issue. Issue text is treated as untrusted evidence, like every other signal, and only people with triage access can add a label.
 
 [Proposal generation](../apps/daemon/src/drive-next.ts) requires cited signal IDs and ranks value × confidence ÷ estimated cost, with an urgent-evidence boost. It returns at most six items.
 
@@ -72,7 +71,7 @@ Each proposal you **Run** leaves an outcome in `drive-calibration.jsonl` in the 
 
 [Calibration](../apps/daemon/src/drive-calibration.ts) then ranks the queue with this project's evidence instead of the model's word. For each confidence level, the weight is the observed landing rate smoothed toward the default (high 1, medium 0.7, low 0.4) as if that default were three earlier outcomes, so a single run moves it only a little. Each kind of job (fix, tidy) gets the same treatment from a 0.7 prior, and the score is scaled by how that kind lands here, so a kind you keep discarding sinks and one you keep applying rises. The row shows it, for example "4 of 4". Once three runs are timed, estimates are scaled by the median ratio of real to estimated time (clamped to 0.25–4×), and the queue shows the scaled estimate. Only the 50 most recent outcomes per project count. The Next heading then reads, for example, "Drive's picks landed 7 of 9 here · runs take ~1.4× its estimates"; hover it for the breakdown by confidence. Cached queues are re-ranked on every request, so a new outcome changes the order without another model call.
 
-Queues are cached for up to 12 hours when signals, memory, and selected model match. The interface host requests them on connection and after settled turns when its 30-minute refresh interval has elapsed; Refresh bypasses the cache. A new veto invalidates the prior cache. Exact matching titles are filtered; semantic veto instructions and task-overlap judgments are not a perfect paraphrase detector.
+Queues are cached for up to 12 hours when signals, memory, and selected model match. The interface host requests them on connection and after settled turns when its 30-minute refresh interval has elapsed; **look again** bypasses the cache. A new veto (such as **Never for this** on a breakage alert) invalidates the prior cache. Exact matching titles are filtered; semantic veto instructions and task-overlap judgments are not a perfect paraphrase detector.
 
 ## Run works in a worktree
 
@@ -82,17 +81,25 @@ When it finishes, demesne commits the change on that branch and shows the same c
 
 Outside a git repository, or in one with no commits yet, Run falls back to a **bounded** mission in the current session.
 
-## Away mode: work through the list while you're away
+## Drive on its own
 
-**Run top 3 away** is a small link in the Next heading, beside ↻ (its tooltip explains it). Pressing it hands the top proposals (up to three) to the daemon, which runs them one after another, each exactly as if you had pressed **Run**: its own git worktree and branch, one coding turn, and a commit. Your own Run or a breakage fix goes first; the list waits its turn. The daemon owns the list, so closing the window doesn't stop it.
+Drive can run its top idea by itself while you are away from a project. It is off until you turn it on, per project: **Run on its own** on Drive's ideas line, or **Settings › Drive › Start on its own**. The line then says what it will do ("starts the first after 20 quiet minutes", "done for today", or "waits while your plan is at N%"), with **Turn off**.
 
-While it works, one compact card lists each proposal on a line, with **Stop after this one**. When you come back, that card becomes **While you were away**: one line per branch with its result (`+12 −3 · 2 files`, or what it found). Click a line to open that branch's full card with its **Apply to my branch**, **Open PR** and **Discard**; nothing else takes room on the screen. The card goes away once you've dealt with everything it lists, or when you dismiss it. Each run records its outcome for [calibration](#drive-learns-its-own-accuracy) like any other Run.
+Once a minute the daemon checks each project that has it on. It starts a run when all of these hold:
 
-No new run starts after eight hours. One that is already running finishes. A daemon restart ends the list, and the run it interrupted is marked failed. If a `/drive` mission opens a worktree in the meantime, the rest waits for you. API: `POST /v1/drive/away` (`workspace`, up to six `items` of `{ proposal, signals }`, optional `minutes`), `GET /v1/drive/away?workspace=…` and `POST /v1/drive/away/stop`. [Implementation](../apps/daemon/src/drive-fixes.ts)
+- the project is trusted, and no worktree run, mission or other Drive run is going in it;
+- fewer than 3 runs have started today in this project;
+- your plan's usage is under 90%;
+- the project's last chat turn was within the last 12 hours, and it has been quiet for at least 20 minutes;
+- Drive's ideas are less than 12 hours old, and the top one is a change (not a question) that hasn't run in the last 7 days.
+
+Each run is exactly as if you had pressed **Run**: its own git worktree and branch, one coding turn, and a commit. It never pushes or opens a PR. While it works, Drive's line reads "Drive is working on its own" and unfolds to the run with **Stop after this one**; turning it off also stops a run it started. Finished branches wait under **Review** with Apply, Open PR and Discard, marked as run while you were away. Each run records its outcome for [calibration](#drive-learns-its-own-accuracy) like any other Run. **Scheduled** in the sidebar lists it too, with its own switch.
+
+The daemon owns these runs, so closing the window doesn't stop them. A daemon restart marks a run it interrupted as failed. API: `GET`/`POST /v1/drive/auto` (`workspace`, `on`), and the run itself through `GET`/`POST /v1/drive/away` and `POST /v1/drive/away/stop`. [drive-auto.ts](../apps/daemon/src/drive-auto.ts) · [drive-fixes.ts](../apps/daemon/src/drive-fixes.ts)
 
 ## Missions work in a worktree
 
-A new `/drive` mission doesn't touch your checkout either. Drive creates a git worktree on a branch named after the mission (`drive/mission-…`), and opens a session rooted there. You stay in the chat you were in: Drive follows the mission's chat in the background, and the planner, check-ins and every coding turn run there, with the same limits and evidence as before. None of it goes into your chat's context, and talking in your chat doesn't pause the mission. Drive's line at the foot of the sidebar reads "Drive is working" with the mission's title, and carries its choices right under it: **Pause**, **Watch** (opens the mission's chat, where its steps are) and **Stop**. A stopped mission shows **Resume**, **Drop** and **Watch**; hover "Drive stopped" for why. Tell a running mission something with `/drive tell NOTE` in the composer. In the sidebar the mission's chat shows the working cube. Your original session and files stay as they were.
+A new `/drive` mission doesn't touch your checkout either. Drive creates a git worktree on a branch named after the mission (`drive/mission-…`), and opens a session rooted there. You stay in the chat you were in: Drive follows the mission's chat in the background, and the planner, check-ins and every coding turn run there, with the same limits and evidence as before. None of it goes into your chat's context, and talking in your chat doesn't pause the mission. Drive's line (in its sheet under the top bar; `/drive` or Alt+J) reads "Drive is working" with the mission's title, and carries its choices right under it: **Pause**, **Watch** (opens the mission's chat, where its steps are) and **Stop**. A stopped mission shows **Resume**, **Drop** and **Watch**; hover "Drive stopped" for why. Tell a running mission something with `/drive tell NOTE` in the composer. In the sidebar the mission's chat shows the working cube. Your original session and files stay as they were.
 
 When the mission settles (completed, idle or stopped), demesne commits what changed on the branch and shows the review card: diff size, files, the checks the mission ran and its summary, with **Apply to my branch**, **Open PR** and **Discard**. If you were watching the mission's chat, applying or discarding takes you back to the session you started from. If you resume a settled mission, it keeps working in the same worktree, and the next settle adds a commit.
 

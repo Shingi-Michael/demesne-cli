@@ -27,7 +27,7 @@ Check layout changes in the real desktop window, not only in unit tests.
 
 Use theme roles such as `paper`, `secondary`, `muted`, `rule`, `electric`, `thinking`, `citron` and `signal`. Blue identifies primary interaction and new replies, amber needs-you and ongoing reasoning, green successful evidence and red failure. Keep a shape or label beside every color so color is never the only signal. Source syntax colors stay distinct from added/removed diff markings.
 
-The main thinking trace stays collapsed by default, including while working. Only the "Thinking" label (the working line below the turn carries the cube) and the duration appear until the reader expands it with a click, Enter or Space. Streaming updates and completion preserve the reader's choice. Reasoning text and headings stay in the trace body.
+The model's reasoning is not shown in the conversation. While a turn runs, the working line under it takes turns between the model's latest thought and its steps, and says at once when it is waiting on you (`workingLine` in `live.ts`).
 
 Markdown is sanitized; code fences use syntax highlighting and math uses KaTeX. In-progress Markdown is reparsed for correctness while unchanged rendered blocks keep their nodes. Recorded file changes use immutable before/after evidence.
 

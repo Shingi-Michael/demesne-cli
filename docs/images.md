@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Architecture](architecture.md) · [Configuration](configuration.md#images-and-mcp)
 
-The daemon stores images that tools produce and can hand the latest few (two to four) to a vision-capable model. The desktop window does not show them yet: its image panel went with the side panels. The data and routes below remain for the model, for history, and for a future inline view.
+The daemon stores images that tools produce and can hand the latest few (two to four) to a vision-capable model. The window shows them too: pictures you attach stay in your message, and pictures a tool takes stack on a pile card while the turn runs, then stay as small pictures on their steps (see [Screenshots in the chat window](#screenshots-in-the-chat-window)).
 
 ## Producers
 

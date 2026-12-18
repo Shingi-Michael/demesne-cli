@@ -13,13 +13,13 @@ The [config loader](../packages/config/src/index.ts) merges defaults, user TOML,
 | Drive controller | Client-loaded `[drive]` limits when starting a new mission |
 | Workspace instructions | `DEMESNE.md` or `AGENTS.md`, read for the coding turn |
 
-The user file is `~/.demesne/config.toml`, or `DEMESNE_CONFIG_FILE`. The project file is `<workspace>/.demesne/config.toml`. The loader can parse provider fields in project config, but the daemon does **not** apply them to its machine-wide runtime. Put provider, MCP, image, agent-execution and daemon settings in the user file. Additional CLI settings may still be displayed from client configuration; the daemon's health/status is authoritative for active model capacity.
+The user file is `~/.demesne/config.toml`, or `DEMESNE_CONFIG_FILE`. The project file is `<workspace>/.demesne/config.toml`. The loader can parse provider fields in project config, but the daemon does **not** apply them to its machine-wide runtime. Put provider, MCP, image, agent-execution and daemon settings in the user file. The daemon's `/v1/status` is authoritative for active model capacity.
 
 `data_dir` defaults to `~/.demesne`. Config files and credentials are private; do not commit real keys or account registrations. Programmatic setup updates back up the previous config.
 
 ## Minimal local provider
 
-Replace the URL/model with values from your server; **Settings › Models** lists what the daemon discovered.
+Replace the URL/model with values from your server; the model picker lists what the daemon discovered.
 
 ```toml
 theme = "auto"
@@ -83,7 +83,7 @@ HTTP is accepted on loopback. Other endpoints require HTTPS unless the exact Tai
 
 ## Codex provider
 
-[Sign in first](authentication.md#codex-your-codex-plan) under **Settings › Providers**. The entry names only the plan route; its models are `codex/<slug>` from the live catalog:
+[Sign in first](authentication.md#codex-your-codex-plan) under **Settings › Accounts**. The entry names only the plan route; its models are `codex/<slug>` from the live catalog:
 
 ```toml
 [provider]
@@ -98,7 +98,7 @@ Tokens come from `<data_dir>/auth/codex.json`, never from the config. A `url`, `
 
 ## ChatGPT provider
 
-[Sign in first](authentication.md#continue-with-chatgpt) under **Settings › Providers**. Signing in writes an account-bound provider entry while preserving existing local providers. A typical entry has this shape; use the issued account ID from login rather than inventing one:
+[Sign in first](authentication.md#continue-with-chatgpt) under **Settings › Accounts**. Signing in writes an account-bound provider entry while preserving existing local providers. A typical entry has this shape; use the issued account ID from login rather than inventing one:
 
 ```toml
 [additional_providers.chatgpt]
@@ -115,7 +115,7 @@ The signed-in account must have model access. Model choices come from the accoun
 
 Login uses the catalog's context capacity or Sol's documented capacity; other models without capacity metadata use a conservative 32,768-token planning budget. The output reserve is one quarter of that budget, capped at 16,384. `max_output_tokens` is omitted from plan-usage requests, so this field is a context reserve, not a server output cap. Supported reasoning choices come from model metadata, with documented defaults for a verified Sol entry.
 
-Older `auth = "codex"` sections are retired during configuration loading. See [upgrade guidance](authentication.md#upgrading-from-the-retired-codex-provider) for provider recovery and credential ownership.
+To bill your Codex plan instead of credits, use the [Codex provider](#codex-provider); see [moving from ChatGPT to Codex](authentication.md#moving-from-chatgpt-to-codex).
 
 ## Multiple providers and concurrency
 
@@ -140,11 +140,18 @@ max_output_tokens = 8192
 
 [agent]
 subagent_model = "qwen3.8-27b"
+# subagent_often = "usual"  # less, usual or more: how readily the chat sends sub-agents
 ```
 
-Additional providers require model, context and output settings, plus a URL for HTTP providers. Model IDs must be unambiguous across providers. `/model` changes the main selection; `/subagent` changes and saves the subagent default independently.
+Additional providers require model, context and output settings, plus a URL for HTTP providers. Model IDs must be unambiguous across providers. `/model` changes the main selection; `/subagent` changes and saves the subagent default independently. `[agent] subagent_often` sets how readily the chat sends sub-agents; see [How often](subagents.md#how-often).
 
 The example grants Qwen three slots and leaves the hosted provider at one. It does not reconfigure the server: the server must actually support three simultaneous requests and 32K per slot. Runtime profiles that require one slot reject an incompatible override. The daemon's `GET /v1/status` reports `providerInferenceSlots`; `inferenceSlots` describes the currently selected provider. See [the concurrency guide](subagents.md#three-slot-qwen-example).
+
+### Runtime profiles
+
+`runtime_profile` (or `DEMESNE_RUNTIME_PROFILE`) names a fixed local setup that the daemon checks it is really talking to. The profiles are in [ollama-runtime.ts](../apps/daemon/src/ollama-runtime.ts): `balanced-32gb` and the `experimental-q4-kv-…` ones are for Ollama (`id = "ollama"`), the `llama-…` ones for llama.cpp (`id = "llama.cpp"`). A profile needs a `model`, an endpoint on this machine and `inference_slots = 1`, and is not used with ChatGPT or Codex sign-in. It supplies the context window, a 1536-token output allowance unless you set one, and a first-event deadline long enough for a full prompt.
+
+On every request the daemon reads what the runner has loaded (Ollama's `/api/ps` and its `llama-server` process, or llama.cpp's `/props` and command line) and compares it with the profile: the model, one loaded model and one runner, context, batch sizes, parallel sequences, K/V cache types, flash attention, and for some profiles speculation and vision. A mismatch, a runner that changed during the request, or a runtime it can't read fails the request rather than guessing. It changes nothing in the runtime. `GET /v1/runtime` reports `pending`, `verified`, `mismatch`, `unavailable` or `unconfigured`.
 
 ### Model scoreboard
 
@@ -202,10 +209,9 @@ When [Heartbeat](heartbeat.md) runs on the machine, demesne joins it at startup.
 
 ## Preferences and grants
 
-- `theme`: `auto`, `demesne`, `demesne-light`, `dracula`, `tokyo-night`, `tokyo-night-storm`, `nord`, `gruvbox-dark`, `catppuccin-mocha`, `catppuccin-latte`, `github-light`. This supplies the initial palette. `/theme` persists a live selection in the daemon's `themes.json`; that selection takes precedence on subsequent launches. [`/themefy`](themes.md) creates custom palettes through an interview and adds them to the picker.
+- `theme`: `auto`, `system`, `demesne`, `demesne-light`, `dracula`, `tokyo-night`, `tokyo-night-storm`, `nord`, `gruvbox-dark`, `catppuccin-mocha`, `catppuccin-latte`, `github-light`. `system` uses Demesne's own colours, or a palette file you point it at under **Settings › Appearance**. This supplies the initial palette. `/theme` persists a live selection in the daemon's `themes.json`; that selection takes precedence on subsequent launches. [`/themefy`](themes.md) creates custom palettes through an interview and adds them to the picker.
 - `[permissions] allow`: scoped rules such as `edit_file:src` or `run_command:git status`. Command rules match exact argv; a terminal ` *` explicitly permits additional arguments. Avoid broad execution grants.
-- `[notifications] enabled` and `minimum_duration_ms` configure supported notification paths (default true / 30000 ms).
-- `[ui] intro` and `hyperlinks` remain parsed client settings; they are not switches back to the removed text workbench. Interface motion uses `prefers-reduced-motion` in the webview.
+- `[notifications] enabled` and `minimum_duration_ms`, `[ui] intro` and `hyperlinks`, and `DEMESNE_NO_INTRO` and `DEMESNE_NO_HYPERLINKS` are still accepted but have no effect: they belonged to the removed terminal app. Desktop notifications are set per kind under **Settings › Notifications** and kept in the window, not in this file. Interface motion uses `prefers-reduced-motion` in the webview.
 
 ## Environment overrides
 
@@ -219,13 +225,30 @@ The exported [environment map](../packages/config/src/index.ts) is authoritative
 | Primary provider | `DEMESNE_PROVIDER_URL`, `DEMESNE_PROVIDER_ID`, `DEMESNE_MODEL`, `DEMESNE_ALLOWED_MODELS`, `DEMESNE_API_KEY` |
 | Capacity/reasoning | `DEMESNE_CONTEXT_WINDOW`, `DEMESNE_MAX_OUTPUT_TOKENS`, `DEMESNE_REASONING_EFFORT`, `DEMESNE_INCLUDE_USAGE` |
 | Provider behavior | `DEMESNE_PROVIDER_VISION`, `DEMESNE_RUNTIME_PROFILE`, `DEMESNE_SYSTEM_PROMPT`, `DEMESNE_PROVIDER_FIRST_EVENT_TIMEOUT_MS`, `DEMESNE_PROVIDER_REQUEST_TIMEOUT_MS` |
-| Agent | `DEMESNE_MAX_MODEL_ROUNDS`, `DEMESNE_MAX_TOOL_CALLS`, `DEMESNE_SUBAGENT_MODEL` |
-| Images | `DEMESNE_IMAGE_URL`, `DEMESNE_IMAGE_MODEL`, `DEMESNE_IMAGE_API_KEY`, `DEMESNE_IMAGE_REQUEST_TIMEOUT_MS` |
+| Agent | `DEMESNE_MAX_MODEL_ROUNDS`, `DEMESNE_MAX_TOOL_CALLS`, `DEMESNE_SUBAGENT_MODEL`, `DEMESNE_SUBAGENT_OFTEN` |
+| Images | `DEMESNE_IMAGE_URL`, `DEMESNE_IMAGE_MODEL`, `DEMESNE_VIDEO_MODEL`, `DEMESNE_IMAGE_API_KEY`, `DEMESNE_IMAGE_REQUEST_TIMEOUT_MS` |
 | OpenRouter login | `OPENROUTER_API_KEY` |
+
+These are read outside the config file, by the daemon or the desktop app:
+
+| Variable | Effect |
+| --- | --- |
+| `DEMESNE_DEFER_TOOLS=0` | Send every tool to the model up front instead of leaving some to tool search |
+| `DEMESNE_BROWSER=hidden` | Always use the hidden browser, never the window's ([browser](browser.md)) |
+| `DEMESNE_DESKTOP_BROWSER` | Where the open app tells the daemon how to reach its browser; default `~/.demesne/desktop-browser.json` |
+| `DEMESNE_FOUNDRY_LOOK=0` | Don't render Foundry pages for the model to look at |
+| `DEMESNE_ELECTRON`, `DEMESNE_ELECTRON_APP` | The app the daemon renders Foundry pages with; default the app it came in |
+| `DEMESNE_NATIVE_RUNTIME_DIR` | Where a compiled daemon finds its native image libraries; the app sets it |
+| `DEMESNE_START_ON_ASK=1` | For the window check: new chats start in Ask, so their approvals show |
+| `DEMESNE_GLASS` | `0` turns the window's glass off on Linux and Windows; `1` says the desktop blurs behind windows |
+| `DEMESNE_VIBRANCY` | The macOS vibrancy material (default `hud`); setting it also turns off liquid glass |
+| `DEMESNE_GLASS_VARIANT` | On macOS 26, puts Apple's liquid glass behind the window, in that numbered variant |
+| `DEMESNE_BROWSER_SHARP` | How sharp the browser's page draws before the window has said its screen's scale (1 to 2) |
+| `DEMESNE_SIGN_IDENTITY`, `DEMESNE_SIGN_KEYCHAIN` | Build only: the certificate and keychain that sign the macOS app ([signing](macos-release-signing.md)) |
 
 ## Apply changes
 
-Provider config edits require a daemon restart: when no work is running, stop the `demesned` process and the app starts it again. `/model`, reasoning selection, and `/subagent` have runtime routes. Reopen the desktop window after replacing its build. [Troubleshooting](troubleshooting.md#rebuilds-and-running-processes) explains binary resolution and background-service caveats.
+The daemon watches the user config file and, about a second after it changes, reloads providers and the theme without a restart (`POST /v1/daemon/reload` does the same on request). Some settings are read only when the daemon starts, such as `inference_slots` and the ones Settings marks with "applies when the daemon restarts"; use **Settings › Data and daemon › Restart**, which waits until nothing is working. `/model`, reasoning selection, and `/subagent` have runtime routes. Reopen the desktop window after replacing its build. [Troubleshooting](troubleshooting.md#rebuilds-and-running-processes) explains binary resolution and background-service caveats.
 
 ### Thinking controls for compatible providers
 

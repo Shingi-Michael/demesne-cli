@@ -47,14 +47,16 @@ Keep the authenticated daemon client and credentials in the backend. Native dial
 | `apps/desktop/workspace/` | The interface the window shows: renderer, authenticated host, state wire, Markdown, Drive control |
 | `packages/drive/` | Drive controller, memory, task ledger, checkpoints, protection, receipts, workflows |
 | `packages/workbench/` | Conversation entries, history, diffs, tool previews and allow rules |
-| `packages/setup/` | Host config, ChatGPT/OpenRouter sign-in, first-run setup state, provider probe, daemon control |
+| `packages/setup/` | Host config, ChatGPT/Codex/OpenRouter sign-in, first-run setup state, provider probe, daemon control |
 | `packages/protocol/` | API/event types, validation and Drive contracts |
 | `packages/client/` | Typed authenticated HTTP/SSE client |
 | `packages/config/` | TOML/environment loading, defaults and private config writes |
-| `packages/providers/` | Chat Completions and ChatGPT Responses adapters |
+| `packages/providers/` | Chat Completions, ChatGPT/Codex Responses and Anthropic adapters |
 | `packages/chatgpt-auth/` | Registration, OAuth callback, token verification, storage and refresh |
+| `packages/codex-auth/` | Codex plan sign-in, token storage and refresh |
 | `packages/storage/` | SQLite sessions, journal, checkpoints, artifacts and command records |
 | `packages/brand/` | Themes and slash-command grammar |
+| `packages/screen/` | Window capture on macOS, Windows and Linux, and the macOS helper for computer use |
 | `scripts/` | Build, desktop launch and checks, and deterministic provider utilities |
 
 ## Implementation conventions
@@ -69,7 +71,7 @@ Keep the authenticated daemon client and credentials in the backend. Native dial
 
 ## Verification
 
-Run `bun run typecheck` and `bun test` before every code PR. There is no GitHub CI, so these local checks are what a PR is merged on. On headless Linux run the desktop check with `bun scripts/prepare-desktop.ts && dbus-run-session -- xvfb-run -a bun run desktop:check`; that is not a GPU or Wayland test, and native macOS checks remain separate.
+Run `bun run typecheck` and `bun test` before every code PR. CI (`.github/workflows/ci.yml`) runs the same typecheck and unit tests, plus the installer tests, on every pull request to `main` that changes more than docs. It does not run the desktop checks. On headless Linux run the desktop check with `bun scripts/prepare-desktop.ts && dbus-run-session -- xvfb-run -a bun run desktop:check`; that is not a GPU or Wayland test, and native macOS checks remain separate.
 
 | Change | Additional relevant checks |
 | --- | --- |

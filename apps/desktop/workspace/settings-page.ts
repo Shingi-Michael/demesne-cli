@@ -402,7 +402,6 @@ function pages(view: SettingsView): Page[] {
   out.push({ id: "permissions", title: "Permissions", sub: "What it may do without asking, and where.", html: permissionsTop(view), groups: [
     { name: "Mode", hidden: true, rows: [{ title: "Mode", line: "Ask, Accept edits, Plan or Auto for this chat", keywords: "mode ask accept edits plan auto approvals" }] },
     { name: "It no longer asks about", hidden: true, rows: rules.map(({ rule }) => ({ title: `\`${ruleWords(rule).what}\``, line: ruleWords(rule).how, keywords: "allow rule always learned approvals" })) },
-    { name: "Trusted folders", hidden: true, rows: (info?.trusted ?? []).map((root) => ({ title: `\`${homeWords(root, view.home)}\``, line: "A trusted folder", keywords: "trust folder project untrust" })) },
   ] });
   const auto = view.drive.auto;
   out.push({ id: "drive", title: "Drive", sub: "Drive picks work on its own, each run on its own branch. It never pushes, leaves results for your review, and pauses when it needs your input.", groups: [
@@ -682,9 +681,7 @@ function usageTop(view: SettingsView, scores: ModelScore[]): string {
   return planCards + `<div class="st-head"><span>Turns a day</span><span>${all} in ${days} days</span></div><div class="us-chart" aria-hidden="true">${bars}</div><div class="us-axis"><span>${h(label(days - 1))}</span><span>${h(label(Math.floor(days / 2)))}</span><span>today</span></div><div class="us-legend">${series.map((item) => `<span><u style="background:${item.color}"></u>${h(item.name)}</span>`).join("")}</div>`;
 }
 
-/// Permissions, kept short: the modes in one row, the rules as chips and the
-/// trusted folders as one-line rows, each list folded after a few.
-const TRUSTED_SHOWN = 4;
+/// Permissions, kept short: the modes in one row and the rules as chips.
 function permissionsTop(view: SettingsView): string {
   const mode = view.permissions.mode, info = view.info, rules = info?.allow ?? [], asks = view.permissions.asks;
   const current = MODES.find(([id]) => id === mode);
@@ -703,13 +700,7 @@ function permissionsTop(view: SettingsView): string {
       : `<button type="button" class="pm-chip pm-group${openGroup === group.head ? " on" : ""}" aria-expanded="${openGroup === group.head}" data-action="settings-fold" data-args="${h(JSON.stringify({ fold: `rules:${group.head}` }))}"><code>${h(group.head)}</code><small>${group.rules.length}</small></button>`).join("")}</div>`
       + (openGroup && groups.some((group) => group.head === openGroup) ? `<div class="st-group pm-rules">${groups.find((group) => group.head === openGroup)!.rules.map(ruleRow).join("")}</div>` : "")
     : `<p class="st-hint pm-empty">Nothing yet. Always on an approval adds one here.</p>`);
-  const trusted = info?.trusted, allTrusted = view.fold === "trusted";
-  const folders = info === null ? "" : `<div class="st-head"><span>Trusted folders</span><span>${trusted?.length ? `${trusted.length} · their chats read files and run commands` : ""}</span></div>` + (trusted === null || trusted === undefined
-    ? `<p class="st-hint pm-empty">The daemon can't list them until it restarts.</p>`
-    : trusted.length
-      ? `<div class="st-group pm-folders">${(allTrusted ? trusted : trusted.slice(0, TRUSTED_SHOWN)).map((root) => `<div class="pm-folder"><code title="${h(root)}">${h(homeWords(root, view.home))}</code>${link("trusted-forget", "Untrust", { root }, " quiet")}</div>`).join("")}${trusted.length > TRUSTED_SHOWN ? `<button type="button" class="pm-folder pm-more-row" data-action="settings-fold" data-args='{"fold":"trusted"}'>${allTrusted ? "Show fewer" : `Show all ${trusted.length}`}</button>` : ""}</div>`
-      : `<p class="st-hint pm-empty">None yet. A folder asks once, the first time you open it.</p>`);
-  return modes + chips + folders;
+  return modes + chips;
 }
 
 /// Plain words with `code`, escaped, with the searched words marked.

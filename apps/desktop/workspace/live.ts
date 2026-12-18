@@ -7816,7 +7816,7 @@ async function dispatch(
   if (action === "agent-model") { settingsUi.fold = ""; return settingsCall("agent-model", args); }
   if (action === "subagent-often") return settingsCall("subagent-often", { often: args.often });
   if (action === "subagent-model") { settingsUi.fold = ""; return settingsCall("subagent-model", { model: args.model ?? null }); }
-  if (["settings-config", "allow-rule-remove", "trusted-forget", "mcp-remove"].includes(action)) return settingsCall(action, args);
+  if (["settings-config", "allow-rule-remove", "mcp-remove"].includes(action)) return settingsCall(action, args);
   if (action === "restart-daemon") {
     settingsUi.error = "";
     notice("Restarting the daemon…", { seat: "left", mark: "up" });

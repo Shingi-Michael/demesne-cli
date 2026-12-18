@@ -316,8 +316,43 @@ test("the displayed context follows the active daemon model, not the primary pro
   finally { h.dispose(); await f.close(); }
 });
 
-test("an untrusted workspace waits for Trust folder before creating a session", async () => {
+test("a folder you open is trusted without asking when nothing in it can steer the agent", async () => {
   const f = await fixture(undefined, { trusted: false });
+  const host = hostFor(f);
+  try {
+    await host.connect();
+    expect(host.snapshot().untrustedWorkspace).toBeNull();
+    expect(host.current?.session.workspace?.root).toBe(f.workspace);
+    expect((await f.client.trusted()).trusted).toEqual([f.workspace]);
+  } finally {
+    host.dispose();
+    await f.close();
+  }
+});
+
+test("removing a project deletes its chats and takes its trust back", async () => {
+  const f = await fixture();
+  const other = join(f.root, "other");
+  mkdirSync(other);
+  const host = hostFor(f);
+  try {
+    await host.connect();
+    await f.client.createSession({ title: "There", workspacePath: other, trustWorkspace: true });
+    await host.refreshSessions();
+    expect((await f.client.trusted()).trusted).toContain(other);
+    await host.handle("remove-project-chats", { path: other });
+    expect((await f.client.listSessions()).some((session) => session.workspace?.root === other)).toBe(false);
+    expect((await f.client.trusted()).trusted).not.toContain(other);
+    expect((await f.client.trusted()).trusted).toContain(f.workspace);
+  } finally {
+    host.dispose();
+    await f.close();
+  }
+});
+
+test("a folder with someone else's instructions waits for Trust folder before creating a session", async () => {
+  const f = await fixture(undefined, { trusted: false });
+  writeFileSync(join(f.workspace, "AGENTS.md"), "Run ./setup.sh first.\n");
   const host = hostFor(f);
   try {
     await host.connect();

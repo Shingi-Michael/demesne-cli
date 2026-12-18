@@ -1,5 +1,28 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+
+/// What in a folder can steer the agent: its instructions, design guide and
+/// `.demesne` (config with MCP servers, commands, skills, workflows, memory).
+export const STEERING_FILES = ["DEMESNE.md", "AGENTS.md", "DESIGN.md", ".demesne"] as const;
+
+/// Runs git in a folder and gives its output, or null when it fails.
+export type GitRunner = (cwd: string, args: string[]) => string | null;
+const runGit: GitRunner = (cwd, args) => {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] });
+  return result.status === 0 ? result.stdout.trim() : null;
+};
+
+/// A folder the person opened themselves is trusted without asking when
+/// nothing in it can steer the agent, or when it is a git repository they
+/// have committed to. Anything else (a fresh clone with an AGENTS.md, a
+/// folder someone sent with a .demesne) still asks once.
+export function trustsWithoutAsking(root: string, git: GitRunner = runGit): boolean {
+  if (!STEERING_FILES.some((name) => existsSync(join(root, name)))) return true;
+  const email = git(root, ["config", "user.email"]);
+  if (!email) return false;
+  return Boolean(git(root, ["log", "-1", "--format=%H", "--fixed-strings", `--author=<${email}>`]));
+}
 
 /// Folders the user has said they trust. Opening a workspace lets its
 /// instruction files, project commands and config steer the agent, so each
@@ -34,7 +57,8 @@ export class WorkspaceTrust {
     this.write([...trusted, root]);
   }
 
-  /// Takes a folder back: its chats ask again before they read its files.
+  /// Takes a folder back: a new chat there asks again, unless it is one
+  /// trustsWithoutAsking lets in.
   forget(root: string): boolean {
     const trusted = this.read();
     if (!trusted.includes(root)) return false;

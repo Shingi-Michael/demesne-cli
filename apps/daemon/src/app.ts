@@ -88,7 +88,7 @@ import { PermissionBroker } from "./permissions.ts";
 import { QuestionBroker } from "./questions.ts";
 import { ThemeStore } from "./themes.ts";
 import { ConfigAllowlist } from "./allowlist.ts";
-import { WorkspaceTrust } from "./workspace-trust.ts";
+import { trustsWithoutAsking, WorkspaceTrust } from "./workspace-trust.ts";
 import { canonicalWorkspace, openHomeForChats, listWorkspaceFiles, readWorkspaceText, resolveWorkspacePath, ToolRegistry, viewImageTool } from "./tools.ts";
 import { detectGitBranch, detectGitSync } from "./git-branch.ts";
 import { formatSessionMarkdown } from "./session-export.ts";
@@ -1782,7 +1782,7 @@ export function createDaemonApp(options: {
             const message = error instanceof Error ? error.message : "Invalid workspace";
             return apiError("invalid_workspace", message, 400);
           }
-          if (body.trustWorkspace) workspaceTrust.trust(workspaceRoot);
+          if (body.trustWorkspace || (body.autoTrust && !workspaceTrust.isTrusted(workspaceRoot) && trustsWithoutAsking(workspaceRoot))) workspaceTrust.trust(workspaceRoot);
           else if (!workspaceTrust.isTrusted(workspaceRoot)) {
             return apiError("workspace_untrusted", `Do you trust the files in ${workspaceRoot}?`, 403);
           }
@@ -1902,7 +1902,7 @@ export function createDaemonApp(options: {
           } catch (error) {
             return apiError("invalid_workspace", error instanceof Error ? error.message : "Invalid workspace", 400);
           }
-          if (body.trustWorkspace) workspaceTrust.trust(workspaceRoot);
+          if (body.trustWorkspace || (body.autoTrust && !workspaceTrust.isTrusted(workspaceRoot) && trustsWithoutAsking(workspaceRoot))) workspaceTrust.trust(workspaceRoot);
           else if (!workspaceTrust.isTrusted(workspaceRoot)) return apiError("workspace_untrusted", `Do you trust the files in ${workspaceRoot}?`, 403);
           session = store.setSessionWorkspace(path[2]!, workspaceRoot);
         }

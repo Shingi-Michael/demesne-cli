@@ -1070,7 +1070,8 @@ try {
   await until(() => tokens.inputValue().then(value => value === "400,000"), "a typed Drive limit is saved");
   assert.match(readFileSync(join(f.home, ".demesne/config.toml"), "utf8"), /max_tokens = 400000/, "Drive's token limit lands in config.toml");
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Permissions" }).click();
-  await until(() => page.locator("#page .pm-folder").count().then(count => count >= 1), "the trusted folders are listed");
+  await until(() => page.locator("#page .pm-mode").count().then(count => count === 4), "the permissions page is open");
+  assert.equal(await page.locator("#page .pm-folder").count(), 0, "trusted folders aren't managed in Settings");
   assert.equal(await page.locator("#page .pm-mode").count(), 4, "the four modes are cards");
   await until(() => page.locator("#page .pm-group").count().then(count => count === 5), "64 rules sit in groups by program, one-offs in other");
   const chipBoxes = await page.locator("#page .pm-chips .pm-chip").evaluateAll((chips) => chips.map((chip) => { const box = chip.getBoundingClientRect(), code = chip.querySelector("code")!; return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, spills: code.scrollHeight > code.clientHeight + 1 }; }));

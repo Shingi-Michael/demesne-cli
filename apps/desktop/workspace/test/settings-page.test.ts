@@ -106,14 +106,13 @@ test("every section draws, in four categories with Overview first, and Models jo
   expect(nav).toMatch(/st-nav on"[^>]*>.*Permissions<\/span><span class="st-nav-n">2</);
 });
 
-test("permissions list the rules, the trusted folders and the score, kept short", () => {
+test("permissions list the mode and the rules, kept short", () => {
   const html = settingsPage(view({ section: "permissions" }));
   expect(html).toContain(">bun test</code>");
   expect(html).toContain("in the project&#39;s config");
   // Only your own rule can be taken back; the project's has no ×.
   expect(html.match(/Ask again about/g)).toHaveLength(1);
   expect(html).toContain('pm-mode on" aria-pressed="true"');
-  expect(html).toContain("<code title=\"/Users/mike/projects/demesne-cli\">~/projects/demesne-cli</code>");
   expect(html).toContain("asked you 12 times this week");
   // Many rules sit in groups by program, one short line each; a group unfolds its rules.
   const long682 = `grep -rn ${"apps/cli/src/main.ts ".repeat(32)}`.trim();
@@ -129,8 +128,9 @@ test("permissions list the rules, the trusted folders and the score, kept short"
   expect(short).toContain("<code>git</code><small>15</small>");
   expect(short).toContain(">pwd</code>");
   expect(short).not.toContain("log -14");
-  expect(short.match(/class="pm-folder"/g)).toHaveLength(4);
-  expect(short).toContain("Show all 9");
+  // Trusted folders aren't managed here: opening a folder trusts it, removing the project takes it back.
+  expect(short).not.toContain("Trusted folders");
+  expect(short).not.toContain("pm-folder");
   const open = settingsPage(view({ section: "permissions", info: many, fold: "rules:grep" }));
   expect(open.match(/class="pm-rule"/g)).toHaveLength(12);
   expect(open).toContain('aria-expanded="true"');

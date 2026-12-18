@@ -67,7 +67,8 @@ async function fixture(run: (value: {
       requests.push(structuredClone(args[0]));
       yield* implementation(...args);
     } };
-  const appOptions = { databasePath, processor, ...(options.compactAwayMs ? { compactAwayMs: options.compactAwayMs } : {}) };
+  // No Mac computer tool: these tests count the tools and their tokens, which must be the same on every OS.
+  const appOptions = { databasePath, processor, computer: false as const, ...(options.compactAwayMs ? { compactAwayMs: options.compactAwayMs } : {}) };
   let app = createDaemonApp(appOptions);
   const db = new Database(databasePath, { readonly: true });
   const client = new DemesneClient({ server: "http://localhost", fetch: ((input: string | URL | Request, init?: RequestInit) =>

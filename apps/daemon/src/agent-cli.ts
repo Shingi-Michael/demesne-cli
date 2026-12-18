@@ -113,6 +113,8 @@ export interface AgentCliOptions {
   spawn?: (argv: string[], cwd: string) => AgentProcess;
   /// Where the tools keep their own settings (your home folder by default).
   home?: string;
+  /// Folders searched for a tool that isn't on PATH (toolDirs by default).
+  dirs?: string[];
   /// `agy models` output, for Gemini's model picker (runs the tool by default).
   agyModels?: (path: string) => string;
   /// Demesne's own tools served to a Claude Code or Codex chat's run
@@ -539,6 +541,7 @@ export class AgentCli {
     this.dataDirectory = dataDirectory;
     this.modelsPath = join(dataDirectory, "agent-models.json");
     this.home = options.home ?? homedir();
+    this.dirs = options.dirs;
     this.whichGiven = Boolean(options.which);
     this.agyGiven = Boolean(options.agyModels);
     this.bridge = options.bridge;
@@ -548,6 +551,7 @@ export class AgentCli {
   }
   private readonly bridge: AgentCliOptions["bridge"];
   private readonly dataDirectory: string;
+  private readonly dirs: string[] | undefined;
   private readonly whichGiven: boolean;
   private readonly agyGiven: boolean;
   private readonly agyModels: (path: string) => string;
@@ -558,7 +562,7 @@ export class AgentCli {
   private find(command: string): string | null {
     const found = this.which(command);
     if (found || this.whichGiven) return found;
-    for (const dir of toolDirs(this.home)) {
+    for (const dir of this.dirs ?? toolDirs(this.home)) {
       const candidate = join(dir, process.platform === "win32" ? `${command}.cmd` : command);
       if (existsSync(candidate)) return candidate;
     }

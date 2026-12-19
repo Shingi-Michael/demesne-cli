@@ -462,7 +462,7 @@ export class DemesneClient {
   }
   /// The chat's browser, beside it (pass 248 D): the newest picture after `after` (waits up to 1.5 s for one).
   async browserFrame(sessionId: string, after: number, aspect?: number, dark?: boolean, box?: { width: number; dpr: number }): Promise<{ seq: number; jpeg?: string; width?: number; height?: number; url?: string; title?: string; handover?: boolean; asked?: string; held?: "model" | "person";
-    tabs?: { n: number; url: string; title: string; active?: boolean }[]; pointer?: { x: number; y: number; ago: number }; back?: boolean; forward?: boolean; loading?: boolean; zoom?: number; live?: boolean; outside?: { site: string; state: "waiting" | "done" | "failed" | "never"; from?: string; said?: string } }> {
+    tabs?: { n: number; url: string; title: string; active?: boolean }[]; pointer?: { x: number; y: number; ago: number }; back?: boolean; forward?: boolean; loading?: boolean; zoom?: number; live?: boolean; shield?: { on: boolean; blocked: number }; outside?: { site: string; state: "waiting" | "done" | "failed" | "never"; from?: string; said?: string } }> {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/frame?after=${Math.max(0, Math.floor(after))}${aspect ? `&aspect=${aspect.toFixed(3)}` : ""}${dark === undefined ? "" : `&dark=${dark ? 1 : 0}`}${box ? `&w=${Math.round(box.width)}&dpr=${box.dpr}` : ""}`);
   }
   /// Your clicks and keys on a page the model handed you.
@@ -470,6 +470,10 @@ export class DemesneClient {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/input`, { method: "POST", body: JSON.stringify({ events }) });
   }
   /// You take the page without being asked; the model's browser steps wait until you hand it back.
+  /// Blocking ads and trackers off, or on again, for the site the chat's browser is on (pass 289).
+  async browserShield(sessionId: string, on: boolean): Promise<{ site: string; on: boolean }> {
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/shield`, { method: "POST", body: JSON.stringify({ on }) });
+  }
   /// What the chat's address bar offers for what you typed (pass 289): this chat's pages and yours, then the model's in other chats.
   async browserHistory(sessionId: string, typed: string): Promise<{ yours: { url: string; title: string; at: number }[]; others: { url: string; title: string; at: number; chat?: string }[] }> {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/history?q=${encodeURIComponent(typed.slice(0, 200))}`);

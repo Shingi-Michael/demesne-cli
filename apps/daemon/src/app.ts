@@ -1845,6 +1845,13 @@ export function createDaemonApp(options: {
       if (path.length === 5 && path[0] === "v1" && path[1] === "sessions" && path[3] === "browser") {
         const chat = path[2]!;
         if (!store.getSession(chat)) return apiError("not_found", "Session not found", 404);
+        // The bar's shield: blocking ads and trackers off, or on again, for the site on show (pass 289, 7).
+        if (request.method === "POST" && path[4] === "shield") {
+          if (!browser) return apiError("invalid_state", "There is no browser", 409);
+          const body = await readJson(request);
+          const reply = await browser(chat, { action: "shield", on: isRecord(body) && body.on === true }, request.signal);
+          return reply && typeof reply.error !== "string" ? json({ site: reply.site, on: reply.on }) : apiError("invalid_state", String(reply?.error ?? "The browser did not answer"), 409);
+        }
         // What the address bar offers for what you typed (pass 289, 6).
         if (request.method === "GET" && path[4] === "history") {
           return json(browserHistory.suggest(chat, (url.searchParams.get("q") ?? "").slice(0, 200), (other) => store.getSession(other)?.title ?? undefined));

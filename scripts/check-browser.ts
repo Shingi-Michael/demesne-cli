@@ -32,6 +32,10 @@ if (INAPP) {
   closeApp = async () => { await desktop.close(); await f.close(); };
 }
 
+// The check's own filter list stands in for the real ones (pass 289, 7): ads.test is an ad server, .cookie-banner a cookie notice.
+const shieldLists = join(mkdtempSync(join(tmpdir(), "demesne-shields-")), "lists.txt");
+writeFileSync(shieldLists, "||ads.test^\n##.cookie-banner\n");
+process.env.DEMESNE_SHIELDS_LISTS = shieldLists;
 const page = (title: string, body: string) => new Response(`<!doctype html><title>${title}</title><body style="font:16px sans-serif">${body}</body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 let reachedInside = 0;
 const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Response {
@@ -50,6 +54,8 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Respo
     <script>fetch("http://localhost:${server.port}/secret").then(() => { got.textContent = "reached inside"; }, () => { got.textContent = "kept out"; });</script>`);
   if (url.pathname === "/shop/cart") return page("Cart", `<h1>Cart</h1><form role="search" action="/shop/cart"><input name="q" placeholder="Search"><button>Search</button></form>
     <form method="post" action="/shop/paid"><label>Card <input id="card" name="card"></label><button>Place order</button></form><button id="later">Save for later</button><p id="note"></p><script>later.onclick = () => { note.textContent = "Saved for later"; };</script>`);
+  if (url.pathname === "/shop/ads") return page("News", `<h1>News</h1><div class="cookie-banner">We use cookies</div><p id="ad">no ads ran</p><script src="http://ads.test:${server.port}/ad.js"></script>`);
+  if (url.pathname === "/ad.js") return new Response(`document.getElementById("ad").textContent = "an ad ran";`, { headers: { "Content-Type": "text/javascript" } });
   if (url.pathname === "/shop/paid") return page("Paid", `<h1>Thanks for your order</h1>`);
   if (url.pathname === "/scheme") return page("Scheme", `<h1>Scheme</h1><p id="s"></p><script>const m = matchMedia("(prefers-color-scheme: dark)"); const say = () => { s.textContent = "Scheme " + (m.matches ? "dark" : "light"); }; say(); m.onchange = say;</script>`);
   // The rest of the browser: tabs and popups, files both ways, what the server answered, how a control looks, a session sign-in.
@@ -183,6 +189,21 @@ try {
   assert.match((await call({ action: "type", ref: "Search", text: "beans", enter: true }, "chat-web")).changed, /went to/);
   await call({ action: "open", url: `http://shop.test:${server.port}/shop/cart` }, "chat-web");
   assert.equal((await call({ action: "click", ref: "Place order", confirm: "Place order" }, "chat-web")).title, "Paid");
+  // Ads and cookie banners are kept off a site on the internet; turned off for the site, they come back (pass 289, 7).
+  await call({ action: "open", url: `http://shop.test:${server.port}/shop/ads` }, "chat-web");
+  await call({ action: "wait", ms: 700 }, "chat-web");
+  const kept = (await call({ action: "text" }, "chat-web")).text;
+  assert.match(kept, /no ads ran/);
+  assert.doesNotMatch(kept, /We use cookies/, "the cookie banner is hidden");
+  const signalS = new AbortController().signal;
+  const off = await drive("chat-web", { action: "shield", on: false }, signalS);
+  assert.equal(off?.site, "shop.test");
+  assert.equal(off?.on, false);
+  await call({ action: "wait", ms: 900 }, "chat-web");
+  const let_ = (await call({ action: "text" }, "chat-web")).text;
+  assert.match(let_, /an ad ran/);
+  assert.match(let_, /We use cookies/);
+  assert.equal((await drive("chat-web", { action: "shield", on: true }, signalS))?.on, true);
   // Any site in this chat: a link to another site is followed, but never into this computer.
   const anywhere = await call({ action: "open", url: shopUrl }, "chat-any");
   assert.equal((await call({ action: "click", ref: number(anywhere.outline, 'link "Partner"') }, "chat-any")).url, `http://other.test:${server.port}/shop`);

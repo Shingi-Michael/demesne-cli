@@ -1634,7 +1634,7 @@ function card(name: keyof typeof CARD_ICON, line: string, right: string, body: s
 // The chat's browser, beside the chat (pass 248 D) ---------------------------
 
 /// The split's own state: which chat, whether it is open, what you closed, the newest picture.
-type SplitFrame = { src: string; /** The page itself is on show (a real view the app puts over the split), not a picture. */ live?: boolean; width: number; height: number; url: string; title: string; back: boolean; forward: boolean; /** The page is still loading: a thin silver line runs along the bar. */ loading?: boolean; /** How far you zoomed it, when not 100%. */ zoom?: number };
+type SplitFrame = { src: string; /** The page itself is on show (a real view the app puts over the split), not a picture. */ live?: boolean; width: number; height: number; url: string; title: string; back: boolean; forward: boolean; /** The page is still loading: a thin silver line runs along the bar. */ loading?: boolean; /** How far you zoomed it, when not 100%. */ zoom?: number; /** A site on the internet: whether ads and trackers are blocked, and how many were. */ shield?: { on: boolean; blocked: number } };
 const split = {
   session: "", open: false, openedTurn: null as string | null, closedTurn: null as string | null, closedAsk: null as string | null,
   seq: 0, frame: null as null | SplitFrame,
@@ -1663,6 +1663,8 @@ const BS_ICONS = {
   point: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   up: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10 8 5.5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  shield: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 3.25 3.75v3.9c0 3 2 5.3 4.75 6.35 2.75-1.05 4.75-3.35 4.75-6.35v-3.9L8 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  shieldOff: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 3.25 3.75v3.9c0 3 2 5.3 4.75 6.35 2.75-1.05 4.75-3.35 4.75-6.35v-3.9L8 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" opacity=".55"/><path d="M2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   saved: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.75 7 8 10.25 11.25 7M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 /// What each chat's browser downloaded while the app was open: the bar shows the newest, and shows it in its folder on a click.
@@ -1763,6 +1765,15 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   saved.hidden = !got || split.home;
   saved.title = got?.title ?? "";
   saved.setAttribute("aria-label", got ? `Downloaded ${got.text}${got.more ? ` and ${got.more} more` : ""}: show it in its folder` : "");
+  // The shield (pass 289, 7): how many ads and trackers were kept off this page; a click turns blocking off (or on) for the site.
+  const shield = aside.querySelector<HTMLButtonElement>(".bs-shield")!, guard = split.home ? undefined : split.frame?.shield;
+  const site = (() => { try { return new URL(split.frame?.url ?? "").hostname.replace(/^www\./, ""); } catch { return "this site"; } })();
+  const shieldHtml = guard ? (guard.on ? `${BS_ICONS.shield}${guard.blocked ? `<span>${guard.blocked}</span>` : ""}` : BS_ICONS.shieldOff) : "";
+  if (shield.dataset.html !== shieldHtml) { shield.innerHTML = shieldHtml; shield.dataset.html = shieldHtml; }
+  shield.hidden = !guard;
+  shield.classList.toggle("off", guard?.on === false);
+  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked} ad${guard.blocked === 1 ? "" : "s"} and trackers kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
+  shield.setAttribute("aria-label", shield.title);
   const zoom = aside.querySelector<HTMLButtonElement>(".bs-zoom")!, zoomed = split.home ? "" : zoomWords(split.frame?.zoom);
   if (zoom.textContent !== zoomed) zoom.textContent = zoomed;
   zoom.hidden = !zoomed;
@@ -1929,7 +1940,7 @@ function buildBrowserSplit(aside: HTMLElement) {
   aside.innerHTML = `<div class="bs-grip" role="separator" aria-orientation="vertical" aria-label="Drag to resize"></div>`
     + `<div class="bs-head"><span class="bs-nav">${splitButton("back", "Back")}${splitButton("forward", "Forward")}${splitButton("reload", "Reload")}</span>`
     + `<label class="bs-addr"><input class="bs-url" readonly spellcheck="false" autocomplete="off" aria-label="Address"><span class="bs-doing" hidden></span></label>`
-    + `<button type="button" class="bs-down" data-go="downloads" hidden></button><button type="button" class="bs-zoom" data-go="zoom-reset" title="Back to 100%" hidden></button>${splitButton("point", "Point at something on the page", "point")}${splitButton("new", "New tab", "plus")}${splitButton("outside", "Open in your browser", "out")}<button type="button" class="bs-icon bs-close" data-action="browser-split-close" aria-label="Close the browser" title="Close the browser">${BS_ICONS.close}</button><i class="bs-load" hidden></i></div>`
+    + `<button type="button" class="bs-shield" data-go="shield" hidden></button><button type="button" class="bs-down" data-go="downloads" hidden></button><button type="button" class="bs-zoom" data-go="zoom-reset" title="Back to 100%" hidden></button>${splitButton("point", "Point at something on the page", "point")}${splitButton("new", "New tab", "plus")}${splitButton("outside", "Open in your browser", "out")}<button type="button" class="bs-icon bs-close" data-action="browser-split-close" aria-label="Close the browser" title="Close the browser">${BS_ICONS.close}</button><i class="bs-load" hidden></i></div>`
     + `<div class="bs-suggest" role="listbox" aria-label="Pages the browser has been to" hidden></div>`
     + `<div class="bs-tabs" hidden></div>`
     + `<div class="bs-find" role="search" hidden><input class="bs-find-text" spellcheck="false" autocomplete="off" placeholder="Find on page" aria-label="Find on page"><span class="bs-find-count" aria-live="polite"></span>`
@@ -2041,6 +2052,8 @@ function buildBrowserSplit(aside: HTMLElement) {
     // Pointing and zoom are looking at the page, not using it: the model keeps it.
     if (what === "point") { void pointAtPage(); return; }
     if (what === "zoom-reset") { void zoomPage("reset"); return; }
+    // Turning blocking off for a site is looking after the page, not using it: the model keeps it.
+    if (what === "shield") { const on = split.frame?.shield?.on === false; void api("browser-shield", { on }).then(() => { if (split.frame?.shield) { split.frame.shield = { on, blocked: 0 }; renderBrowserSplit(); } }).catch((error) => fail(error)); return; }
     if (what === "downloads") { const last = splitDownloads.get(split.session)?.at(-1); if (last) void api("desktop-show-download", { path: last.path }).catch((error) => fail(error)); return; }
     if (what === "outside") { const address = split.frame?.url; if (openableOutside(address)) void api("open-link", { url: address }).catch(() => {}); return; }
     if (!await own()) return;
@@ -2158,7 +2171,7 @@ async function pumpBrowserFrames() {
     while (split.open && state?.session?.id === split.session && !pageOpen) {
       if (document.visibilityState !== "visible") { await new Promise((resolve) => setTimeout(resolve, 500)); continue; }
       const session = split.session;
-      type Got = { seq?: number; src?: string; live?: boolean; width?: number; height?: number; url?: string; title?: string; back?: boolean; forward?: boolean; loading?: boolean; zoom?: number; held?: "model" | "person"; tabs?: SplitTab[]; pointer?: { x: number; y: number; ago: number }; outside?: OutsideSignin };
+      type Got = { seq?: number; src?: string; live?: boolean; width?: number; height?: number; url?: string; title?: string; back?: boolean; forward?: boolean; loading?: boolean; zoom?: number; shield?: { on: boolean; blocked: number }; held?: "model" | "person"; tabs?: SplitTab[]; pointer?: { x: number; y: number; ago: number }; outside?: OutsideSignin };
       let got: Got | null = null;
       // The view's shape, so the page is drawn as tall as the split shows it.
       const view = el("browser-split").querySelector<HTMLElement>(".bs-view");
@@ -2177,12 +2190,12 @@ async function pumpBrowserFrames() {
         (window as unknown as { __at?: number }).__at = Number((got as { at?: number }).at) || 0;
         split.seq = Number(got.seq);
         const first = !split.frame, before = split.frame;
-        split.frame = { src: got.src ?? "", ...(got.live ? { live: true } : {}), width: Number(got.width) || 1280, height: Number(got.height) || 800, url: String(got.url ?? ""), title: String(got.title ?? ""), back: Boolean(got.back), forward: Boolean(got.forward), ...(got.loading ? { loading: true } : {}), ...(typeof got.zoom === "number" && got.zoom > 0 ? { zoom: got.zoom } : {}) };
+        split.frame = { src: got.src ?? "", ...(got.live ? { live: true } : {}), width: Number(got.width) || 1280, height: Number(got.height) || 800, url: String(got.url ?? ""), title: String(got.title ?? ""), back: Boolean(got.back), forward: Boolean(got.forward), ...(got.loading ? { loading: true } : {}), ...(typeof got.zoom === "number" && got.zoom > 0 ? { zoom: got.zoom } : {}), ...(got.shield ? { shield: got.shield } : {}) };
         const tabs = Array.isArray(got.tabs) ? got.tabs : [];
         if (JSON.stringify(tabs) !== JSON.stringify(split.tabs)) { split.tabs = tabs; redraw = true; }
         showSplitPicture(aside);
         showSplitRing(aside, got.pointer);
-        if (first || before?.url !== split.frame.url || before?.title !== split.frame.title || before?.back !== split.frame.back || before?.forward !== split.frame.forward || Boolean(before?.loading) !== Boolean(split.frame.loading) || before?.zoom !== split.frame.zoom) redraw = true;
+        if (first || before?.url !== split.frame.url || before?.title !== split.frame.title || before?.back !== split.frame.back || before?.forward !== split.frame.forward || Boolean(before?.loading) !== Boolean(split.frame.loading) || before?.zoom !== split.frame.zoom || JSON.stringify(before?.shield) !== JSON.stringify(split.frame.shield)) redraw = true;
         // You went somewhere yourself: that page goes with your next message.
         if ((split.held === "person" || Date.now() - split.personAt < 10_000) && split.frame.url && (before?.url !== split.frame.url || (ridingPage?.url === split.frame.url && ridingPage.title !== split.frame.title))) rideWith(session, split.frame.url, split.frame.title);
         // A new page: what you are finding is looked for on it.

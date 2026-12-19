@@ -3852,3 +3852,19 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-say-state.sidebar-say-state { color: var(--t3) !important; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-release { opacity: .7; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell:not(.sidebar-collapsed) #desktop-sidebar .sidebar-foot { height: 40px; margin: 6px 0 0; padding: 0 6px 0 10px; border-radius: 999px; background: var(--sg-foot); box-shadow: inset 0 0 0 1px var(--sg-edge); }
+/* Replay of a turn's browser steps (pass 289, 8): the step's picture, a ring where it pressed, a glass step bar at the bottom. */
+.desktop #browser-split.replaying .bs-stage, .desktop #browser-split.replaying .bs-home { display: none; }
+.desktop #browser-split .bs-replay { position: relative; height: 100%; display: flex; flex-direction: column; }
+.desktop #browser-split .bs-replay[hidden] { display: none; }
+.desktop #browser-split .bs-r-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; overflow: auto; scrollbar-width: none; }
+.desktop #browser-split .bs-r-page { display: block; width: 100%; height: auto; }
+.desktop #browser-split .bs-r-stage > .bs-r-page + .bs-r-ring { position: absolute; }
+.desktop #browser-split .bs-r-ring { width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid var(--electric); background: color-mix(in srgb, var(--electric) 16%, transparent); pointer-events: none; }
+.desktop #browser-split .bs-r-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 28px); padding: 5px 6px 5px 6px; border-radius: 999px; border: 1px solid var(--hair); background: color-mix(in srgb, var(--ink) 62%, transparent); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
+.desktop #browser-split .bs-r-words { display: flex; flex-direction: column; min-width: 0; padding: 0 4px; line-height: 1.25; }
+.desktop #browser-split .bs-r-label { font-size: 12.5px; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.desktop #browser-split .bs-r-where { font-size: 11px; color: var(--t3); white-space: nowrap; }
+.desktop #browser-split .bs-r-dots { display: flex; gap: 4px; padding: 0 4px; }
+.desktop #browser-split .bs-r-dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 50%; background: var(--t4); cursor: pointer; }
+.desktop #browser-split .bs-r-dots button.on { background: var(--t1); }
+.desktop #browser-split .bs-r-bar .bs-icon:disabled { opacity: .35; }

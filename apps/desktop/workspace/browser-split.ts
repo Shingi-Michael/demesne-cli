@@ -154,3 +154,25 @@ export function completeAddress(typed: string, urls: readonly string[]): string 
   }
   return "";
 }
+
+/// The browser steps a turn can replay: the ones that did something on the page (pass 289, 8).
+/// Reading, looking and waiting left nothing to see, so they are left out.
+export const REPLAYED_ACTIONS = new Set(["open", "click", "type", "choose", "key", "scroll", "hover", "back", "forward", "reload", "switch", "upload", "save"]);
+export const replayableSteps = (run: SplitRun | undefined) => browserSteps(run).filter((tool) => tool.state === "done" && REPLAYED_ACTIONS.has(String(tool.input.action)));
+
+export interface ReplayShot { toolCallId: string; src: string; width: number; height: number; url: string; pointer?: { x: number; y: number } }
+/// The pictures the daemon kept, each with the words of its step, in the turn's order. A picture whose step is gone is left out.
+export function replayFrames<T extends SplitTool>(shots: readonly ReplayShot[], steps: readonly T[], label: (step: T) => string): (ReplayShot & { label: string })[] {
+  const byId = new Map(steps.map((step) => [step.toolCallId, step]));
+  return shots.flatMap((shot) => { const step = byId.get(shot.toolCallId); return step ? [{ ...shot, label: label(step) }] : []; });
+}
+/// Where the step bar is: "2 of 4".
+export const replayWhere = (at: number, total: number) => `${Math.min(total, at + 1)} of ${total}`;
+/// The next step after a key: ← and → move one, Home and End go to the ends; null for any other key.
+export function replayStep(key: string, at: number, total: number): number | null {
+  if (key === "ArrowLeft") return Math.max(0, at - 1);
+  if (key === "ArrowRight") return Math.min(total - 1, at + 1);
+  if (key === "Home") return 0;
+  if (key === "End") return total - 1;
+  return null;
+}

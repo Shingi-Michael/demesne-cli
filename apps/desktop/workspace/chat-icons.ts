@@ -26,6 +26,7 @@ export const SHAPES = {
   copy: both('<rect x="5.75" y="5.75" width="8" height="8" rx="2"/>') + '<path d="M10.25 3.75a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5"/>',
   undo: '<path d="M6 3.25 2.75 6.5 6 9.75"/><path d="M2.75 6.5h6.5a3.5 3.5 0 0 1 0 7H7.5"/>',
   again: '<path d="M12.5 6A5 5 0 1 0 12.3 10.5"/><path d="M12.5 2.75V6H9.25"/>',
+  play: '<path d="M5.5 3.75v8.5L12 8 5.5 3.75Z"/>',
   chev: '<path d="m4 6.25 4 4 4-4"/>',
   check: '<circle class="tint" cx="8" cy="8" r="6.5"/><path d="m5.25 8.25 2 2 3.75-4"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',

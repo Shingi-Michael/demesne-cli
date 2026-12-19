@@ -1019,10 +1019,24 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       const mine = chat;
       mine.used = Date.now();
       // One command at a time in a chat's browser, in the order they came.
-      mine.queue = mine.queue.then(() => run(mine, command)).then((result) => answer(command.id, result), (error) => answer(command.id, { error: error instanceof Error ? error.message : String(error) }));
+      mine.queue = mine.queue.then(async () => { const started = Date.now(), result = await run(mine, command); return command.shot === true && !result.error ? withShot(mine, result, started) : result; }).then((result) => answer(command.id, result), (error) => answer(command.id, { error: error instanceof Error ? error.message : String(error) }));
   };
   // A chat's browser left alone for 20 minutes closes, unless the person has it.
   { const timer = setInterval(() => { for (const [id, chat] of chats) if (!chat.held && Date.now() - chat.used > IDLE_MS) { for (const tab of [...chat.tabs.values()]) tab.win.destroy(); chats.delete(id); write({ event: "gone", chat: id }); } }, 60_000); timer.unref?.(); timers.push(timer); }
+  /// How the page looks just after a step, small, with where the model pointed (pass 289, 8): for the replay, never for the model.
+  async function withShot(chat: Chat, result: Record<string, unknown>, since: number): Promise<Record<string, unknown>> {
+    const tab = activeTab(chat);
+    if (!tab || tab.win.isDestroyed()) return result;
+    const contents = tab.win.webContents;
+    try {
+      const image = await contents.capturePage();
+      if (image.isEmpty()) return result;
+      const size = image.getSize(), small = image.resize({ width: Math.min(800, size.width), quality: "good" }), out = small.getSize();
+      const wide = await contents.executeJavaScript("innerWidth").catch(() => 0) as number, k = out.width / (wide || out.width);
+      const pointer = tab.pointer && tab.pointer.at >= since ? { x: Math.round(tab.pointer.x * k), y: Math.round(tab.pointer.y * k) } : undefined;
+      return { ...result, shot: { jpeg: small.toJPEG(72).toString("base64"), width: out.width, height: out.height, ...(pointer ? { pointer } : {}) } };
+    } catch { return result; }
+  }
   /// Looking at the page, not using it (the app's own window only): find on it, zoom it. Neither takes it from the model.
   async function view(id: string, command: { find?: unknown; back?: unknown; again?: unknown; stop?: unknown; zoom?: unknown; picture?: unknown }): Promise<Record<string, unknown>> {
     const tab = activeTab(chats.get(id));

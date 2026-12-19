@@ -14,7 +14,7 @@ import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts"
 import { parseDriveReport } from "../../../packages/protocol/src/drive-report.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -1652,6 +1652,9 @@ const split = {
   outside: null as null | OutsideSignin,
   pumping: false, width: (() => { try { return Number(localStorage.getItem("demesne-browser-split")) || 0; } catch { return 0; } })(),
 };
+/// A finished turn's browser steps played back in the split (pass 289, 8): the picture after each step, the
+/// spot it pressed, and a glass step bar. ‹ › or ← → step, Esc ends. The live page is put away meanwhile.
+let splitReplay: null | { turn: string; frames: (ReplayShot & { label: string })[]; at: number } = null;
 const BROWSER_SPLIT_LABEL = "The chat’s browser";
 const BS_ICONS = {
   back: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -1678,6 +1681,7 @@ function renderBrowserSplit() {
   const s = state;
   if (!s?.session || !inSession() || pageOpen) { app.classList.remove("browser-split-on"); aside.hidden = true; placeSplitView(); return; }
   if (split.session !== s.session.id) {
+    splitReplay = null;
     Object.assign(split, { session: s.session.id, open: false, openedTurn: null, closedTurn: null, closedAsk: null, seq: 0, frame: null, held: null, tabs: [], home: false, ringAt: 0, find: { open: false, text: "", found: null }, outside: null });
     // Another chat's page does not stay up while this one's first picture comes.
     splitDrawn = splitWanted = ""; const old = aside.querySelector<HTMLCanvasElement>(".bs-page"); if (old) old.hidden = true;
@@ -1705,11 +1709,67 @@ function renderBrowserSplit() {
   renderSplitHead(aside, doing);
   renderSplitTabs(aside, yours);
   renderSplitFind(aside);
+  renderSplitReplay(aside);
   const view = aside.querySelector<HTMLElement>(".bs-view")!;
   view.tabIndex = yours ? 0 : -1;
   view.setAttribute("aria-label", yours ? (ask ? `The page is yours: ${ask.reason}` : "The page is yours") : "The page the model is on");
   placeSplitView();
   void pumpBrowserFrames();
+}
+/// The replay over the split's page: the step's picture, a ring where it pressed, and the glass step bar.
+function renderSplitReplay(aside: HTMLElement) {
+  const view = aside.querySelector<HTMLElement>(".bs-view")!;
+  let layer = view.querySelector<HTMLElement>(".bs-replay");
+  aside.classList.toggle("replaying", Boolean(splitReplay));
+  if (!splitReplay) { if (layer) layer.hidden = true; return; }
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.className = "bs-replay";
+    layer.innerHTML = `<div class="bs-r-stage"><img class="bs-r-page" alt=""><i class="bs-r-ring" hidden></i></div><div class="bs-r-bar" role="group" aria-label="Replay of the browser steps"><button type="button" class="bs-icon" data-replay="back" aria-label="Step back" title="Step back (←)">${BS_ICONS.back}</button><span class="bs-r-words"><span class="bs-r-label"></span><span class="bs-r-where"></span></span><button type="button" class="bs-icon" data-replay="next" aria-label="Next step" title="Next step (→)">${BS_ICONS.forward}</button><span class="bs-r-dots"></span><button type="button" class="bs-icon" data-replay="end" aria-label="End the replay" title="End the replay (Esc)">${BS_ICONS.close}</button></div>`;
+    layer.addEventListener("click", (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>("[data-replay]");
+      if (!button || !splitReplay) return;
+      const what = button.dataset.replay!, total = splitReplay.frames.length;
+      if (what === "end") return endSplitReplay();
+      splitReplay.at = what === "back" ? Math.max(0, splitReplay.at - 1) : what === "next" ? Math.min(total - 1, splitReplay.at + 1) : Math.max(0, Math.min(total - 1, Number(what) || 0));
+      renderSplitReplay(aside);
+    });
+    view.append(layer);
+  }
+  layer.hidden = false;
+  const { frames, at } = splitReplay, frame = frames[at]!;
+  const img = layer.querySelector<HTMLImageElement>(".bs-r-page")!, ring = layer.querySelector<HTMLElement>(".bs-r-ring")!;
+  if (img.getAttribute("src") !== frame.src) img.src = frame.src;
+  img.alt = `${frame.label} · ${frame.url}`;
+  ring.hidden = !frame.pointer;
+  if (frame.pointer) { ring.style.left = `${frame.pointer.x / frame.width * 100}%`; ring.style.top = `${frame.pointer.y / frame.height * 100}%`; }
+  layer.querySelector(".bs-r-label")!.textContent = frame.label;
+  layer.querySelector(".bs-r-where")!.textContent = `${replayWhere(at, frames.length)} · ← → to step · Esc ends`;
+  layer.querySelector<HTMLButtonElement>('[data-replay="back"]')!.disabled = at === 0;
+  layer.querySelector<HTMLButtonElement>('[data-replay="next"]')!.disabled = at === frames.length - 1;
+  const dots = layer.querySelector<HTMLElement>(".bs-r-dots")!;
+  const want = frames.map((one, index) => `<button type="button" data-replay="${index}" class="${index === at ? "on" : ""}" aria-label="Step ${index + 1}: ${h(one.label)}" title="${h(one.label)}"></button>`).join("");
+  if (dots.innerHTML !== want) dots.innerHTML = want;
+  const url = aside.querySelector<HTMLInputElement>(".bs-url");
+  if (url && document.activeElement !== url) url.value = frame.url;
+}
+function endSplitReplay() {
+  if (!splitReplay) return;
+  splitReplay = null;
+  const url = el("browser-split").querySelector<HTMLInputElement>(".bs-url");
+  if (url && document.activeElement !== url) url.value = split.frame?.url ?? "";
+  renderBrowserSplit();
+}
+/// "Replay browser" under a finished turn: the pictures the daemon kept of each step that did something.
+async function startSplitReplay(turn: string) {
+  const run = state?.runs.find((one) => one.id === turn);
+  const steps = replayableSteps(run) as unknown as ToolEntry[];
+  const { steps: shots } = await api<{ steps: ReplayShot[] }>("browser-replay", { turn });
+  const frames = replayFrames(shots, steps as never[], (step: ToolEntry) => `${verb(step)} ${stepTarget(step)}`.trim());
+  if (!frames.length) { notice("Nothing to replay: the pictures of this turn are gone"); return; }
+  splitReplay = { turn, frames, at: 0 };
+  split.open = true; split.closedTurn = null;
+  renderCards();
 }
 /// In the desktop app the chat's page is a real view of the window, not a picture: the app is told where
 /// the split's page area is, and puts the page there. It is put away whenever the area is not on show,
@@ -1718,7 +1778,7 @@ let splitPlaced = "";
 function placeSplitView() {
   const aside = el("browser-split"), view = aside.querySelector<HTMLElement>(".bs-view");
   let rect: { x: number; y: number; width: number; height: number } | null = null;
-  if (view && split.open && !aside.hidden && split.frame?.live && !split.home && document.visibilityState === "visible") {
+  if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.home && document.visibilityState === "visible") {
     const box = view.getBoundingClientRect();
     // While the page is yours its amber edge stays in sight around it.
     const edge = aside.classList.contains("yours") ? 2 : 0;
@@ -2107,6 +2167,17 @@ function buildBrowserSplit(aside: HTMLElement) {
   });
   // The real page follows its place as the window changes around it.
   addEventListener("resize", placeSplitView);
+  // The replay steps with ← → (and Home, End) and ends with Esc, unless you are typing somewhere.
+  document.addEventListener("keydown", (event) => {
+    if (!splitReplay || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+    const into = event.target as HTMLElement | null;
+    if (into?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); endSplitReplay(); return; }
+    const next = replayStep(event.key, splitReplay.at, splitReplay.frames.length);
+    if (next == null) return;
+    event.preventDefault(); event.stopPropagation();
+    if (next !== splitReplay.at) { splitReplay.at = next; renderSplitReplay(el("browser-split")); }
+  }, true);
   document.addEventListener("visibilitychange", placeSplitView);
   setInterval(placeSplitView, 400);
 }
@@ -2976,6 +3047,7 @@ const ICON_SPARK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><pat
 const ICON_COPY = chatIcon("copy");
 const ICON_UNDO = chatIcon("undo");
 const ICON_AGAIN = chatIcon("again");
+const ICON_REPLAY = chatIcon("play");
 const CHEVRON = chatIcon("chev", "chev");
 /// Whether a step has something to unfold: an edit's diff, a command's
 /// output, a sub-agent's own steps and what it found.
@@ -3674,6 +3746,7 @@ function runHTML(run: WorkspaceRun, index: number) {
     const actions = [
       answered ? btn("copy-answer", `${ICON_COPY}Copy`, { id: run.id }, "receipt-action copy-answer") : "",
       files && !state!.activeTurnId ? btn("undo-turn", `${ICON_UNDO}Undo changes`, { id: run.id }, "receipt-action") : "",
+      replayableSteps(run).length >= 2 ? btn("browser-replay", `${ICON_REPLAY}Replay browser`, { id: run.id }, "receipt-action").replace("<button ", '<button title="Play the browser steps back, one picture a step" ') : "",
       canAskAgain(run, files) ? btn("ask-again", `${ICON_AGAIN}${otherModel(run) ? `Ask again on ${h(otherModel(run))}` : "Ask again"}`, { turnId: run.id }, "receipt-action ask-again").replace("<button ", '<button title="Ask the same thing again; the answers share this spot with ‹ › to compare" ') : "",
     ].filter(Boolean).join("");
     // A turn that only answered needs no receipt: its time is on the ask.
@@ -8087,7 +8160,9 @@ async function dispatch(
     document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path: args.path, ...(action === "project-session" ? { sessionId: args.id } : {}) } }));
     return;
   }
+  if (action === "browser-replay") return startSplitReplay(String(args.id));
   if (action === "browser-split-close") {
+    splitReplay = null;
     const run = state?.runs.find((one) => one.id === state?.activeTurnId);
     split.open = false; split.closedTurn = run?.id ?? split.openedTurn; split.closedAsk = handOverAsk(run)?.toolCallId ?? null;
     renderCards();

@@ -24,7 +24,7 @@ import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
 import { electronPageLook, lookAtPageTool, type PageLook } from "./page-look.ts";
 import { BrowserHistory } from "./browser-history.ts";
-import { browserAddress, BrowserHandovers, browserProfile, browserTool, electronBrowser, type BrowserDriver, type WatchableBrowser } from "./browser.ts";
+import { browserAddress, BrowserHandovers, browserProfile, BrowserReplays, browserTool, electronBrowser, type BrowserDriver, type WatchableBrowser } from "./browser.ts";
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
@@ -442,7 +442,9 @@ export function createDaemonApp(options: {
   const browser = options.browser === false ? null : options.browser ?? ownBrowser;
   const signinRecord = new SigninRecord(join(dirname(options.databasePath), "browser-signins.json"));
   const handovers = new BrowserHandovers();
-  if (browser) tools.register(browserTool(browser, undefined, undefined, handovers, (chat) => permissions.anySite(chat)));
+  // How each browser step looked just after it, for the replay in the split (pass 289, 8).
+  const browserReplays = new BrowserReplays();
+  if (browser) tools.register(browserTool(browser, undefined, undefined, handovers, (chat) => permissions.anySite(chat), browserReplays));
   // You scrolled, clicked or typed on the chat's page: it is yours, and the model's next browser step waits for you.
   if (browser && browser.frame) browser.onTaken = (chat) => { handovers.take(chat); };
   // Google's sign-in opened in your own browser: the site comes back signed in once you finish there.
@@ -1820,6 +1822,7 @@ export function createDaemonApp(options: {
           // Its tab in the model's browser goes with it.
           if (browser) void browser(id, { action: "close" }, AbortSignal.timeout(5000)).catch(() => {});
           browserHistory.forgetChat(id);
+          browserReplays.forgetChat(id);
           store.deleteSession(id);
           rmSync(join(dirname(options.databasePath), "session-tools", `${id}.json`), { force: true });
           response.deleted.push(id);
@@ -1845,6 +1848,11 @@ export function createDaemonApp(options: {
       if (path.length === 5 && path[0] === "v1" && path[1] === "sessions" && path[3] === "browser") {
         const chat = path[2]!;
         if (!store.getSession(chat)) return apiError("not_found", "Session not found", 404);
+        // The pictures of an answer's browser steps, for the replay in the split (pass 289, 8).
+        if (request.method === "GET" && path[4] === "replay") {
+          const turn = url.searchParams.get("turn") ?? "";
+          return json({ steps: browserReplays.list(chat, turn).map((one) => ({ toolCallId: one.toolCallId, src: `data:image/jpeg;base64,${one.jpeg}`, width: one.width, height: one.height, url: one.url, ...(one.pointer ? { pointer: one.pointer } : {}) })) });
+        }
         // The bar's shield: blocking ads and trackers off, or on again, for the site on show (pass 289, 7).
         if (request.method === "POST" && path[4] === "shield") {
           if (!browser) return apiError("invalid_state", "There is no browser", 409);

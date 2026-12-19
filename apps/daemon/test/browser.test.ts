@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolTarget } from "@demesne/workbench/history.ts";
 import { createServer } from "node:net";
-import { browserAddress, BrowserHandovers, csvTarget, toCsv, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
+import { browserAddress, BrowserHandovers, csvTarget, toCsv, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BrowserReplays, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
 import { derivePersistedRule } from "@demesne/protocol";
 import { parseAllowRule } from "../src/allowlist.ts";
 import { publishesOutside, seenToolPicture } from "../src/engine.ts";
@@ -369,4 +369,38 @@ test("save keeps the page as a PDF by default or a full picture, only in a proje
   expect(sent[1]!.command).toEqual({ action: "save", as: "picture", name: "pricing" });
   await expect(run(tool, { action: "save" }, { ...(context() as object), workspaceRoot: "" } as never)).rejects.toThrow("save needs a project");
   expect(toolTarget("browser", { action: "save", as: "picture" })).toBe("as a picture");
+});
+
+test("a step that does something keeps a small picture for the replay, which the model never reads", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const replays = new BrowserReplays();
+  const shot = { jpeg: "AAAA", width: 800, height: 500, pointer: { x: 40, y: 60 } };
+  const drive: BrowserDriver = async (_chat, command) => { sent.push(command); return { url: "http://localhost:5173/", title: "App", shot }; };
+  const tool = browserTool(drive, new Map(), async () => ["127.0.0.1"], new BrowserHandovers(), () => false, replays);
+  const withCall = (id: string) => ({ ...(context() as object), toolCallId: id }) as never;
+  const { report } = await run(tool, { action: "open", url: "localhost:5173" }, withCall("c1"));
+  expect(sent[0]!.shot).toBe(true);
+  expect(JSON.stringify(report)).not.toContain("AAAA");
+  await run(tool, { action: "read" }, withCall("c2"));
+  expect(sent[1]!.shot).toBeUndefined();
+  expect(replays.list("chat-1", "t1")).toEqual([{ toolCallId: "c1", jpeg: "AAAA", width: 800, height: 500, url: "http://localhost:5173/", pointer: { x: 40, y: 60 } }]);
+  // Without a replay store nothing asks for pictures.
+  const plain: Record<string, unknown>[] = [];
+  await run(browserTool(async (_chat, command) => { plain.push(command); return { url: "http://localhost:5173/" }; }), { action: "open", url: "localhost:5173" }, withCall("c3"));
+  expect(plain[0]!.shot).toBeUndefined();
+});
+
+test("the replay keeps the last 40 steps of a turn, the last 6 turns of a chat and the last 30 chats", () => {
+  const replays = new BrowserReplays();
+  const shot = (n: number) => ({ toolCallId: `c${n}`, jpeg: "x", width: 1, height: 1, url: "" });
+  for (let n = 0; n < 45; n++) replays.add("a", "t1", shot(n));
+  expect(replays.list("a", "t1").map((one) => one.toolCallId).slice(0, 2)).toEqual(["c5", "c6"]);
+  expect(replays.list("a", "t1")).toHaveLength(40);
+  for (let n = 2; n <= 7; n++) replays.add("a", `t${n}`, shot(n));
+  expect(replays.list("a", "t1")).toEqual([]);
+  expect(replays.list("a", "t7")).toHaveLength(1);
+  for (let n = 0; n < 30; n++) replays.add(`chat${n}`, "t1", shot(n));
+  expect(replays.list("a", "t7")).toEqual([]);
+  replays.forgetChat("chat29");
+  expect(replays.list("chat29", "t1")).toEqual([]);
 });

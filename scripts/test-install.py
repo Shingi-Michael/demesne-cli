@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "install.sh"
 PYTHON = sys.executable
@@ -381,6 +382,69 @@ else:
         self.assertIn("failed to become healthy", result.stderr)
         self.assertNotIn("restarted daemon", result.stdout)
         self.assertFalse((self.data / "daemon.pid").exists())
+
+    def fake_bun(self, name, version):
+        # Logs who ran it; `bun run` builds the fixture bundle where the
+        # installer expects the unpacked Linux app.
+        return f'''#!/bin/sh
+echo "{name} $*" >>"$FIXTURE_ROOT/bun.log"
+case "$1" in
+  --version) echo {version} ;;
+  run) mkdir -p apps/desktop/release apps/desktop/build
+       cp -R "$FIXTURE_ROOT/demesne" apps/desktop/release/linux-unpacked
+       cp "$FIXTURE_ROOT/demesne/icon.png" apps/desktop/build/icon.png ;;
+esac
+'''
+
+    def source_fixture(self, local_bun):
+        self.tool("node", "#!/bin/sh\nexit 0\n")
+        # A clone of a checkout that pins Bun 1.4.5.
+        self.tool("git", '#!/bin/sh\nfor dest; do :; done\nmkdir -p "$dest"\n'
+                  'printf \'{\\n  "name": "demesne",\\n  "packageManager": "bun@1.4.5"\\n}\\n\' >"$dest/package.json"\n')
+        if local_bun:
+            self.tool("bun", self.fake_bun("local", local_bun))
+        sums = []
+        for target in ("linux-x64", "linux-x64-baseline"):
+            archive = self.assets / f"bun-{target}.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr(zipfile.ZipInfo(f"bun-{target}/bun"), self.fake_bun("fetched", "1.4.5"))
+            sums.append(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}")
+        (self.assets / "SHASUMS256.txt").write_text("\n".join(sums) + "\n")
+
+    def bun_runs(self):
+        log = self.root / "bun.log"
+        lines = log.read_text().splitlines() if log.exists() else []
+        return [line for line in lines if not line.endswith(" --version")]
+
+    def test_source_build_fetches_the_bun_the_checkout_pins(self):
+        self.source_fixture(local_bun="1.4.0")
+        result = self.run_installer("--source")
+        self.assert_ok(result)
+        self.assertIn("fetching Bun 1.4.5", result.stdout)
+        self.assertTrue((self.app / "resources/backend/demesned").is_file())
+        self.assertEqual(self.bun_runs(), ["fetched install --frozen-lockfile", "fetched run build:desktop -- --dir"])
+        downloads = (self.root / "downloads").read_text().splitlines()
+        self.assertEqual(len(downloads), 2)
+        self.assertRegex(downloads[0], r"^bun-linux-x64(-baseline)?\.zip$")
+        self.assertEqual(downloads[1], "SHASUMS256.txt")
+
+    def test_source_build_uses_an_installed_bun_of_the_pinned_version(self):
+        self.source_fixture(local_bun="1.4.5")
+        result = self.run_installer("--source")
+        self.assert_ok(result)
+        self.assertNotIn("fetching Bun", result.stdout)
+        self.assertEqual(self.bun_runs(), ["local install --frozen-lockfile", "local run build:desktop -- --dir"])
+        self.assertFalse((self.root / "downloads").exists())
+
+    def test_source_build_refuses_a_bun_that_fails_its_checksum(self):
+        self.source_fixture(local_bun="1.4.0")
+        (self.assets / "SHASUMS256.txt").write_text(
+            "".join(f"{'0' * 64}  bun-{target}.zip\n" for target in ("linux-x64", "linux-x64-baseline")))
+        result = self.run_installer("--source")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch for Bun 1.4.5", result.stderr)
+        self.assertFalse(self.app.exists())
+        self.assertEqual(self.bun_runs(), [])
 
     def test_stale_log_is_not_readiness(self):
         self.running_upgrade("silent")

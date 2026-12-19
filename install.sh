@@ -8,7 +8,7 @@
 #
 # Options (after `sh -s --` when piped):
 #   --version vX.Y.Z   install that release instead of the latest
-#   --source           build from source (needs git, Bun 1.4 and Node.js 22+)
+#   --source           build from source (needs git and Node.js 22+; fetches the Bun it needs)
 #   --no-restart       do not restart a running daemon on upgrade
 #   --uninstall        remove the app, its launcher and icon (keeps ~/.demesne)
 #   --insecure-skip-checksum  explicitly skip verification for trusted legacy releases
@@ -44,7 +44,7 @@ Usage: sh install.sh [options]
        curl -fsSL https://raw.githubusercontent.com/shingi-michael/demesne-cli/main/install.sh | sh -s -- [options]
 
   --version vX.Y.Z          install that release instead of the latest
-  --source                  build from source (git, Bun 1.4, Node.js 22+)
+  --source                  build from source (git, Node.js 22+; fetches its Bun)
   --no-restart               do not restart a running daemon on upgrade
   --restart                  restart a running daemon on upgrade (default)
   --insecure-skip-checksum   explicitly install without checksum verification
@@ -220,9 +220,43 @@ normalize_backend() {
   fi
 }
 
+# Puts the Bun the checkout pins ("packageManager": "bun@X.Y.Z") first on PATH.
+# Bun is compiled into the app, so a build gets that runtime's bugs: an older
+# Bun on this machine is never used, and nobody has to install the right one.
+# A matching Bun is used as it is; otherwise that version is downloaded into
+# $TMP and checked against Bun's published checksums.
+use_pinned_bun() {
+  want=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"bun@\([0-9][0-9.]*\)".*/\1/p' "$TMP/src/package.json")
+  [ -n "$want" ] || die "the checkout does not say which Bun it builds with"
+  if has bun && [ "$(bun --version 2>/dev/null)" = "$want" ]; then return 0; fi
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) target=darwin-aarch64 ;;
+    Darwin-x86_64) target=darwin-x64-baseline ;;
+    Linux-x86_64)
+      # The baseline build runs on x86_64 CPUs without AVX2.
+      if grep -q avx2 /proc/cpuinfo 2>/dev/null; then target=linux-x64; else target=linux-x64-baseline; fi ;;
+    Linux-aarch64|Linux-arm64) target=linux-aarch64 ;;
+    *) die "Bun $want has no download for $(uname -s) $(uname -m)" ;;
+  esac
+  say "fetching Bun $want for the build"
+  base="https://github.com/oven-sh/bun/releases/download/bun-v$want"
+  fetch "$base/bun-$target.zip" "$TMP/bun.zip" || die "could not download Bun $want"
+  fetch "$base/SHASUMS256.txt" "$TMP/bun-sums" || die "could not download Bun $want's checksums"
+  sum=$(awk -v name="bun-$target.zip" '$2 == name { print $1 }' "$TMP/bun-sums")
+  [ -n "$sum" ] && [ "$sum" = "$(sha256 "$TMP/bun.zip")" ] || die "checksum mismatch for Bun $want"
+  if has unzip; then unzip -q "$TMP/bun.zip" -d "$TMP/bun"
+  elif has python3; then python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$TMP/bun.zip" "$TMP/bun"
+  else die "unpacking Bun $want needs unzip or python3"
+  fi
+  chmod +x "$TMP/bun/bun-$target/bun"
+  PATH="$TMP/bun/bun-$target:$PATH"
+  export PATH
+  [ "$(bun --version 2>/dev/null)" = "$want" ] || die "the downloaded Bun $want does not run here"
+}
+
 # Builds the desktop app from source into $TMP/src.
 build_from_source() {
-  for tool in git bun node; do has "$tool" || die "--source needs $tool"; done
+  for tool in git node; do has "$tool" || die "--source needs $tool"; done
   ref=main
   [ "$VERSION" = latest ] || ref="$VERSION"
   say "building $ref from source (a few minutes)"
@@ -234,6 +268,7 @@ build_from_source() {
   else
     git clone --quiet --depth 1 --branch "$ref" "https://github.com/$REPO.git" "$TMP/src" >&2
   fi
+  use_pinned_bun
   (cd "$TMP/src" && bun install --frozen-lockfile >&2 && bun run build:desktop -- --dir >&2)
 }
 
@@ -261,8 +296,8 @@ install_linux() {
     bundle="$stage/demesne"
   else
     if [ "$FROM_SOURCE" != 1 ]; then
-      has bun && has git && has node \
-        || die "release $VERSION has no Linux tarball; install git, Bun 1.4 and Node.js 22+ and rerun, or use the .deb on Ubuntu"
+      has git && has node \
+        || die "release $VERSION has no Linux tarball; install git and Node.js 22+ and rerun, or use the .deb on Ubuntu"
       say "release $VERSION has no Linux tarball"
     fi
     build_from_source

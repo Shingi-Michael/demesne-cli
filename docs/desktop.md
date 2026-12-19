@@ -6,7 +6,7 @@ Demesne uses Electron and bundled Chromium on macOS, Linux and Windows. Its HTML
 
 ## Prerequisites
 
-For development, install [Bun 1.4.0](https://bun.sh) and Node.js 22 or newer for packaging tools. No Rust or system webview development libraries are needed. Build on the target operating system and architecture so the compiled Bun backends and native image codecs match the package.
+For development, install [Bun 1.4.5](https://bun.sh) and Node.js 22 or newer for packaging tools. No Rust or system webview development libraries are needed. Build on the target operating system and architecture so the compiled Bun backends and native image codecs match the package.
 
 On macOS, install Xcode command-line tools for packaging. Linux needs a graphical session and Chromium runtime libraries (GTK 3, NSS, ALSA, GBM). Windows packaging uses NSIS. Native window capture remains macOS-only; Windows end-to-end behavior is not yet verified.
 
@@ -27,7 +27,7 @@ bun run build:desktop
 
 Outputs under `apps/desktop/release` are a macOS `.app`, Linux `.deb`, or Windows NSIS `.exe`. Use `bun run build:desktop -- --dir` for an unpacked package. The package includes Chromium, the Bun host and daemon, frontend assets and native image dependencies. End users do not need Bun, Node.js or Rust. Configured external tools and model servers remain separate dependencies.
 
-Every merge to `main` makes a release with platform artifacts and checksums, including `demesne-linux-x64.tar.gz`, the unpacked Linux app with its icon that `install.sh` installs per user; see [releases](releases.md). `install.sh --source` builds this package from a clone instead. For a private repository, the installer downloads through the GitHub API with `GH_TOKEN`, `GITHUB_TOKEN` or a logged-in `gh` (and clones with it for `--source`); without a login it says so. Keep the complete application together; copying a single executable loses required resources.
+Every merge to `main` makes a release with platform artifacts and checksums, including `demesne-linux-x64.tar.gz`, the unpacked Linux app with its icon that `install.sh` installs per user; see [releases](releases.md). `install.sh --source` builds this package from a clone instead; it needs git and Node.js 22+, and uses the Bun version the clone's `package.json` names, downloading it (checked against Bun's checksums) when that isn't the Bun on the machine. For a private repository, the installer downloads through the GitHub API with `GH_TOKEN`, `GITHUB_TOKEN` or a logged-in `gh` (and clones with it for `--source`); without a login it says so. Keep the complete application together; copying a single executable loses required resources.
 
 A release build updates itself. A minute after it starts, and every four hours after that, it looks for a newer release, downloads it in the background and checks it against the release's checksum. The new version goes in when you press **Restart** once it says the new version is ready, or the next time the app opens; if it doesn't start, the old app comes back. **Settings › General › Update Demesne by itself** turns this off. Builds from source are left alone.
 

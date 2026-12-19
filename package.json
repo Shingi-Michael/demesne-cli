@@ -2,7 +2,7 @@
   "name": "demesne",
   "version": "0.10.26",
   "private": true,
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.5",
   "type": "module",
   "bin": {
     "demesned": "apps/daemon/src/main.ts"

@@ -28,6 +28,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
+import { PAGE_MARKS, Shields } from "./adblock.ts";
 import { BROWSER_RUNTIME, OUTLINE_MAX_LINES, PAGE_TEXT_CHARS } from "./browser-runtime.ts";
 import { wentTo } from "./foundry-look.ts";
 import { changed, TRY_RUNTIME, TRY_WIDTHS, type Fingerprint } from "./foundry-try.ts";
@@ -86,7 +87,7 @@ interface Pane { webContents: WebContents; isDestroyed(): boolean; destroy(): vo
 /// A place in the desktop window, in the window's own points.
 export interface Rect { x: number; y: number; width: number; height: number }
 interface Tab { win: Pane; chat: Chat; n: number; width: "desktop" | "phone"; sites: Set<string>; local: boolean; errors: string[]; failed: string[]; blocked: string[]; downloaded: string[];
-  framed: number; frameTimer?: ReturnType<typeof setTimeout>; pointer?: { x: number; y: number; at: number }; requests: Seen[]; popup?: boolean; sized?: boolean; fps?: number;
+  framed: number; frameTimer?: ReturnType<typeof setTimeout>; pointer?: { x: number; y: number; at: number }; requests: Seen[]; /** Ads and trackers kept off this page (pass 289). */ stopped: number; popup?: boolean; sized?: boolean; fps?: number;
   /// The page is streaming its pictures (CDP screencast), and the newest one, to send again with news.
   casting?: boolean; last?: { jpeg: string; ratio: number };
   /// You are pointing at something on it: your clicks pick, they don't take the page.
@@ -180,6 +181,10 @@ export function runBrowserHost() {
 export function createBrowserHost(options: { profile: string; kept: boolean; write: (line: Record<string, unknown>) => void; inApp?: { window: BrowserWindow; tell?: (news: Record<string, unknown>) => void } }) {
   const { profile, kept, write } = options, inApp = options.inApp;
   const timers: ReturnType<typeof setInterval>[] = [];
+  // Ads, trackers and cookie banners off sites on the internet (pass 289, 7); DEMESNE_SHIELDS_LISTS (a file of filters) stands in for the real lists in a check.
+  const lists = process.env.DEMESNE_SHIELDS_LISTS ? (() => { try { return readFileSync(process.env.DEMESNE_SHIELDS_LISTS!, "utf8"); } catch { return undefined; } })() : undefined;
+  const shields = new Shields(kept ? join(profile, "shields") : null, lists);
+  void shields.load();
   const chats = new Map<string, Chat>();
   /// The tab each page belongs to, for the handlers its session shares with other chats of the project.
   const byContents = new Map<number, Tab>();
@@ -215,6 +220,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       url: contents.getURL(), title: contents.getTitle(), handover: tab.chat.held, tabs: tabList(tab.chat),
       ...(tab.pointer ? { pointer: { x: tab.pointer.x, y: tab.pointer.y, ago: Date.now() - tab.pointer.at } } : {}),
       back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), ...(contents.isLoading() ? { loading: true } : {}),
+      ...(!tab.local && shields.ready ? { shield: { on: shields.on(siteOf(contents.getURL())), blocked: tab.stopped } } : {}),
       ...(inApp && Math.abs(contents.getZoomFactor() - 1) > 0.001 ? { zoom: Math.round(contents.getZoomFactor() * 100) / 100 } : {}) });
   };
   /// The page streams its own pictures while watched: Chromium draws them small and as JPEG itself, off
@@ -417,7 +423,13 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     session.webRequest.onBeforeRequest((details, callback) => {
       const tab = tabOf(details.webContentsId);
       let host = ""; try { host = new URL(details.url).hostname; } catch {}
-      callback({ cancel: Boolean(tab && !tab.local) && details.resourceType !== "mainFrame" && /^(https?|wss?):/.test(details.url) && privateHost(host) });
+      if (Boolean(tab && !tab.local) && details.resourceType !== "mainFrame" && /^(https?|wss?):/.test(details.url) && privateHost(host)) { callback({ cancel: true }); return; }
+      // An ad or a tracker on a site on the internet: not fetched, and counted on the bar's shield.
+      if (tab && !tab.local && !tab.win.isDestroyed()) {
+        const page = tab.win.webContents.getURL();
+        if (shields.blocks(siteOf(page), details.url, details.frame?.url || page, details.resourceType)) { tab.stopped++; frameSoon(tab); callback({ cancel: true }); return; }
+      }
+      callback({});
     });
     session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.removeAllListeners("will-download");
@@ -547,7 +559,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       : windowPane(new BrowserWindow({ show: false, width: view.width, height: view.height, useContentSize: true, paintWhenInitiallyHidden: true,
         webPreferences: { session: session!, offscreen: chat.sharp > 1 ? { deviceScaleFactor: chat.sharp } : true, sandbox: true, contextIsolation: true, nodeIntegration: false } })));
     if (given) win.setContentSize(view.width, view.height);
-    const tab: Tab = { win, chat, n: chat.next++, width, sites: new Set(activeTab(chat)?.sites ?? []), local: true, errors: [], failed: [], blocked: [], downloaded: [], framed: 0, requests: [] };
+    const tab: Tab = { win, chat, n: chat.next++, width, sites: new Set(activeTab(chat)?.sites ?? []), local: true, errors: [], failed: [], blocked: [], downloaded: [], framed: 0, requests: [], stopped: 0 };
     const contents = win.webContents;
     byContents.set(contents.id, tab);
     chat.tabs.set(tab.n, tab);
@@ -589,7 +601,20 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     contents.on("did-navigate", visited);
     contents.on("did-navigate-in-page", (_event, _url, main) => { if (main) visited(); });
     contents.on("page-title-updated", visited);
+    // Cookie banners and ad slots hidden by style once the page is up, and again once it has loaded (more of it is there then).
+    const hide = () => {
+      if (tab.local || tab.win.isDestroyed()) return;
+      const page = contents.getURL(), site = siteOf(page);
+      if (!shields.on(site)) return;
+      void contents.executeJavaScript(PAGE_MARKS).then((seen: { classes: string[]; ids: string[]; hrefs: string[] }) => {
+        const css = shields.styles(site, page, seen);
+        if (css && !tab.win.isDestroyed() && contents.getURL() === page) void contents.insertCSS(css, { cssOrigin: "user" }).catch(() => {});
+      }).catch(() => {});
+    };
+    contents.on("dom-ready", hide);
+    contents.on("did-stop-loading", hide);
     contents.on("did-navigate", (_event, url) => {
+      tab.stopped = 0;
       tab.local = localAddress(url);
       watchNetwork(tab);
       // Where the person went is approved for this tab from then on.
@@ -713,6 +738,14 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       else if (command.to === "reload") contents.reload();
       frameSoon(tab);
       return { url: contents.getURL(), title: contents.getTitle() };
+    }
+    // The bar's shield (pass 289, 7): blocking off, or on again, for the site on show, for every chat; the page loads again.
+    if (action === "shield") {
+      const site = siteOf(contents.getURL());
+      if (!site) return { error: "This computer's own pages are never filtered." };
+      shields.set(site, command.on === true);
+      for (const one of chat.tabs.values()) if (!one.win.isDestroyed() && siteOf(one.win.webContents.getURL()) === site) one.win.webContents.reload();
+      return { site, on: shields.on(site) };
     }
     // Handed to the person (a sign-in, or they took it) and back. Back, the model reads the page again: it saw nothing in between.
     if (action === "handover") {

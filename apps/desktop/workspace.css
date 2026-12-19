@@ -3416,6 +3416,12 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #browser-split .bs-down b { flex: none; font-weight: 500; color: var(--t3); }
 .desktop #browser-split .bs-down:hover { color: var(--t1); background: var(--hair2); }
 .desktop #browser-split .bs-down[hidden] { display: none; }
+/* The shield (pass 289, 7): a grey count of ads and trackers kept off; crossed out where you let them through. */
+.desktop #browser-split .bs-shield { flex: none; display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 6px; border: 0; border-radius: 99px; font: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--t3); background: none; }
+.desktop #browser-split .bs-shield svg { flex: none; width: 13px; height: 13px; }
+.desktop #browser-split .bs-shield:hover { color: var(--t1); background: var(--hair); }
+.desktop #browser-split .bs-shield.off { color: var(--t4); }
+.desktop #browser-split .bs-shield[hidden] { display: none; }
 /* Where the browsers have been (pass 289, 6): rows under the bar as you type; the page moves down for them. */
 .desktop #browser-split .bs-suggest { display: flex; flex-direction: column; gap: 1px; padding: 4px 6px 6px; border-bottom: 1px solid var(--hair); }
 .desktop #browser-split .bs-suggest[hidden] { display: none; }

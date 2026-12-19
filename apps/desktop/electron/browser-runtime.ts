@@ -201,6 +201,28 @@ export const BROWSER_RUNTIME = String.raw`(() => {
     }
     return { ok: true, kind: kindOf(el), name: tableName(el), columns, rows: rows.slice(0, max), total: rows.length, others: all.length > 1 ? names.filter((one) => one !== kindOf(el) + " “" + (tableName(el) || "unnamed") + "”") : [] };
   }
-  window.__demesneBrowser = { outline, locate, text, markFile, inspect, choose, option, extract, dialogs: () => dialogs.splice(0) };
+  // risky: on a site on the internet, the words of a press that sends, buys, posts or signs in, so the person is asked first.
+  // A link only goes somewhere; a search form only looks. enter: Enter in that field (or the focused one) sends its form.
+  const RISKY = /\b(buy|pay|purchase|order|checkout|check out|send|post|publish|submit|sign in|signin|log in|login|sign up|register|subscribe|delete|remove|confirm|transfer|donate|book|reserve|tweet|reply|comment|upload)\b/i;
+  const sending = (form) => form && form.getAttribute("role") !== "search" && (String(form.method).toLowerCase() === "post" || !!form.querySelector("input[type=password]"));
+  const submitOf = (form) => form && form.querySelector("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]");
+  function risky(ref, enter) {
+    let el = ref === null || ref === undefined || ref === "" ? document.activeElement : target(ref);
+    if (!el || el === document.body) return "";
+    if (el.tagName === "LABEL" && el.control) el = el.control;
+    const words = (one) => cut(name(one) || one.value || "", 60);
+    if (enter) {
+      const form = el.form || el.closest("form");
+      if (!sending(form)) return "";
+      const button = submitOf(form);
+      return button ? words(button) || "Send the form" : "Send the form";
+    }
+    const press = /^(BUTTON)$/.test(el.tagName) || (el.tagName === "INPUT" && /^(submit|button|image)$/.test(el.type)) || /^(button|menuitem)$/.test(el.getAttribute("role") || "");
+    if (!press) return "";
+    if (RISKY.test(words(el))) return words(el);
+    const form = el.form || el.closest("form"), submits = el.tagName === "INPUT" ? el.type !== "button" : el.tagName === "BUTTON" && el.type === "submit";
+    return submits && sending(form) ? words(el) || "Send the form" : "";
+  }
+  window.__demesneBrowser = { outline, locate, text, markFile, inspect, choose, option, extract, risky, dialogs: () => dialogs.splice(0) };
   return true;
 })()`;

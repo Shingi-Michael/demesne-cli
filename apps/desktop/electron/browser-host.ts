@@ -94,7 +94,7 @@ interface Tab { win: Pane; chat: Chat; n: number; width: "desktop" | "phone"; si
   /// Sends a Google sign-in to the person's own browser (see addTab).
   outside?: (url: string) => void }
 /// A chat's browser: its tabs, which one is active, and whether the person has it.
-interface Chat { /** How sharp its tabs draw: device pixels per page pixel (2 on a Retina screen). Fixed when a tab is made. */ sharp: number; id: string; tabs: Map<number, Tab>; active: number; next: number; held: boolean; queue: Promise<unknown>; used: number; profile: unknown; downloads: string | null }
+interface Chat { /** How sharp its tabs draw: device pixels per page pixel (2 on a Retina screen). Fixed when a tab is made. */ sharp: number; id: string; tabs: Map<number, Tab>; active: number; next: number; held: boolean; queue: Promise<unknown>; used: number; profile: unknown; downloads: string | null; anySite?: boolean }
 /// A request this computer's page made, for the model to read the answer of.
 interface Seen { id: string; n: number; method: string; url: string; status: number; type: string; mime: string; finished: boolean }
 
@@ -565,7 +565,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       if (localAddress(url)) return tab.local;
       const site = siteOf(url);
       if (site === null) return false;
-      if (chat.held) return true;
+      if (chat.held || chat.anySite) return true;
       return [...tab.sites].some((approved) => site === approved || site.endsWith(`.${approved}`));
     };
     const blocked = (url: string) => { if (tab.blocked.length < 4) tab.blocked.push(localAddress(url) ? `${url.slice(0, 200)} was not opened: a public page can't send you into this computer` : `${url.slice(0, 200)} was not opened: it is another site, so open it yourself to go there`); };
@@ -619,6 +619,8 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
 
   async function run(chat: Chat, command: Command): Promise<Record<string, unknown>> {
     const action = String(command.action), width = command.width === "phone" ? "phone" as const : "desktop" as const;
+    // The person let this chat browse any site (pass 289): links and redirects to other sites go through.
+    if (command.any_site === true) chat.anySite = true;
     // Tabs: list, switch, close one.
     if (action === "tabs") return { tabs: tabList(chat) };
     if (action === "switch") {
@@ -802,6 +804,15 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     };
     // In the app the chat keeps the keyboard: the page is told it is in front (listen), and let take the model's input.
     if (!inApp) contents.focus();
+    // On a site on the internet, a press that sends, buys, posts or signs in waits for the person's yes (pass 289).
+    if (!tab.local && (action === "click" || (action === "type" && command.enter === true) || (action === "key" && command.key === "Enter"))) {
+      const field = action === "click" ? command.ref : action === "type" && command.ref !== undefined && command.ref !== "" ? command.ref : null;
+      // Enter after typing: the field it lands in decides, so look at the form the field is in.
+      const words = await js<string>(`window.__demesneBrowser.risky(${field === null ? "null" : JSON.stringify(field)}, ${action !== "click"})`).catch(() => "");
+      const said = typeof command.confirmed === "string" ? command.confirmed.toLowerCase() : "";
+      if (words && !said) return page(false, { ok: false, did: `“${words}” sends, buys, posts or signs in on ${siteOf(contents.getURL()) ?? "this site"}: call ${action} again with confirm: "${words}" so the person is asked first` });
+      if (words && !words.toLowerCase().includes(said) && !said.includes(words.toLowerCase())) return page(false, { ok: false, did: `the person was asked about “${command.confirmed}”, but this control says “${words}”: ask again with confirm: "${words}"` });
+    }
     const before = await print(), at = contents.getURL(), y0 = await js<number>("scrollY"), tabsBefore = chat.tabs.size;
     let result: { ok: boolean; said: string } = { ok: true, said: "" };
     if (action === "click") result = await reach(command.ref, click);

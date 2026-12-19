@@ -1,4 +1,4 @@
-import { browserSiteKey, computerAppKey, isRecord, openAppKey, siteCovers, type PermissionDecision } from "@demesne/protocol";
+import { browserSiteKey, computerAppKey, isRecord, openAppKey, siteCovers, type PermissionDecision, type PermissionScope } from "@demesne/protocol";
 import { allowRulesCover, pathsOf, type ConfigAllowlist } from "./allowlist.ts";
 
 interface PendingPermission {
@@ -103,17 +103,24 @@ export class PermissionBroker {
     return resolved;
   }
 
-  resolve(permissionId: string, decision: PermissionDecision): boolean {
+  resolve(permissionId: string, decision: PermissionDecision, scope?: PermissionScope): boolean {
     const pending = this.pending.get(permissionId);
     if (!pending) return false;
     this.pending.delete(permissionId);
     clearTimeout(pending.timeout);
     pending.clearAbort();
-    if ((decision === "allow_session" || decision === "allow_always") && pending.toolName) {
+    // "Browse any site in this chat" (pass 289): one grant for every public site, for this chat only.
+    if (decision === "allow_session" && scope === "any_site" && pending.toolName === "browser") this.grant(pending.sessionId, { tool: "browser", pathPrefix: ANY_SITE });
+    else if ((decision === "allow_session" || decision === "allow_always") && pending.toolName) {
       for (const rule of deriveRules(pending.toolName, pending.argsJson)) this.grant(pending.sessionId, rule);
     }
     pending.resolve(decision);
     return true;
+  }
+
+  /// Whether the person let this chat's browser go to any site.
+  anySite(sessionId: string): boolean {
+    return (this.grants.get(sessionId) ?? []).some((rule) => rule.tool === "browser" && rule.pathPrefix === ANY_SITE);
   }
 
   /// Whether a chat waits on the person for an approval.
@@ -144,6 +151,9 @@ export class PermissionBroker {
 /// A session grant preapproves a call only when every path the call touches is
 /// covered by some stored rule for that tool. Single-path tools reduce to the
 /// original single-prefix check; `move_path` must have both endpoints covered.
+/// The browser grant that covers every public site.
+const ANY_SITE = "*";
+
 function sessionRulesCover(rules: SessionRule[], toolName: string, input: unknown): boolean {
   if (toolName === "run_command") {
     const command = commandOf(input);
@@ -157,7 +167,7 @@ function sessionRulesCover(rules: SessionRule[], toolName: string, input: unknow
   // Using the computer is granted per app (pass 283).
   if (toolName === "computer") { const key = computerAppKey(input); return key !== null && toolRules.some((rule) => rule.pathPrefix === key); }
   // Its browser is granted per site.
-  if (toolName === "browser") { const site = browserSiteKey(input); return toolRules.some((rule) => siteCovers(rule.pathPrefix, site)); }
+  if (toolName === "browser") { const site = browserSiteKey(input); return site !== null && toolRules.some((rule) => rule.pathPrefix === ANY_SITE || siteCovers(rule.pathPrefix, site)); }
   const paths = pathsOf(input);
   if (paths.length === 0) return true;
   return paths.every((path) => toolRules.some((rule) => pathMatchesRule(path, rule)));

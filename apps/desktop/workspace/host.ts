@@ -2154,8 +2154,9 @@ export class WorkspaceHost {
       if (decision === "allow_session" && approval.name === "run_command")
         throw new Error("Host commands require individual approval.");
       if (decision === "allow_always") this.saveAllowRule(approval.rule);
+      const scope = args.scope === "any_site" && approval.name === "browser" && decision === "allow_session" ? "any_site" as const : undefined;
       try {
-        await this.client.resolvePermission(id, decision);
+        await this.client.resolvePermission(id, decision, scope);
       } catch (error) {
         if (isStalePermissionResolution(error)) {
           this.current!.approvals.delete(id);

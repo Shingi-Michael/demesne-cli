@@ -5826,6 +5826,16 @@ function renderApproval() {
       + `</div>`;
     return;
   }
+  // The browser going to a site on the internet asks once for the whole chat (pass 289): any site, or just this one.
+  const site = browserSiteAsk(approval);
+  if (site) {
+    slot.innerHTML = `<div class="approval-row" role="group" aria-label="Approval">${APPROVAL_ICONS.other}<span class="approval-verb">Browse any site</span><code>in this chat</code>`
+      + `<span class="approval-note" title="It still asks before anything that sends, buys, posts or signs in">· still asks before sending or buying</span><span class="approval-space"></span>`
+      + btn("permission", `Allow ${k("↵")}`, { id: approval.id, decision: "allow_session", scope: "any_site" }, "allow")
+      + btn("permission", `Just ${site}`, { id: approval.id, decision: "allow_session" }, "always").replace("<button ", `<button title="Only ${h(site)} and its pages, in this chat" `)
+      + btn("permission", `Deny ${k("Esc")}`, { id: approval.id, decision: "deny" }, "deny") + `</div>`;
+    return;
+  }
   const input = approval.input as Record<string, unknown>,
     isCommand = approval.name === "run_command",
     relative = (path: unknown) => {
@@ -5872,6 +5882,8 @@ function renderApproval() {
     btn("permission", `Deny ${k("Esc")}`, { id: approval.id, decision: "deny" }, "deny") +
     `</div>${isCommand ? "" : `<div class="approval-fold command-inset"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
 }
+/// The site a browser approval asks to open, when it is one: "Browse example.com".
+const browserSiteAsk = (approval: WorkspaceApproval) => approval.name === "browser" && !approval.overlap && (approval.input as Record<string, unknown>)?.action === "open" && /^Browse \S+$/.test(approval.summary ?? "") ? approval.summary!.slice(7) : "";
 /// Allowed three times in a row in this project: Always goes under Enter.
 const habitual = (approval: WorkspaceApproval) => Boolean(approval.rule) && approval.allowedBefore >= 3 && !approval.overlap;
 /// Enter with text during an approval: deny, then stop the turn and send what
@@ -9644,7 +9656,7 @@ document.addEventListener("keydown", (event) => {
   if (event.target === editor && key === "enter" && !event.shiftKey) {
     // During an approval Enter allows; with text it denies and says why.
     const approval = !pendingQuestion() ? state.approvals[0] : undefined;
-    if (approval) run(() => (editor.value.trim() ? denyInstead(editor.value) : api("permission", { id: approval.id, decision: approval.overlap ? "deny" : habitual(approval) ? "allow_always" : "allow_once" })));
+    if (approval) run(() => (editor.value.trim() ? denyInstead(editor.value) : api("permission", browserSiteAsk(approval) ? { id: approval.id, decision: "allow_session", scope: "any_site" } : { id: approval.id, decision: approval.overlap ? "deny" : habitual(approval) ? "allow_always" : "allow_once" })));
     else run(() => submitText(editor.value, event.altKey));
     event.preventDefault();
     return;

@@ -441,7 +441,7 @@ export function createDaemonApp(options: {
   const browser = options.browser === false ? null : options.browser ?? ownBrowser;
   const signinRecord = new SigninRecord(join(dirname(options.databasePath), "browser-signins.json"));
   const handovers = new BrowserHandovers();
-  if (browser) tools.register(browserTool(browser, undefined, undefined, handovers));
+  if (browser) tools.register(browserTool(browser, undefined, undefined, handovers, (chat) => permissions.anySite(chat)));
   // You scrolled, clicked or typed on the chat's page: it is yours, and the model's next browser step waits for you.
   if (browser && browser.frame) browser.onTaken = (chat) => { handovers.take(chat); };
   // Google's sign-in opened in your own browser: the site comes back signed in once you finish there.
@@ -2435,7 +2435,7 @@ export function createDaemonApp(options: {
         path[1] === "permissions"
       ) {
         const body = parseResolvePermissionRequest(await readJson(request));
-        if (!permissions.resolve(path[2]!, body.decision)) {
+        if (!permissions.resolve(path[2]!, body.decision, body.scope)) {
           return apiError("invalid_state", "Permission is no longer pending", 409);
         }
         return json({ permissionId: path[2], decision: body.decision }, 202);

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolTarget } from "@demesne/workbench/history.ts";
 import { createServer } from "node:net";
-import { browserAddress, BrowserHandovers, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
+import { browserAddress, BrowserHandovers, csvTarget, toCsv, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
 import { derivePersistedRule } from "@demesne/protocol";
 import { parseAllowRule } from "../src/allowlist.ts";
 import { seenToolPicture } from "../src/engine.ts";
@@ -294,4 +294,32 @@ test.skipIf(process.platform === "win32")("with the desktop app open, the browse
     // You scrolled the page there: the daemon hears it is yours.
     expect(taken).toEqual(["chat-1"]);
   } finally { browser.close(); await new Promise((done) => server.close(done)); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("extract reads a table as rows, and save writes every row as a CSV file in the project", async () => {
+  const project = mkdtempSync(join(tmpdir(), "demesne-extract-"));
+  const rows = Array.from({ length: 70 }, (_, i) => [`Plan ${i + 1}`, `£${i}`]);
+  const { sent, tool } = fake({ url: "u", title: "t", extracted: { kind: "table", name: "Plans", columns: ["Plan", "Monthly"], rows, total: 70, others: ["list “Features”"] } });
+  const report = (await run(tool, { action: "extract", ref: "Plans", save: "data/plans" }, { ...(context() as object), workspaceRoot: project } as never)).report as Record<string, any>;
+  expect(sent[0]!.command).toEqual({ action: "extract", ref: "Plans" });
+  expect(report.extracted.table).toBe("Plans");
+  expect(report.extracted.rows).toHaveLength(60);
+  expect(report.extracted.more).toBe("10 more rows not shown; save writes them all");
+  expect(report.extracted.also_on_the_page).toEqual(["list “Features”"]);
+  expect(report.saved).toBe("data/plans.csv: 70 rows, 2 columns");
+  const csv = readFileSync(join(project, "data", "plans.csv"), "utf8").split("\r\n");
+  expect(csv[0]).toBe("Plan,Monthly");
+  expect(csv[70]).toBe("Plan 70,£69");
+  rmSync(project, { recursive: true, force: true });
+});
+
+test("a CSV quotes what needs it and keeps formulas as text; save stays inside the project", () => {
+  expect(toCsv(["a", "b"], [["1,5", 'say "hi"'], ["=SUM(A1)", "-4.5"], ["+cmd", "line\nbreak"]])).toBe('a,b\r\n"1,5","say ""hi"""\r\n"\'=SUM(A1)",-4.5\r\n"\'+cmd","line\nbreak"\r\n');
+  const project = mkdtempSync(join(tmpdir(), "demesne-extract-"));
+  expect(() => csvTarget(project, "../out.csv")).toThrow("outside the project");
+  expect(() => csvTarget(project, "notes.txt")).toThrow("save writes a .csv file");
+  expect(() => csvTarget(project, ".git/x.csv")).toThrow("can't write into .git");
+  expect(() => csvTarget(undefined, "x.csv")).toThrow("save needs a project");
+  expect(csvTarget(project, "./plans.csv")).toBe(join(realpathSync(project), "plans.csv"));
+  rmSync(project, { recursive: true, force: true });
 });

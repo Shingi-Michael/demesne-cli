@@ -43,6 +43,8 @@ export const BROWSER_RUNTIME = String.raw`(() => {
       if (el === document.activeElement) bits.push("focused");
       out.push(bits.join("  "));
     }
+    // Tables are named at the end, so the model knows extract can read them.
+    for (const table of extractable().filter((one) => one.matches(TABLES)).slice(0, 4)) out.push("(table “" + (tableName(table) || "unnamed") + "”: " + Math.max(0, rowsOf(table).length - 1) + " rows; extract reads it)");
     return out;
   }
   function locate(n) {
@@ -145,6 +147,60 @@ export const BROWSER_RUNTIME = String.raw`(() => {
     if (!hit) return { ok: false, said: all.length ? "no option like " + JSON.stringify(String(value)) + "; the options are " + all.slice(0, 20).map((one) => "“" + cut(name(one), 30) + "”").join(", ") : "no list of options opened" };
     return { ok: true, n: numberOf(hit), text: cut(name(hit), 40) };
   }
-  window.__demesneBrowser = { outline, locate, text, markFile, inspect, choose, option, dialogs: () => dialogs.splice(0) };
+  // extract: a table or list as rows, so the model can answer from it or save it as a spreadsheet.
+  const TABLES = "table,[role=table],[role=grid],[role=treegrid]", LISTS = "ul,ol,dl,[role=list]";
+  const cell = (el) => cut(el.innerText || el.textContent || "", 200);
+  const rowsOf = (table) => table.tagName === "TABLE" ? [...table.rows].filter((tr) => tr.closest("table") === table) : [...table.querySelectorAll("[role=row]")];
+  const cellsOf = (row) => row.tagName === "TR" ? [...row.cells] : [...row.querySelectorAll("[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]")];
+  const itemsOf = (list) => list.tagName === "DL" ? [...list.querySelectorAll(":scope > dt, :scope > div > dt")] : [...list.children].filter((one) => one.tagName === "LI" || one.getAttribute("role") === "listitem");
+  const size = (el) => el.matches(TABLES) ? rowsOf(el).reduce((n, row) => n + cellsOf(row).length, 0) : itemsOf(el).length;
+  // A table's name: its caption or label, else the heading just before it.
+  function tableName(el) {
+    const own = (el.tagName === "TABLE" && el.caption ? el.caption.innerText : "") || el.getAttribute("aria-label") || (el.getAttribute("aria-labelledby") ? document.getElementById(el.getAttribute("aria-labelledby"))?.innerText : "");
+    if (own) return cut(own, 60);
+    const heads = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return heads.length ? cut(heads[heads.length - 1].innerText, 60) : "";
+  }
+  const kindOf = (el) => el.matches(TABLES) ? "table" : "list";
+  // What there is to extract, largest first: tables, then lists of three or more outside the page's menus.
+  function extractable() {
+    const tables = [...document.querySelectorAll(TABLES)].filter(shown).filter((t) => rowsOf(t).length > 1 && !t.parentElement.closest(TABLES));
+    const lists = [...document.querySelectorAll(LISTS)].filter(shown).filter((l) => itemsOf(l).length >= 3 && !l.closest("nav,header,footer,[role=navigation],[role=menu],[role=menubar]") && !l.parentElement.closest(LISTS));
+    return [...tables.sort((a, b) => size(b) - size(a)), ...lists.sort((a, b) => size(b) - size(a))];
+  }
+  function extract(ref, max) {
+    const all = extractable();
+    let el = null;
+    if (ref === null || ref === undefined || ref === "") el = all[0];
+    else if (typeof ref === "number" || /^\d+$/.test(String(ref))) { const got = byNumber.get(Number(ref))?.deref(); el = got && (got.matches(TABLES + "," + LISTS) ? got : got.closest(TABLES) || got.closest(LISTS)); }
+    else { const want = String(ref).replace(/\s+/g, " ").trim().toLowerCase(); el = all.find((one) => tableName(one).toLowerCase() === want) || all.find((one) => tableName(one).toLowerCase().includes(want)); }
+    const names = all.slice(0, 8).map((one) => kindOf(one) + " “" + (tableName(one) || "unnamed") + "”");
+    if (!el) return { ok: false, said: all.length ? "no table or list like that; the page has " + names.join(", ") : "the page has no table or list; read its text instead" };
+    let columns = [], rows = [];
+    if (el.matches(TABLES)) {
+      const grid = [];
+      for (const row of rowsOf(el)) {
+        const out = [];
+        for (const one of cellsOf(row)) { const span = Math.min(Number(one.colSpan || one.getAttribute("aria-colspan")) || 1, 30); for (let i = 0; i < span; i++) out.push(cell(one)); }
+        if (out.some(Boolean)) grid.push({ out, head: cellsOf(row).every((one) => one.tagName === "TH" || one.getAttribute("role") === "columnheader") || row.parentElement?.tagName === "THEAD" });
+      }
+      const first = grid.findIndex((row) => row.head);
+      if (first === 0) { columns = grid[0].out; rows = grid.slice(1).filter((row) => !row.head).map((row) => row.out); }
+      else rows = grid.map((row) => row.out);
+      const width = Math.min(30, Math.max(columns.length, ...rows.map((row) => row.length)));
+      if (!columns.length) columns = Array.from({ length: width }, (_, i) => "Column " + (i + 1));
+      columns = columns.slice(0, width).map((name, i) => name || "Column " + (i + 1));
+      rows = rows.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ""));
+    } else if (el.tagName === "DL") {
+      columns = ["Term", "Description"];
+      rows = itemsOf(el).map((dt) => { let dd = dt.nextElementSibling; while (dd && dd.tagName !== "DD" && dd.tagName !== "DT") dd = dd.nextElementSibling; return [cell(dt), dd && dd.tagName === "DD" ? cell(dd) : ""]; });
+    } else {
+      const items = itemsOf(el), linked = items.some((li) => li.querySelector("a[href]"));
+      columns = linked ? ["Item", "Link"] : ["Item"];
+      rows = items.map((li) => { const a = li.querySelector("a[href]"); return linked ? [cell(li), a ? a.href : ""] : [cell(li)]; });
+    }
+    return { ok: true, kind: kindOf(el), name: tableName(el), columns, rows: rows.slice(0, max), total: rows.length, others: all.length > 1 ? names.filter((one) => one !== kindOf(el) + " “" + (tableName(el) || "unnamed") + "”") : [] };
+  }
+  window.__demesneBrowser = { outline, locate, text, markFile, inspect, choose, option, extract, dialogs: () => dialogs.splice(0) };
   return true;
 })()`;

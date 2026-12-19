@@ -20,6 +20,13 @@ export function browserTarget(tool: BrowserStep): string {
     const text = typeof tool.input.text === "string" && tool.input.text ? `“${tool.input.text.length > 40 ? `${tool.input.text.slice(0, 39)}…` : tool.input.text}”` : "";
     return control ? [text, `into ${control}`].filter(Boolean).join(" ") : tool.detail ?? text;
   }
+  if (action === "extract") {
+    const got = said.extracted && typeof said.extracted === "object" ? said.extracted as Record<string, unknown> : null;
+    if (!got) return control || tool.detail || "";
+    const name = String(got.table ?? got.list ?? ""), rows = Array.isArray(got.rows) ? got.rows.length + (Number(/^(\d+) more/.exec(String(got.more ?? ""))?.[1]) || 0) : 0;
+    const columns = Array.isArray(got.columns) ? got.columns.length : 0, file = typeof said.saved === "string" ? said.saved.split(":")[0]!.split("/").pop() : "";
+    return [`“${name}”`, `${rows} ${rows === 1 ? "row" : "rows"}, ${columns} ${columns === 1 ? "column" : "columns"}`, file ? `saved ${file}` : ""].filter(Boolean).join(" · ");
+  }
   if ((action === "read" || action === "text" || action === "picture" || action === "back" || action === "forward" || action === "reload") && typeof said.title === "string") return said.title;
   return tool.detail ?? "";
 }

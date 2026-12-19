@@ -744,6 +744,12 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
         return page(false, { request: `${seen.method} ${shortUrl(seen.url)} → ${seen.status}`, body: body.slice(0, BODY_CHARS), ...(body.length > BODY_CHARS ? { body_more: `${body.length - BODY_CHARS} more characters not shown` } : {}) });
       } catch { return { error: "That answer is no longer kept; make the request again." }; }
     }
+    if (action === "extract") {
+      type Got = { ok: boolean; said?: string; kind?: string; name?: string; columns?: string[]; rows?: string[][]; total?: number; others?: string[] };
+      const got = await js<Got>(`window.__demesneBrowser.extract(${command.ref === undefined ? "null" : JSON.stringify(command.ref)}, 2000)`).catch((): Got => ({ ok: false, said: "the page could not be read" }));
+      if (!got.ok) return page(false, { ok: false, did: got.said });
+      return page(false, { extracted: { kind: got.kind, name: got.name, columns: got.columns, rows: got.rows, total: got.total, others: got.others } });
+    }
     if (action === "inspect") {
       const seen = await js<Record<string, unknown>>(`window.__demesneBrowser.inspect(${Number(command.ref)})`).catch(() => ({ found: false }));
       if (!seen.found) return page(false, { ok: false, did: `${command.ref} is no longer on the page; read it again` });

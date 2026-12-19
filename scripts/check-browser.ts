@@ -32,7 +32,7 @@ if (INAPP) {
   closeApp = async () => { await desktop.close(); await f.close(); };
 }
 
-const page = (title: string, body: string) => new Response(`<!doctype html><title>${title}</title><body style="font:16px sans-serif">${body}</body>`, { headers: { "Content-Type": "text/html" } });
+const page = (title: string, body: string) => new Response(`<!doctype html><title>${title}</title><body style="font:16px sans-serif">${body}</body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 let reachedInside = 0;
 const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Response {
   const url = new URL(request.url);
@@ -63,6 +63,10 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Respo
       for (const one of [country, arrive, volume]) one.addEventListener("change", say); news.addEventListener("click", () => setTimeout(say));
       size.onclick = () => { sizes.hidden = !sizes.hidden; size.setAttribute("aria-expanded", String(!sizes.hidden)); };
       sizes.onclick = (e) => { if (e.target.getAttribute("role") === "option") { size.textContent = e.target.textContent; sizes.hidden = true; say(); } };</script>`);
+  // Data to take away: a pricing table under a heading, and a list of links.
+  if (url.pathname === "/data") return page("Plans", `<h1>Pricing</h1><h2>Subscription plans</h2><table><thead><tr><th>Plan</th><th>Bags</th><th>Monthly</th><th>Yearly</th></tr></thead>
+    <tbody><tr><td>Starter</td><td>1</td><td>£9</td><td>£96</td></tr><tr><td>Regular</td><td>2</td><td>£16</td><td>£168</td></tr><tr><td>Café, team</td><td>6</td><td>£42</td><td>£444</td></tr></tbody></table>
+    <h2>Origins</h2><ul><li><a href="/o/eth">Ethiopia</a></li><li><a href="/o/col">Colombia</a></li><li><a href="/o/ken">Kenya</a></li></ul>`);
   if (url.pathname === "/report.csv") return new Response("a,b\n1,2\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="report.csv"' } });
   if (url.pathname === "/api") return page("Orders", `<h1>Orders</h1><p id="n">…</p><button id="buy" style="display:flex;padding:6px 18px;color:rgb(200, 0, 0);font-size:15px;border-radius:9px">Buy</button>
     <script>fetch("/orders.json").then((r) => r.json()).then((o) => { n.textContent = o.orders.length + " orders"; });</script>`);
@@ -330,6 +334,20 @@ try {
   assert.match((await moreCall({ action: "text" })).text, /ie 2026-12-24 40 news Large/);
   assert.match((await moreCall({ action: "choose", ref: "Country", value: "Spain" })).failed, /no option like "Spain"; its options are .*“Ireland”/);
   assert.match((await moreCall({ action: "choose", ref: "Arrive", value: "next tuesday" })).failed, /write it as 2026-12-24/);
+  // extract: the largest table by default, a list by its heading, and every row saved as a CSV in the project.
+  const data = await moreCall({ action: "open", url: `${base}/data` });
+  assert.match(data.outline.join("\n"), /\(table “Subscription plans”: 3 rows; extract reads it\)/);
+  const plans = await moreCall({ action: "extract", save: "data/plans.csv" });
+  assert.equal(plans.extracted.table, "Subscription plans");
+  assert.deepEqual(plans.extracted.columns, ["Plan", "Bags", "Monthly", "Yearly"]);
+  assert.deepEqual(plans.extracted.rows[2], ["Café, team", "6", "£42", "£444"]);
+  assert.deepEqual(plans.extracted.also_on_the_page, ["list “Origins”"]);
+  assert.equal(plans.saved, "data/plans.csv: 3 rows, 4 columns");
+  assert.equal(readFileSync(join(project, "data", "plans.csv"), "utf8"), 'Plan,Bags,Monthly,Yearly\r\nStarter,1,£9,£96\r\nRegular,2,£16,£168\r\n"Café, team",6,£42,£444\r\n');
+  const origins = await moreCall({ action: "extract", ref: "origins" });
+  assert.deepEqual(origins.extracted.columns, ["Item", "Link"]);
+  assert.deepEqual(origins.extracted.rows[0], ["Ethiopia", `${base}/o/eth`]);
+  assert.match((await moreCall({ action: "extract", ref: "Recipes" })).failed, /no table or list like that; the page has table “Subscription plans”, list “Origins”/);
   // What the server answered, and how a control is styled.
   const api = await moreCall({ action: "open", url: `${base}/api` });
   await moreCall({ action: "wait", for: "2 orders" });

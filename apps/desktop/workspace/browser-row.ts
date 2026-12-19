@@ -15,7 +15,7 @@ export function browserTarget(tool: BrowserStep): string {
   const action = tool.input.action, said = answered(tool.message);
   const control = typeof said.did === "string" && said.did && !said.did.includes("is on the page") ? quoted(said.did) : "";
   if (action === "hand_over") return typeof tool.input.reason === "string" ? tool.input.reason : "";
-  if (action === "click" || action === "hover" || action === "choose") return control || tool.detail || "";
+  if (action === "click" || action === "hover" || action === "choose" || action === "save") return control || tool.detail || "";
   if (action === "type") {
     const text = typeof tool.input.text === "string" && tool.input.text ? `“${tool.input.text.length > 40 ? `${tool.input.text.slice(0, 39)}…` : tool.input.text}”` : "";
     return control ? [text, `into ${control}`].filter(Boolean).join(" ") : tool.detail ?? text;

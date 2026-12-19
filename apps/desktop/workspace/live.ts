@@ -350,7 +350,7 @@ const verb = (tool: ToolEntry) =>
     github_reply: tool.input.comment ? "Replied on" : "Commented on",
   })[tool.name] ?? (tool.name === "heartbeat" ? HEARTBEAT_VERBS[String(tool.input.action)] ?? "Heartbeat" : tool.name.replaceAll("_", " "));
 /// The model's own browser, as the step rows name what it did there.
-const BROWSER_VERBS: Record<string, string> = { open: "Opened", read: "Read the page", text: "Read the page", click: "Clicked", type: "Typed", choose: "Chose", extract: "Read the table", key: "Pressed", scroll: "Scrolled", hover: "Pointed at",
+const BROWSER_VERBS: Record<string, string> = { open: "Opened", read: "Read the page", text: "Read the page", click: "Clicked", type: "Typed", choose: "Chose", extract: "Read the table", save: "Saved the page", key: "Pressed", scroll: "Scrolled", hover: "Pointed at",
   back: "Went back", forward: "Went forward", reload: "Reloaded", wait: "Waited", picture: "Looked at the page", hand_over: "Handed you the page", close: "Closed its browser" };
 /// The heartbeat tool's actions, as the step rows name them.
 const HEARTBEAT_VERBS: Record<string, string> = { send: "Send", inbox: "Inbox", agents: "Agents", approve: "Approve pairing", deny: "Deny pairing" };

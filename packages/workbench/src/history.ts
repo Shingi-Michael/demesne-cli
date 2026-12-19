@@ -23,6 +23,7 @@ export function toolTarget(name: string, input: Record<string, unknown>): string
     if (input.action === "open") return text(input.url, 80)?.replace(/^https?:\/\//, "");
     if (input.action === "type") return [text(input.text, 40) ? `“${text(input.text, 40)}”` : undefined, named ? `into ${named}` : undefined].filter(Boolean).join(" ") || undefined;
     if (input.action === "choose") { const value = typeof input.value === "boolean" || typeof input.value === "number" ? String(input.value) : text(input.value, 40); return [value ? `“${value}”` : undefined, named ? `in ${named}` : undefined].filter(Boolean).join(" ") || undefined; }
+    if (input.action === "save") return `as ${input.as === "picture" ? "a picture" : "a PDF"}`;
     if (input.action === "extract") return [named, text(input.save, 60) ? `to ${text(input.save, 60)}` : undefined].filter(Boolean).join(" ") || undefined;
     if (input.action === "key") return text(input.key);
     if (input.action === "wait") return text(input.for, 40) ? `for “${text(input.for, 40)}”` : undefined;

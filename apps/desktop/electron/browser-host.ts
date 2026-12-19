@@ -147,6 +147,8 @@ const sharpness = (dpr: unknown) => {
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /// How many tabs a chat may have, requests kept per tab, and how big a download may be.
 const MAX_TABS = 6, MAX_SEEN = 40, MAX_DOWNLOAD = 50 * 1024 * 1024;
+/// The tallest full-length picture save takes, in page pixels: a page that loads forever still saves its top.
+const SAVE_PICTURE_MAX = 16_000;
 /// A response body is read back at most this long.
 export const BODY_CHARS = 6_000;
 /// A file name a download can be saved under: no folders, nothing hidden.
@@ -745,6 +747,42 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
         const body = got.base64Encoded ? (/^(text\/|application\/(json|xml|javascript))/.test(seen.mime) ? Buffer.from(got.body, "base64").toString("utf8") : `(${Math.ceil(got.body.length * 0.75 / 1024)} KB of ${seen.mime || "binary data"})`) : got.body;
         return page(false, { request: `${seen.method} ${shortUrl(seen.url)} → ${seen.status}`, body: body.slice(0, BODY_CHARS), ...(body.length > BODY_CHARS ? { body_more: `${body.length - BODY_CHARS} more characters not shown` } : {}) });
       } catch { return { error: "That answer is no longer kept; make the request again." }; }
+    }
+    // save: the page kept as a PDF or one full-length picture in the project's downloads, as a download would be (pass 289, 4).
+    if (action === "save") {
+      const folder = chat.downloads;
+      if (!folder) return page(false, { ok: false, did: "this chat is not in a project, so there is nowhere to save the page" });
+      const pdf = command.as !== "picture", ext = pdf ? "pdf" : "png";
+      const base = safeFileName(String(command.name || contents.getTitle() || "page")).replace(/\.(pdf|png)$/i, "").slice(0, 80) || "page";
+      let path = join(folder, `${base}.${ext}`);
+      for (let i = 2; existsSync(path) && i < 100; i++) path = join(folder, `${base} (${i}).${ext}`);
+      let data: Buffer, pages = 0;
+      try {
+        if (pdf) {
+          data = await contents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+          pages = (data.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+        } else {
+          // The whole length, not just what shows: laid out at full height for the picture, capped so a page that never ends still saves.
+          const metrics = await contents.debugger.sendCommand("Page.getLayoutMetrics") as { cssContentSize: { width: number; height: number } };
+          const width = Math.ceil(metrics.cssContentSize.width), height = Math.min(Math.ceil(metrics.cssContentSize.height), SAVE_PICTURE_MAX);
+          // An offscreen page draws only its window, so it is made as tall as its content for the picture, then put back.
+          await contents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: tab.width === "phone" });
+          try {
+            await settle(300);
+            const shot = await contents.debugger.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale: 1 } }) as { data: string };
+            data = Buffer.from(shot.data, "base64");
+          } finally {
+            if (tab.sized) { const [w, h] = tab.win.getContentSize(); await contents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: chat.sharp, mobile: tab.width === "phone" }).catch(() => {}); }
+            else await contents.debugger.sendCommand("Emulation.clearDeviceMetricsOverride").catch(() => {});
+          }
+        }
+      } catch (error) { return page(false, { ok: false, did: `the page could not be saved: ${error instanceof Error ? error.message : String(error)}` }); }
+      if (data.length > MAX_DOWNLOAD) return page(false, { ok: false, did: "the saved page would be over 50 MB" });
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path, data);
+      inApp?.tell?.({ action: "browser-download", chat: chat.id, name: basename(path), path, bytes: data.length });
+      const size = `${Math.ceil(data.length / 1024)} KB`;
+      return page(false, { ok: true, did: `as ${basename(path)} · ${pdf ? `${pages} ${pages === 1 ? "page" : "pages"}` : size}`, saved: `${path} (${size}${pdf ? `, ${pages} ${pages === 1 ? "page" : "pages"}` : ""})` });
     }
     if (action === "extract") {
       type Got = { ok: boolean; said?: string; kind?: string; name?: string; columns?: string[]; rows?: string[][]; total?: number; others?: string[] };

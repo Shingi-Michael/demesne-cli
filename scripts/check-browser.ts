@@ -69,6 +69,7 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Respo
   if (url.pathname === "/data") return page("Plans", `<h1>Pricing</h1><h2>Subscription plans</h2><table><thead><tr><th>Plan</th><th>Bags</th><th>Monthly</th><th>Yearly</th></tr></thead>
     <tbody><tr><td>Starter</td><td>1</td><td>£9</td><td>£96</td></tr><tr><td>Regular</td><td>2</td><td>£16</td><td>£168</td></tr><tr><td>Café, team</td><td>6</td><td>£42</td><td>£444</td></tr></tbody></table>
     <h2>Origins</h2><ul><li><a href="/o/eth">Ethiopia</a></li><li><a href="/o/col">Colombia</a></li><li><a href="/o/ken">Kenya</a></li></ul>`);
+  if (url.pathname === "/tall") return page("Tall", `<h1>Top</h1><div style="height:3000px;background:linear-gradient(#fff,#888)"></div><h2>Bottom</h2>`);
   if (url.pathname === "/report.csv") return new Response("a,b\n1,2\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="report.csv"' } });
   if (url.pathname === "/api") return page("Orders", `<h1>Orders</h1><p id="n">…</p><button id="buy" style="display:flex;padding:6px 18px;color:rgb(200, 0, 0);font-size:15px;border-radius:9px">Buy</button>
     <script>fetch("/orders.json").then((r) => r.json()).then((o) => { n.textContent = o.orders.length + " orders"; });</script>`);
@@ -367,6 +368,19 @@ try {
   assert.deepEqual(origins.extracted.columns, ["Item", "Link"]);
   assert.deepEqual(origins.extracted.rows[0], ["Ethiopia", `${base}/o/eth`]);
   assert.match((await moreCall({ action: "extract", ref: "Recipes" })).failed, /no table or list like that; the page has table “Subscription plans”, list “Origins”/);
+  // save: the page kept as a PDF, or one picture of its whole length, in the project's downloads.
+  await moreCall({ action: "open", url: `${base}/data` });
+  const pdf = await moreCall({ action: "save" });
+  assert.match(pdf.did, /^as Plans\.pdf · 1 page$/);
+  assert.match(pdf.saved, /\.demesne\/downloads\/Plans\.pdf \(\d+ KB, 1 page\)/);
+  assert.equal(readFileSync(join(project, ".demesne", "downloads", "Plans.pdf")).subarray(0, 5).toString(), "%PDF-");
+  assert.match((await moreCall({ action: "save", name: "Plans" })).did, /^as Plans \(2\)\.pdf/, "a second save keeps the first");
+  await moreCall({ action: "open", url: `${base}/tall` });
+  const tall = await moreCall({ action: "save", as: "picture", name: "the list" });
+  const png = readFileSync(join(project, ".demesne", "downloads", "the list.png"));
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert(png.readUInt32BE(20) > 3000, `the picture is the page's whole length, not the window: ${png.readUInt32BE(20)}px tall`);
+  assert.match(tall.did, /^as the list\.png · \d+ KB$/);
   // What the server answered, and how a control is styled.
   const api = await moreCall({ action: "open", url: `${base}/api` });
   await moreCall({ action: "wait", for: "2 orders" });

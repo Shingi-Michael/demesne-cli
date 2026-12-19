@@ -359,3 +359,14 @@ test("a CSV quotes what needs it and keeps formulas as text; save stays inside t
   expect(csvTarget(project, "./plans.csv")).toBe(join(realpathSync(project), "plans.csv"));
   rmSync(project, { recursive: true, force: true });
 });
+
+test("save keeps the page as a PDF by default or a full picture, only in a project", async () => {
+  const { sent, tool } = fake({ url: "u", title: "Pricing", ok: true, did: "as Pricing.pdf · 1 page", saved: "/p/.demesne/downloads/Pricing.pdf (84 KB, 1 page)" });
+  const { report } = await run(tool, { action: "save" });
+  expect(sent[0]!.command).toEqual({ action: "save", as: "pdf" });
+  expect(report.saved).toBe("/p/.demesne/downloads/Pricing.pdf (84 KB, 1 page)");
+  await run(tool, { action: "save", as: "picture", name: " pricing " });
+  expect(sent[1]!.command).toEqual({ action: "save", as: "picture", name: "pricing" });
+  await expect(run(tool, { action: "save" }, { ...(context() as object), workspaceRoot: "" } as never)).rejects.toThrow("save needs a project");
+  expect(toolTarget("browser", { action: "save", as: "picture" })).toBe("as a picture");
+});

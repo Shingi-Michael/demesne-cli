@@ -45,6 +45,8 @@ export interface WatchableBrowser {
   onTaken?: (chat: string) => void;
   /// Set by the daemon: the chat's page went to Google's sign-in, which opened in the person's own browser instead.
   onOutside?: (chat: string, site: string | undefined) => void;
+  /// Set by the daemon: a chat's tab went to a page, or learned its title (the address bar's history).
+  onVisit?: (chat: string, url: string, title: string, by: "you" | "model") => void;
 }
 
 const COMMAND_TIMEOUT_MS = 40_000;
@@ -148,6 +150,7 @@ export function electronBrowser(command: string[], profileDir?: string, desktop?
               if (typeof reply.id === "number") { waiting.get(reply.id)?.(reply); waiting.delete(reply.id); }
               else if (reply.event === "gone" && typeof reply.chat === "string") open.delete(reply.chat);
               else if (reply.event === "taken" && typeof reply.chat === "string") driver.onTaken?.(reply.chat);
+              else if (reply.event === "visit" && typeof reply.chat === "string" && typeof reply.url === "string") driver.onVisit?.(reply.chat, reply.url, typeof reply.title === "string" ? reply.title : "", reply.by === "you" ? "you" : "model");
               else if (reply.event === "outside" && typeof reply.chat === "string") driver.onOutside?.(reply.chat, typeof reply.site === "string" ? reply.site : undefined);
               else if (reply.event === "frame" && typeof reply.chat === "string" && typeof reply.jpeg === "string") {
                 frames.set(reply.chat, { seq: ++seq, jpeg: reply.jpeg, width: Number(reply.width) || 1280, height: Number(reply.height) || 800, url: String(reply.url ?? ""), title: String(reply.title ?? ""), handover: reply.handover === true,

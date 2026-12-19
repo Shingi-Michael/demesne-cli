@@ -3416,6 +3416,14 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #browser-split .bs-down b { flex: none; font-weight: 500; color: var(--t3); }
 .desktop #browser-split .bs-down:hover { color: var(--t1); background: var(--hair2); }
 .desktop #browser-split .bs-down[hidden] { display: none; }
+/* Where the browsers have been (pass 289, 6): rows under the bar as you type; the page moves down for them. */
+.desktop #browser-split .bs-suggest { display: flex; flex-direction: column; gap: 1px; padding: 4px 6px 6px; border-bottom: 1px solid var(--hair); }
+.desktop #browser-split .bs-suggest[hidden] { display: none; }
+.desktop #browser-split .bs-sug { display: flex; align-items: baseline; gap: 12px; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--t1); font: inherit; font-size: 12.5px; text-align: left; cursor: default; }
+.desktop #browser-split .bs-sug:hover, .desktop #browser-split .bs-sug.on { background: var(--hair); }
+.desktop #browser-split .bs-sug-url { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 28px; }
+.desktop #browser-split .bs-sug-meta { flex: 1 0 auto; max-width: 55%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--t3); font-size: 12px; line-height: 28px; }
+.desktop #browser-split .bs-sug-label { padding: 8px 10px 2px; font-size: 11px; color: var(--t4); }
 /* Find on the page (⌘F): one thin row under the bar, the field, the count, up, down, ×. */
 .desktop #browser-split .bs-find { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--hair); }
 .desktop #browser-split .bs-find[hidden] { display: none; }

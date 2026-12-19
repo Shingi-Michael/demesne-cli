@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { downloadWords, pageRideMessage, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -124,4 +124,18 @@ test("a Google sign-in sent to your own browser says so in the bar, amber while 
 test("the page you opened yourself goes with your message, and says the model's browser is on it", () => {
   expect(pageRideMessage({ url: "https://slowpour.co/pricing", title: " Slow Pour ·  Pricing " }, "page.png")).toBe("The page I have open in the browser beside this chat: “Slow Pour · Pricing” https://slowpour.co/pricing (the attached picture page.png shows it as I see it). Your browser tool is on this page: use read or text to look at it.");
   expect(pageRideMessage({ url: "http://localhost:5173/", title: "" })).toBe("The page I have open in the browser beside this chat: http://localhost:5173/. Your browser tool is on this page: use read or text to look at it.");
+});
+
+test("the address bar says when a page was open, and fills in the rest of one you have been to", () => {
+  const now = new Date(2026, 11, 19, 15, 0).getTime();
+  expect(visitedWhen(now - 20_000, now)).toBe("just now");
+  expect(visitedWhen(now - 2 * 60_000, now)).toBe("2 min ago");
+  expect(visitedWhen(now - 3 * 3_600_000, now)).toBe("3 h ago");
+  expect(visitedWhen(new Date(2026, 11, 18, 23, 0).getTime(), now)).toBe("yesterday");
+  expect(visitedWhen(new Date(2026, 11, 15, 9, 0).getTime(), now)).toBe("Tue");
+  expect(visitedWhen(new Date(2026, 10, 2).getTime(), now)).toBe("2 Nov");
+  expect(completeAddress("slow", ["https://www.slowpour.co/pricing", "https://slowpour.co/cart"])).toBe("pour.co/pricing");
+  expect(completeAddress("SlowPour.co/c", ["https://slowpour.co/pricing", "https://slowpour.co/cart"])).toBe("art");
+  expect(completeAddress("slowpour.co/cart", ["https://slowpour.co/cart/"])).toBe("");
+  expect(completeAddress("slow pour", ["https://slowpour.co/"])).toBe("");
 });

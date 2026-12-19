@@ -23,6 +23,7 @@ import { foundryEditTool, foundryReadTool, searchFoundry, foundrySaveTool, found
 import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
 import { electronPageLook, lookAtPageTool, type PageLook } from "./page-look.ts";
+import { BrowserHistory } from "./browser-history.ts";
 import { browserAddress, BrowserHandovers, browserProfile, browserTool, electronBrowser, type BrowserDriver, type WatchableBrowser } from "./browser.ts";
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
@@ -458,6 +459,9 @@ export function createDaemonApp(options: {
     },
     reload: async (chat) => { await browser(chat, { action: "reload" }, AbortSignal.timeout(20_000)); },
   }) : null;
+  // Where the chats' browsers have been, for the address bar (pass 289, 6).
+  const browserHistory = new BrowserHistory(options.browser === undefined || options.browser ? join(dirname(options.databasePath), "browser-history.json") : null);
+  if (browser && browser.frame) browser.onVisit = (chat, url, title, by) => browserHistory.add(chat, url, title, by);
   if (browser && browser.frame && outsideSignins) browser.onOutside = (chat, site) => outsideSignins.start(chat, site, browserProfile(store.getSession(chat)?.workspace?.root));
   // Open it behind Demesne, and show it on the right (pass 210 A).
   if (options.openShow !== false) { tools.register(openTool()); tools.register(showTool(pageLook)); }
@@ -1815,6 +1819,7 @@ export function createDaemonApp(options: {
           heartbeat?.detach(id);
           // Its tab in the model's browser goes with it.
           if (browser) void browser(id, { action: "close" }, AbortSignal.timeout(5000)).catch(() => {});
+          browserHistory.forgetChat(id);
           store.deleteSession(id);
           rmSync(join(dirname(options.databasePath), "session-tools", `${id}.json`), { force: true });
           response.deleted.push(id);
@@ -1840,6 +1845,10 @@ export function createDaemonApp(options: {
       if (path.length === 5 && path[0] === "v1" && path[1] === "sessions" && path[3] === "browser") {
         const chat = path[2]!;
         if (!store.getSession(chat)) return apiError("not_found", "Session not found", 404);
+        // What the address bar offers for what you typed (pass 289, 6).
+        if (request.method === "GET" && path[4] === "history") {
+          return json(browserHistory.suggest(chat, (url.searchParams.get("q") ?? "").slice(0, 200), (other) => store.getSession(other)?.title ?? undefined));
+        }
         if (request.method === "GET" && path[4] === "frame") {
           const after = Number(url.searchParams.get("after") ?? 0) || 0;
           const aspect = Number(url.searchParams.get("aspect"));
@@ -2586,6 +2595,7 @@ export function createDaemonApp(options: {
       closing = true;
       ownBrowser?.close();
       outsideSignins?.close();
+      browserHistory.flush();
       for (const timer of awayTimers.values()) clearTimeout(timer);
       driveLifecycle.abort(new DOMException("Daemon shutting down", "AbortError"));
       clearInterval(driveAutoTimer);

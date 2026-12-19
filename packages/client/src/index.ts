@@ -470,6 +470,10 @@ export class DemesneClient {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/input`, { method: "POST", body: JSON.stringify({ events }) });
   }
   /// You take the page without being asked; the model's browser steps wait until you hand it back.
+  /// What the chat's address bar offers for what you typed (pass 289): this chat's pages and yours, then the model's in other chats.
+  async browserHistory(sessionId: string, typed: string): Promise<{ yours: { url: string; title: string; at: number }[]; others: { url: string; title: string; at: number; chat?: string }[] }> {
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/history?q=${encodeURIComponent(typed.slice(0, 200))}`);
+  }
   /// fresh: you open the chat's browser yourself (⌘T, pass 289), before the model has opened a page.
   async browserTake(sessionId: string, fresh = false): Promise<{ taken: boolean }> {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/take`, { method: "POST", body: fresh ? JSON.stringify({ fresh: true }) : "{}" });

@@ -130,3 +130,27 @@ export function pageRideMessage(page: { url: string; title: string }, picture = 
   const title = page.title.replace(/\s+/g, " ").trim().slice(0, 120);
   return `The page I have open in the browser beside this chat: ${title ? `“${title}” ` : ""}${page.url}${picture ? ` (the attached picture ${picture} shows it as I see it)` : ""}. Your browser tool is on this page: use read or text to look at it.`;
 }
+
+/// When a page was last open, as the address bar says it (pass 289): "just now", "2 min ago", "3 h ago", "yesterday", a weekday this week, else the date.
+export function visitedWhen(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const then = new Date(at), today = new Date(now);
+  const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(then.getFullYear(), then.getMonth(), then.getDate()).getTime()) / 86_400_000);
+  if (days === 0) return `${Math.floor(minutes / 60)} h ago`;
+  if (days === 1) return "yesterday";
+  if (days < 7) return then.toLocaleDateString("en-GB", { weekday: "short" });
+  return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/// The rest of an address you are typing, when a page you have been to starts that way: the bar fills it in, selected.
+export function completeAddress(typed: string, urls: readonly string[]): string {
+  const want = typed.trim().toLowerCase();
+  if (!want || /\s/.test(want)) return "";
+  for (const url of urls) {
+    const bare = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+    if (bare.toLowerCase().startsWith(want) && bare.length > want.length) return bare.slice(want.length);
+  }
+  return "";
+}

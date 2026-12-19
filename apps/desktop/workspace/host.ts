@@ -2282,6 +2282,7 @@ export class WorkspaceHost {
     }
     if (method === "browser-input") return this.client.browserInput(String(args.sessionId), Array.isArray(args.events) ? args.events.slice(0, 40) : []);
     if (method === "browser-hand-back") return this.client.browserHandBack(String(args.sessionId));
+    if (method === "browser-history") return this.client.browserHistory(String(args.sessionId), typeof args.q === "string" ? args.q : "");
     if (method === "browser-take") return this.client.browserTake(String(args.sessionId), args.fresh === true);
     if (method === "browser-signins") return this.client.browserSignins(string(args.root, "project", 4000), typeof args.from === "string" ? args.from : undefined);
     if (method === "browser-signins-bring") return this.client.browserSigninsBring(string(args.root, "project", 4000), string(args.from, "browser", 40), Array.isArray(args.sites) ? args.sites.filter((one): one is string => typeof one === "string").slice(0, 60) : []);

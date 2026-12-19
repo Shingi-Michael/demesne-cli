@@ -159,6 +159,21 @@ try {
   await chip.click();
   await chip.waitFor({ state: "detached" });
   console.log("PASS: ⌘L opens the browser for you; the page you went to rides with your next message until you drop it.");
+  // The address bar offers where the browser has been, and fills in the rest (pass 289, 6).
+  await win.keyboard.press(process.platform === "darwin" ? "Meta+L" : "Control+L");
+  await win.waitForFunction(() => document.activeElement?.classList.contains("bs-url"));
+  await win.keyboard.type("localhost:" + site.port + "/a");
+  await split.locator(".bs-suggest:not([hidden]) .bs-sug").first().waitFor();
+  await win.waitForFunction(() => /\/admin$/.test((document.querySelector<HTMLInputElement>("#browser-split .bs-url"))?.value ?? ""), undefined, { timeout: 5000 });
+  assert.match(await split.locator(".bs-sug").first().innerText(), /\/admin[\s\S]*(Sign in|Orders) · (just now|\d+ min ago)/);
+  await win.screenshot({ path: join(output, "history.png") });
+  await win.keyboard.press("Backspace");
+  await win.keyboard.press("Backspace");
+  await win.keyboard.type("c");
+  await win.waitForFunction(() => /\/cart$/.test((document.querySelector<HTMLInputElement>("#browser-split .bs-url"))?.value ?? ""), undefined, { timeout: 5000 });
+  await win.keyboard.press("Enter");
+  await split.locator(".bs-suggest").waitFor({ state: "hidden" });
+  console.log("PASS: the address bar lists where the browser has been and fills in the rest of an address.");
   assert.deepEqual(errors, []);
 } catch (error) {
   if (win) await win.screenshot({ path: join(output, "failure.png") }).catch(() => {});

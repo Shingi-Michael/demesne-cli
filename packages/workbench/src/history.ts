@@ -22,6 +22,7 @@ export function toolTarget(name: string, input: Record<string, unknown>): string
     const named = typeof input.ref === "string" && !/^\d+$/.test(input.ref) ? `“${text(input.ref, 40)}”` : undefined;
     if (input.action === "open") return text(input.url, 80)?.replace(/^https?:\/\//, "");
     if (input.action === "type") return [text(input.text, 40) ? `“${text(input.text, 40)}”` : undefined, named ? `into ${named}` : undefined].filter(Boolean).join(" ") || undefined;
+    if (input.action === "choose") { const value = typeof input.value === "boolean" || typeof input.value === "number" ? String(input.value) : text(input.value, 40); return [value ? `“${value}”` : undefined, named ? `in ${named}` : undefined].filter(Boolean).join(" ") || undefined; }
     if (input.action === "key") return text(input.key);
     if (input.action === "wait") return text(input.for, 40) ? `for “${text(input.for, 40)}”` : undefined;
     if (input.action === "hand_over") return text(input.reason, 80);

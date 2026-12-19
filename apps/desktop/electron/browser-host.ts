@@ -808,6 +808,33 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
         await contents.insertText(String(command.text ?? ""));
         if (command.enter === true) { await settle(60); key("Enter"); }
       }
+    } else if (action === "choose") {
+      type Chose = { ok: boolean; said: string; done?: boolean; click?: boolean; open?: boolean; typing?: boolean; pick?: number };
+      const ask = (code: string) => js<Chose>(code).catch((): Chose => ({ ok: false, said: "the page could not be read" }));
+      const value = command.value, ref = command.ref;
+      // Brought into view and pointed at first, so the picture shows where the pick was made.
+      const seen = await find(ref).catch(() => null);
+      if (seen?.found) point(seen.x, seen.y);
+      const chose = await ask(`window.__demesneBrowser.choose(${JSON.stringify(ref)}, ${JSON.stringify(String(value))})`);
+      result = { ok: chose.ok, said: chose.said };
+      // A checkbox or switch is clicked for real, so the page's own handler runs.
+      if (chose.ok && chose.click) { const clicked = await reach(ref, click); if (!clicked.ok) result = clicked; }
+      // A custom dropdown: open it (typing to narrow a search box), then click the option it shows.
+      else if (chose.ok && (chose.open || chose.pick)) {
+        let n = chose.pick;
+        if (!n) {
+          const opened = await reach(ref, click);
+          if (!opened.ok) result = opened;
+          else {
+            await settle(250);
+            if (chose.typing) { await js("document.activeElement && document.activeElement.select && document.activeElement.select()").catch(() => {}); await contents.insertText(String(value)); await settle(400); }
+            const found = await ask(`window.__demesneBrowser.option(${JSON.stringify(String(value))})`) as Chose & { n?: number; text?: string };
+            if (!found.ok) { key("Escape"); result = { ok: false, said: `${chose.said}: ${found.said}` }; }
+            else { n = found.n; result = { ok: true, said: `${chose.said} → “${found.text}”` }; }
+          }
+        }
+        if (n && result.ok) { await settle(60); const picked = await reach(n, click); if (!picked.ok) result = picked; }
+      }
     } else if (action === "key") key(String(command.key));
     else if (action === "scroll") await js(`scrollBy(0, ${Math.round(Number(command.px) || 600)})`);
     else if (action === "back") { if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack(); else result = { ok: false, said: "there is no page to go back to" }; }

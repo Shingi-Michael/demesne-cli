@@ -48,6 +48,14 @@ test("acting by number sends the number, and the report is only what changed", a
   expect(sent[1]!.command).toEqual({ action: "type", text: "Ada", ref: "Name", clear: true, enter: true });
   await run(tool, { action: "key", key: "enter" });
   expect(sent[2]!.command).toEqual({ action: "key", key: "Enter" });
+  await run(tool, { action: "choose", ref: 4, value: " Ireland " });
+  expect(sent[3]!.command).toEqual({ action: "choose", ref: 4, value: "Ireland" });
+  await run(tool, { action: "choose", ref: "Newsletter", value: false });
+  expect(sent[4]!.command).toEqual({ action: "choose", ref: "Newsletter", value: "false" });
+  await run(tool, { action: "choose", ref: "Volume", value: 40 });
+  expect(sent[5]!.command).toEqual({ action: "choose", ref: "Volume", value: "40" });
+  await expect(run(tool, { action: "choose", value: "Ireland" })).rejects.toThrow("choose needs a ref");
+  await expect(run(tool, { action: "choose", ref: 4 })).rejects.toThrow("choose needs a value");
   await expect(run(tool, { action: "click" })).rejects.toThrow("click needs a ref");
   await expect(run(tool, { action: "type", ref: 3 })).rejects.toThrow("type needs text");
   await expect(run(tool, { action: "key", key: "F5" })).rejects.toThrow("key must be one of");
@@ -81,6 +89,8 @@ test("its steps read in plain words", () => {
   expect(toolTarget("browser", { action: "click", ref: 12 })).toBeUndefined();
   expect(toolTarget("browser", { action: "click", ref: "Save" })).toBe("“Save”");
   expect(toolTarget("browser", { action: "type", text: "Ada", ref: "Name" })).toBe("“Ada” into “Name”");
+  expect(toolTarget("browser", { action: "choose", ref: "Country", value: "Ireland" })).toBe("“Ireland” in “Country”");
+  expect(toolTarget("browser", { action: "choose", ref: 7, value: true })).toBe("“true”");
   expect(toolTarget("browser", { action: "wait", for: "Saved" })).toBe("for “Saved”");
   expect(toolTarget("browser", { action: "hand_over", reason: "Sign in to the admin" })).toBe("Sign in to the admin");
 });

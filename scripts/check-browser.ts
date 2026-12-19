@@ -55,6 +55,14 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Respo
   if (url.pathname === "/popup") return page("Partner sign-in", `<h1>Partner sign-in</h1><button onclick="document.title = 'Closing'; window.close()">Done</button>`);
   if (url.pathname === "/files") return page("Files", `<h1>Files</h1><label>Photo <input type="file" id="photo"></label><p id="got">none</p><a href="/report.csv">Report</a>
     <script>photo.onchange = () => { const f = photo.files[0]; got.textContent = "Chose " + f.name + " (" + f.size + " bytes)"; };</script>`);
+  // Forms a person fills by picking: a dropdown, a date, a slider, a checkbox, and a custom list that opens.
+  if (url.pathname === "/forms") return page("Forms", `<h1>Forms</h1><label>Country <select id="country"><option value="">Pick one</option><option value="fr">France</option><option value="ie">Ireland</option></select></label>
+    <label>Arrive <input type="date" id="arrive"></label><label>Volume <input type="range" id="volume" min="0" max="100" value="10"></label><label><input type="checkbox" id="news"> Newsletter</label>
+    <button id="size" role="combobox" aria-haspopup="listbox" aria-expanded="false">Size</button><ul role="listbox" id="sizes" hidden><li role="option">Small</li><li role="option">Large</li></ul><p id="got">none</p>
+    <script>const say = () => { got.textContent = [country.value, arrive.value, volume.value, news.checked ? "news" : "quiet", size.textContent].join(" "); };
+      for (const one of [country, arrive, volume]) one.addEventListener("change", say); news.addEventListener("click", () => setTimeout(say));
+      size.onclick = () => { sizes.hidden = !sizes.hidden; size.setAttribute("aria-expanded", String(!sizes.hidden)); };
+      sizes.onclick = (e) => { if (e.target.getAttribute("role") === "option") { size.textContent = e.target.textContent; sizes.hidden = true; say(); } };</script>`);
   if (url.pathname === "/report.csv") return new Response("a,b\n1,2\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="report.csv"' } });
   if (url.pathname === "/api") return page("Orders", `<h1>Orders</h1><p id="n">…</p><button id="buy" style="display:flex;padding:6px 18px;color:rgb(200, 0, 0);font-size:15px;border-radius:9px">Buy</button>
     <script>fetch("/orders.json").then((r) => r.json()).then((o) => { n.textContent = o.orders.length + " orders"; });</script>`);
@@ -308,6 +316,20 @@ try {
   for (let i = 0; i < 20 && !downloaded.length; i++) { downloaded = (await moreCall({ action: "wait", ms: 200 })).downloaded ?? []; }
   assert.match(downloaded.join("\n"), /\.demesne\/downloads\/report\.csv/);
   assert.equal(readFileSync(join(project, ".demesne", "downloads", "report.csv"), "utf8"), "a,b\n1,2\n");
+  // choose: a dropdown, a date, a slider, a checkbox and a custom list, picked the way a person would.
+  const forms = await moreCall({ action: "open", url: `${base}/forms` });
+  assert.match(forms.outline.join("\n"), /options: Pick one \| France \| Ireland/);
+  assert.match(forms.outline.join("\n"), /textbox "Arrive"  date/);
+  assert.match((await moreCall({ action: "choose", ref: number(forms.outline, 'select "Country'), value: "ireland" })).did, /→ “Ireland”/);
+  assert.match((await moreCall({ action: "choose", ref: "Arrive", value: "2026-12-24" })).did, /→ 2026-12-24/);
+  assert.match((await moreCall({ action: "choose", ref: "Volume", value: 40 })).did, /→ 40 \(0 to 100\)/);
+  assert.match((await moreCall({ action: "choose", ref: "Newsletter", value: true })).did, /→ on/);
+  assert.match((await moreCall({ action: "choose", ref: "Newsletter", value: true })).did, /already on/);
+  const sized = await moreCall({ action: "choose", ref: "Size", value: "large" });
+  assert.match(sized.did, /→ “Large”/);
+  assert.match((await moreCall({ action: "text" })).text, /ie 2026-12-24 40 news Large/);
+  assert.match((await moreCall({ action: "choose", ref: "Country", value: "Spain" })).failed, /no option like "Spain"; its options are .*“Ireland”/);
+  assert.match((await moreCall({ action: "choose", ref: "Arrive", value: "next tuesday" })).failed, /write it as 2026-12-24/);
   // What the server answered, and how a control is styled.
   const api = await moreCall({ action: "open", url: `${base}/api` });
   await moreCall({ action: "wait", for: "2 orders" });

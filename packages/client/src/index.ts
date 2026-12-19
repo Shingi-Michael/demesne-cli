@@ -58,6 +58,7 @@ import {
   type QuestionState,
   type QuestionActionRequest,
   type PermissionDecision,
+  type PermissionScope,
   type RuntimeProfileStatus,
   type Session,
   type SessionStateResponse,
@@ -637,10 +638,10 @@ export class DemesneClient {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/compact`, { method: "POST", body: JSON.stringify(request) });
   }
 
-  async resolvePermission(permissionId: string, decision: PermissionDecision): Promise<void> {
+  async resolvePermission(permissionId: string, decision: PermissionDecision, scope?: PermissionScope): Promise<void> {
     await this.request(`/v1/permissions/${permissionId}`, {
       method: "POST",
-      body: JSON.stringify({ decision }),
+      body: JSON.stringify(scope ? { decision, scope } : { decision }),
     });
   }
 

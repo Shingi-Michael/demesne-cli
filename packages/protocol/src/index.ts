@@ -832,7 +832,10 @@ export interface TurnChangesResponse {
 
 export interface ResolvePermissionRequest {
   decision: PermissionDecision;
+  /// The browser's "Browse any site in this chat" (pass 289): an allow_session that covers every public site, not just this one.
+  scope?: PermissionScope;
 }
+export type PermissionScope = "any_site";
 
 export interface ApiErrorBody {
   error: {
@@ -1169,7 +1172,8 @@ export function parseResolvePermissionRequest(value: unknown): ResolvePermission
   if (value.decision !== "allow_once" && value.decision !== "allow_session" && value.decision !== "allow_always" && value.decision !== "deny") {
     throw new ProtocolValidationError("decision must be allow_once, allow_session, allow_always, or deny");
   }
-  return { decision: value.decision };
+  if (value.scope !== undefined && value.scope !== "any_site") throw new ProtocolValidationError("scope must be any_site");
+  return { decision: value.decision, ...(value.scope === "any_site" ? { scope: "any_site" as const } : {}) };
 }
 
 export function encodeServerSentEvent(event: EventEnvelope): string {

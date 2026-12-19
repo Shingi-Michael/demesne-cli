@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { browserAddress, BrowserHandovers, csvTarget, toCsv, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
 import { derivePersistedRule } from "@demesne/protocol";
 import { parseAllowRule } from "../src/allowlist.ts";
-import { seenToolPicture } from "../src/engine.ts";
+import { publishesOutside, seenToolPicture } from "../src/engine.ts";
 import { PermissionBroker } from "../src/permissions.ts";
 
 // The model's own browser, from the daemon's side: what it sends to the
@@ -130,6 +130,42 @@ test("an approval covers the site and the sites under it, for the chat or for go
   expect(broker.preapproved("chat-1", "browser", open("https://gist.github.com/x"))).toBe(true);
   expect(broker.preapproved("chat-1", "browser", open("https://example.com/"))).toBe(false);
   expect(broker.preapproved("chat-2", "browser", open("https://github.com/"))).toBe(false);
+});
+
+test("any site in this chat: one yes covers every public site for that chat only, and the browser is told", async () => {
+  const broker = new PermissionBroker(undefined as never);
+  const open = (url: string) => ({ action: "open", url });
+  const waiting = broker.wait("p1", "t1", "chat-1", "browser", JSON.stringify(open("https://slowpour.co/")), new AbortController().signal);
+  expect(broker.resolve("p1", "allow_session", "any_site")).toBe(true);
+  expect(await waiting).toBe("allow_session");
+  expect(broker.anySite("chat-1")).toBe(true);
+  expect(broker.preapproved("chat-1", "browser", open("https://beanbox.example/plans"))).toBe(true);
+  expect(broker.preapproved("chat-1", "browser", { action: "click", ref: "Place order", confirm: "Place order" })).toBe(false);
+  expect(broker.anySite("chat-2")).toBe(false);
+  expect(broker.preapproved("chat-2", "browser", open("https://beanbox.example/"))).toBe(false);
+  // Any site is a browser grant only: another tool's ask with that scope grants what it always did.
+  const edit = broker.wait("p2", "t1", "chat-3", "browser", JSON.stringify(open("https://github.com/")), new AbortController().signal);
+  broker.resolve("p2", "allow_session");
+  void edit;
+  expect(broker.anySite("chat-3")).toBe(false);
+  const { sent, tool } = fake({ url: "u", title: "t" });
+  const anyTool = browserTool(async (chat, command) => { sent.push({ chat, command }); return { url: "u", title: "t" }; }, new Map(), async () => ["93.184.215.14"], undefined, (chat) => broker.anySite(chat));
+  await anyTool.executeWithArtifacts!({ action: "read" }, context());
+  expect(sent[0]!.command).toEqual({ action: "read", any_site: true });
+  await run(tool, { action: "read" });
+  expect(sent[1]!.command).toEqual({ action: "read" });
+});
+
+test("a press that sends, buys or posts asks the person each time, even where everything else is allowed", async () => {
+  const { sent, tool } = fake({ url: "u", title: "t", ok: true });
+  expect(tool.permission({ action: "click", ref: 4, confirm: "Place order" })).toEqual({ kind: "execute", summary: "Press “Place order”" });
+  expect(tool.permission({ action: "key", key: "Enter", confirm: "Send" })).toEqual({ kind: "execute", summary: "Press “Send”" });
+  expect(tool.permission({ action: "type", text: "hi", confirm: "Send" })).toBeNull();
+  expect(tool.permission({ action: "scroll", confirm: "Buy" })).toBeNull();
+  expect(publishesOutside("browser", { action: "click", ref: 4, confirm: "Place order" })).toBe(true);
+  expect(publishesOutside("browser", { action: "click", ref: 4 })).toBe(false);
+  await run(tool, { action: "click", ref: 4, confirm: "  Place   order " });
+  expect(sent[0]!.command).toEqual({ action: "click", ref: 4, confirmed: "Place order" });
 });
 
 // Pass 248 D: the page can be handed to the person, and a project keeps its sign-ins.

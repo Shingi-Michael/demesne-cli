@@ -11,7 +11,7 @@ import { FOUNDRY_LOOK_PREFIX } from "./foundry-look.ts";
 import { CacheClock } from "./cache-clock.ts";
 import { PrefixMeter } from "./cache-prefix.ts";
 import { PAGE_LOOK_PREFIX } from "./page-look.ts";
-import { BROWSER_PICTURE_PREFIX } from "./browser.ts";
+import { BROWSER_PICTURE_PREFIX, confirmOf } from "./browser.ts";
 import { WINDOW_CAPTURE_FILE } from "./window-capture.ts";
 import { OPEN, SHOW, SHOWN_FILE } from "./open-show.ts";
 import { COMPUTER, COMPUTER_FILE } from "./computer.ts";
@@ -1869,6 +1869,8 @@ export function publishesOutside(toolName: string, input: unknown): boolean {
   if (toolName === "heartbeat") return isRecord(input) && input.action === "approve";
   // ship pushes, opens pull requests and merges (ship.ts).
   if (toolName === "ship") return true;
+  // A browser press the page said sends, buys or posts (pass 289).
+  if (toolName === "browser") return isRecord(input) && confirmOf(input) !== "";
   if (toolName !== "run_command" || !isRecord(input) || !Array.isArray(input.argv)) return false;
   const argv = input.argv.map(String);
   const program = argv[0]?.split("/").at(-1) ?? "";

@@ -9,6 +9,7 @@ test("a browser step names the control the model used by number", () => {
   expect(browserTarget({ input: { action: "type", ref: 3, text: "Ada" }, message: JSON.stringify({ did: 'textbox "Name"' }) })).toBe("“Ada” into textbox “Name”");
   expect(browserTarget({ input: { action: "type", text: "Ada" }, detail: "“Ada”" })).toBe("“Ada”");
   expect(browserTarget({ input: { action: "choose", ref: 4, value: "Ireland" }, message: JSON.stringify({ did: 'select "Country" → “Ireland”' }) })).toBe("select “Country” → “Ireland”");
+  expect(browserTarget({ input: { action: "extract", save: "plans.csv" }, message: JSON.stringify({ extracted: { table: "Subscription plans", columns: ["Plan", "Bags", "Monthly", "Yearly"], rows: [[], [], []] }, saved: "data/plans.csv: 3 rows, 4 columns" }) })).toBe("“Subscription plans” · 3 rows, 4 columns · saved plans.csv");
   expect(browserTarget({ input: { action: "back" }, message: JSON.stringify({ title: "Sign in", changed: "went to /" }) })).toBe("Sign in");
   expect(browserTarget({ input: { action: "wait", for: "Saved" }, detail: "for “Saved”", message: JSON.stringify({ did: "“Saved” is on the page" }) })).toBe("for “Saved”");
 });

@@ -34,6 +34,7 @@ const diffNotes = new Map(), pointed = [], pastes = [], attachmentPreviews = new
 const PASTE_ICON = '', pasteLabel = text => text.slice(0,20), pointLabel = point => point.label;
 const threadsProposedHere = () => false, openQuestion = () => undefined, refusedFiles = [];
 const foundryNotes = {waiting:new Map()}, foundryList = null, ridingNotes = () => [];
+let ridingPage = null;
 const chatShots = () => [], shotsNote = () => '', fileChipHTML = file => '<span class="att">' + h(file.filename) + '</span>';
 let composerSignature = '', composerFiles = null, composerWidth = 0, pendingMode = null;
 ${section('type Mode =', 'let pendingMode:')}

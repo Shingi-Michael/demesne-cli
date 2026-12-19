@@ -14,7 +14,7 @@ import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts"
 import { parseDriveReport } from "../../../packages/protocol/src/drive-report.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, downloadWords, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { browserSteps, downloadWords, pageRideMessage, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -1640,6 +1640,8 @@ const split = {
   seq: 0, frame: null as null | SplitFrame,
   /// Who holds the page: the model asked ("model"), you took it ("person"), or nobody.
   held: null as null | "model" | "person", heldAt: 0, handedAsk: "",
+  /// When you last went somewhere from the bar: the page that loads then is yours, and rides with your next message.
+  personAt: 0,
   tabs: [] as SplitTab[],
   /// A new tab you opened: the home screen (just the Demesne logo) shows until you go somewhere.
   home: false,
@@ -1852,7 +1854,8 @@ document.addEventListener("demesne:browser-download", (event) => {
 document.addEventListener("demesne:browser-key", (event) => {
   const { chat, key } = (event as CustomEvent<{ chat?: string; key?: string }>).detail ?? {};
   if (!chat || chat !== split.session || !split.open) return;
-  if (key === "find") openFind();
+  if (key === "address" || key === "new-tab") void openSplitYourself(key === "new-tab");
+  else if (key === "find") openFind();
   else if (key === "find-next" || key === "find-back") { if (split.find.open) void findOnPage(true, key === "find-back"); else openFind(); }
   else if (key === "zoom-in" || key === "zoom-out" || key === "zoom-reset") void zoomPage(key === "zoom-in" ? "in" : key === "zoom-out" ? "out" : "reset");
 });
@@ -1970,6 +1973,7 @@ function buildBrowserSplit(aside: HTMLElement) {
     if (event.key !== "Enter" || url.readOnly || !url.value.trim()) return;
     event.preventDefault();
     const to = url.value.trim(), fresh = split.home;
+    split.personAt = Date.now();
     url.blur();
     if (!await own()) return;
     split.home = false;
@@ -1997,6 +2001,7 @@ function buildBrowserSplit(aside: HTMLElement) {
     if (what === "new") { home(true); url.focus(); return; }
     // Back from a new tab is the page it was opened over.
     if (what === "back" && split.home) { home(false); return; }
+    split.personAt = Date.now();
     go(what);
   });
   aside.querySelector<HTMLElement>(".bs-tabs")!.addEventListener("click", (event) => {
@@ -2057,10 +2062,41 @@ async function handSplitBack() {
 /// You scroll, click or type on the picture of the page (the hidden browser): it is yours from then on.
 /// (The real page in the window makes itself yours, and the daemon says so.)
 async function takeSplit() {
-  if (split.held || !split.frame) return;
+  if (split.held) return;
   split.held = "person"; split.heldAt = Date.now();
   renderCards();
-  await api("browser-take", {}).catch(() => {});
+  // Before the model has opened a page, taking it starts the chat's browser for you.
+  await api("browser-take", split.frame ? {} : { fresh: true }).catch(() => {});
+}
+/// You open the chat's browser yourself (⌘L, or ⌘T in it): the split opens at its address bar, the page is yours,
+/// and a new tab (or the first page) waits for an address. Where you go then rides with your next message.
+async function openSplitYourself(newTab: boolean) {
+  if (!state?.session || !inSession() || pageOpen) return;
+  const aside = el("browser-split");
+  const run = state.runs.find((one) => one.id === state!.activeTurnId && active(one));
+  split.open = true; if (run) split.closedTurn = null;
+  renderBrowserSplit();
+  if (!split.held) await takeSplit();
+  if (newTab || !split.frame) { split.home = true; showSplitPicture(aside); }
+  renderBrowserSplit();
+  const url = aside.querySelector<HTMLInputElement>(".bs-url");
+  url?.focus(); url?.select();
+}
+/// The page you went to in the chat's browser: it goes with your next message, with a small picture of it (a data URL), unless you drop it.
+let ridingPage: { chat: string; url: string; title: string; picture?: string } | null = null;
+function rideWith(chat: string, url: string, title: string) {
+  if (!/^(https?|file):/.test(url)) return;
+  const same = ridingPage?.chat === chat && ridingPage.url === url;
+  ridingPage = { chat, url, title, ...(same && ridingPage?.picture ? { picture: ridingPage.picture } : {}) };
+  renderComposer();
+  if (same) return;
+  // Its picture once it has drawn.
+  // Its picture once it has drawn: the real page in the window, else the split's last picture of it.
+  const fromFrame = () => { const src = split.frame?.src ?? ""; return /^data:image\/(png|jpeg);base64,/.test(src) && split.frame?.url === url ? src : ""; };
+  setTimeout(() => void api<{ picture?: string; url?: string }>("desktop-browser-view", { chat, picture: true }).catch(() => null).then((got) => {
+    const picture = got?.picture && (got.url ?? url) === url ? `data:image/png;base64,${got.picture}` : fromFrame();
+    if (picture && ridingPage?.chat === chat && ridingPage.url === url) { ridingPage.picture = picture; renderComposer(); }
+  }), 900);
 }
 const backToChat = (event: Event) => {
   const target = event.target instanceof Element ? event.target : null;
@@ -2101,6 +2137,8 @@ async function pumpBrowserFrames() {
         showSplitPicture(aside);
         showSplitRing(aside, got.pointer);
         if (first || before?.url !== split.frame.url || before?.title !== split.frame.title || before?.back !== split.frame.back || before?.forward !== split.frame.forward || Boolean(before?.loading) !== Boolean(split.frame.loading) || before?.zoom !== split.frame.zoom) redraw = true;
+        // You went somewhere yourself: that page goes with your next message.
+        if ((split.held === "person" || Date.now() - split.personAt < 10_000) && split.frame.url && (before?.url !== split.frame.url || (ridingPage?.url === split.frame.url && ridingPage.title !== split.frame.title))) rideWith(session, split.frame.url, split.frame.title);
         // A new page: what you are finding is looked for on it.
         if (before && before.url !== split.frame.url && split.find.open && split.find.text) void findOnPage(false);
       }
@@ -5657,6 +5695,7 @@ function composerFrame(width: number) {
     state.workspace,
     diffNotes.size,
     pointed.map((point) => point.id).join(),
+    ridingPage ? [ridingPage.chat, ridingPage.url, ridingPage.title, Boolean(ridingPage.picture)] : null,
     state.attachments.map((image) => image.id).join(),
     pastes.map((paste) => paste.id).join(),
     refusedFiles.map((file) => file.id).join(),
@@ -5785,7 +5824,9 @@ function composerDraft(width: number) {
     const title = mockup ? (mockup.title.length > 32 ? `${mockup.title.slice(0, 31)}…` : mockup.title) : "a mockup";
     return btn("foundry-open", `${count} note${count === 1 ? "" : "s"} on “${h(title)}”`, { id }, "chip notes-chip foundry-notes-chip").replace("<button ", '<button title="Pinned on Foundry. They go with your next message here. Click to see them on Foundry." ');
   }).join("");
-  const chips = points + notes + foundryChips + [...new Set(mentions)]
+  // The page you opened in the chat's browser goes with your message.
+  const page = !question && ridingPage && ridingPage.chat === state.session?.id ? btn("page-ride-drop", `${ridingPage.picture ? `<img class="point-pic" alt="" src="${h(ridingPage.picture)}">` : ""}${h(ridingPage.title || ridingPage.url.replace(/^https?:\/\//, "").slice(0, 60))} ×`, {}, "chip point-chip page-chip").replace("<button ", `<button title="${h(ridingPage.url)} · this page goes with your message. Click to drop it." `) : "";
+  const chips = page + points + notes + foundryChips + [...new Set(mentions)]
     .map((path) => btn("remove-mention", `${h(path)} ×`, { path }, "chip"))
     .join("");
   if (chips !== composerChipsHTML) el("mention-chips").innerHTML = composerChipsHTML = chips;
@@ -7112,7 +7153,22 @@ async function submitText(value = editor.value, wait = false) {
     if (sent?.id) { pictured.set(point.id, name); attachmentPreviews.set(sent.id, `data:image/png;base64,${point.picture}`); }
   }
   if (!state) return;
-  const notes = !pendingQuestion() && !value.startsWith("/") ? [pointMessage(pointed, pictured), notesMessage([...diffNotes.values()])].filter(Boolean).join("\n\n") : "";
+  // The page you opened in the chat's browser, with its picture (pass 289).
+  let pageNote = "";
+  const yourPage = ridingPage && ridingPage.chat === state.session?.id && !pendingQuestion() && !value.startsWith("/") && value.trim() ? ridingPage : null;
+  if (yourPage) {
+    let shown = "";
+    const kind = /^data:image\/(png|jpeg);base64,/.exec(yourPage.picture ?? "")?.[1];
+    if (kind && state.attachments.length + pictured.size < 10) {
+      const name = kind === "png" ? "page.png" : "page.jpg";
+      const sent = await api<{ id: string } | undefined>("attach", { name, mimeType: `image/${kind}`, data: yourPage.picture!.slice(yourPage.picture!.indexOf(",") + 1) }).catch(() => undefined);
+      if (sent?.id) { shown = name; attachmentPreviews.set(sent.id, yourPage.picture!); }
+    }
+    pageNote = pageRideMessage(yourPage, shown);
+    ridingPage = null;
+  }
+  if (!state) return;
+  const notes = !pendingQuestion() && !value.startsWith("/") ? [pageNote, pointMessage(pointed, pictured), notesMessage([...diffNotes.values()])].filter(Boolean).join("\n\n") : "";
   // Mockups named with "@" go with it by id, so the model reads that one.
   const named = value.startsWith("/") ? "" : mockupRefs(mentionedMockups(value, foundryNames));
   // Folded pastes go after the words, whole.
@@ -8572,6 +8628,7 @@ async function dispatch(
     return;
   }
   if (action === "preview-point") return pointAt(String(args.key));
+  if (action === "page-ride-drop") { ridingPage = null; return renderComposer(); }
   if (action === "point-remove") {
     const at = pointed.findIndex((point) => point.id === args.id);
     if (at >= 0) pointed.splice(at, 1);
@@ -9378,6 +9435,14 @@ document.addEventListener("keydown", (event) => {
     const pressed = event.key.toLowerCase();
     if (pressed === "f" && !event.shiftKey) { event.preventDefault(); openFind(); return; }
     if (pressed === "g" && split.find.open) { event.preventDefault(); void findOnPage(true, event.shiftKey); return; }
+    // ⌘T in the browser is a new browser tab, not a new chat.
+    if (pressed === "t" && !event.shiftKey) { event.preventDefault(); void openSplitYourself(true); return; }
+  }
+  // ⌘L: the chat's browser, opened by you, at its address bar (pass 289).
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "l" && state.session && inSession() && !pageOpen) {
+    event.preventDefault();
+    void openSplitYourself(false);
+    return;
   }
   const field =
     event.target instanceof HTMLInputElement ||

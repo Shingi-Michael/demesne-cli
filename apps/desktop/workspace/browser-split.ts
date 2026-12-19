@@ -123,3 +123,10 @@ export function outsideDoing(outside: OutsideSignin | null | undefined): { tone:
   if (outside.state === "never") return { tone: "ask", words: `${outside.site} opened in your own browser; email and money sites stay out of Demesne` };
   return { tone: "ask", words: outside.said ? `${outside.site}: ${outside.said}` : `Couldn’t bring ${outside.site} in` };
 }
+
+/// The page you opened in the chat's browser, as your message carries it (pass 289): where it is, and that the
+/// model's browser is already on it.
+export function pageRideMessage(page: { url: string; title: string }, picture = ""): string {
+  const title = page.title.replace(/\s+/g, " ").trim().slice(0, 120);
+  return `The page I have open in the browser beside this chat: ${title ? `“${title}” ` : ""}${page.url}${picture ? ` (the attached picture ${picture} shows it as I see it)` : ""}. Your browser tool is on this page: use read or text to look at it.`;
+}

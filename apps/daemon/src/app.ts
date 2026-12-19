@@ -1855,7 +1855,10 @@ export function createDaemonApp(options: {
           if (!browser) return apiError("invalid_state", "There is no browser", 409);
           if (handovers.held(chat)) return json({ taken: true });
           if (!handovers.take(chat)) return json({ taken: true });
-          const reply = await browser(chat, { action: "handover", on: true }, request.signal);
+          // Opened yourself (⌘T, pass 289): the chat's browser starts here, in the project's own profile and downloads.
+          const body = await readJson(request).catch(() => null), root = store.getSession(chat)?.workspace?.root ?? null, profile = browserProfile(root);
+          const fresh = isRecord(body) && body.fresh === true ? { fresh: true, ...(profile ? { profile } : {}), ...(root ? { downloads: join(root, ".demesne", "downloads") } : {}) } : {};
+          const reply = await browser(chat, { action: "handover", on: true, ...fresh }, request.signal);
           if (!reply || typeof reply.error === "string") { handovers.handBack(chat); return apiError("invalid_state", typeof reply?.error === "string" ? reply.error : "The browser did not answer", 409); }
           return json({ taken: true });
         }

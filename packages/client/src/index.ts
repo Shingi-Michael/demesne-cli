@@ -470,8 +470,9 @@ export class DemesneClient {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/input`, { method: "POST", body: JSON.stringify({ events }) });
   }
   /// You take the page without being asked; the model's browser steps wait until you hand it back.
-  async browserTake(sessionId: string): Promise<{ taken: boolean }> {
-    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/take`, { method: "POST", body: "{}" });
+  /// fresh: you open the chat's browser yourself (⌘T, pass 289), before the model has opened a page.
+  async browserTake(sessionId: string, fresh = false): Promise<{ taken: boolean }> {
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/take`, { method: "POST", body: fresh ? JSON.stringify({ fresh: true }) : "{}" });
   }
   /// Sign-ins from your other browsers, for a project's browser (pass 261 A).
   async browserSignins(root: string, from?: string): Promise<BrowserSignins> {

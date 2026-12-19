@@ -381,6 +381,13 @@ try {
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert(png.readUInt32BE(20) > 3000, `the picture is the page's whole length, not the window: ${png.readUInt32BE(20)}px tall`);
   assert.match(tall.did, /^as the list\.png · \d+ KB$/);
+  // You open the chat's browser yourself before the model has (⌘L, pass 289): it starts yours, in the project's profile.
+  const signal0 = new AbortController().signal;
+  assert.equal((await more("chat-yours", { action: "handover", on: true, fresh: true, profile: browserProfile(project), downloads: join(project, ".demesne", "downloads") }, signal0))?.handover, true);
+  assert.match(String((await more("chat-other", { action: "handover", on: true }, signal0))?.error), /No page is open yet/, "only a fresh take starts a browser");
+  assert.equal((await more("chat-yours", { action: "go", url: `${base}/data`, new_tab: true }, signal0))?.title, "Plans");
+  await more("chat-yours", { action: "handover", on: false }, signal0);
+  assert.equal((await moreCall({ action: "read" }, "chat-yours")).title, "Plans", "the model's browser is on the page you opened");
   // What the server answered, and how a control is styled.
   const api = await moreCall({ action: "open", url: `${base}/api` });
   await moreCall({ action: "wait", for: "2 orders" });

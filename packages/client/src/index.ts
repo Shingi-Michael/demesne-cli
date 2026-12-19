@@ -470,6 +470,10 @@ export class DemesneClient {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/input`, { method: "POST", body: JSON.stringify({ events }) });
   }
   /// You take the page without being asked; the model's browser steps wait until you hand it back.
+  /// How each of an answer's browser steps looked just after it, for the replay (pass 289).
+  async browserReplay(sessionId: string, turnId: string): Promise<{ steps: { toolCallId: string; src: string; width: number; height: number; url: string; pointer?: { x: number; y: number } }[] }> {
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/replay?turn=${encodeURIComponent(turnId)}`);
+  }
   /// Blocking ads and trackers off, or on again, for the site the chat's browser is on (pass 289).
   async browserShield(sessionId: string, on: boolean): Promise<{ site: string; on: boolean }> {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/browser/shield`, { method: "POST", body: JSON.stringify({ on }) });

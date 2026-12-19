@@ -1543,7 +1543,7 @@ export class AgentEngine {
       // for the answer (ask) instead of being left open in its chat (post).
       const threadAsks = permissionMode !== "ask" && this.options.mayAsk?.(sessionId) === true;
       const questions = permissionMode === "ask" || threadAsks ? this.options.questions : undefined;
-      const output = await (tool.executeWithArtifacts ?? tool.execute)(input, { workspaceRoot, signal, sessionId, turnId,
+      const output = await (tool.executeWithArtifacts ?? tool.execute)(input, { workspaceRoot, signal, sessionId, turnId, toolCallId,
         commands:this.options.commands?.reporter(sessionId,turnId,toolCallId,workspaceRoot),
         ...(questions ? { ask: async (asked: UserQuestion[], mode?: import("@demesne/protocol").QuestionMode) => {
           const { questionId,event } = this.store.requestQuestions(toolCallId, asked,mode,false);

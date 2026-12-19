@@ -143,6 +143,26 @@ try {
   await split.waitFor({ state: "hidden" });
   assert.equal(await win.locator("#app.browser-split-on").count(), 0, "the chat has the window back");
   console.log("PASS: after the answer the page stays, and × gives the chat the whole window back.");
+
+  // Replay (pass 289): the finished turn plays its browser steps back, a picture a step, with a glass step bar.
+  await win.locator("#conversation .receipt-action", { hasText: "Replay browser" }).click();
+  await split.waitFor();
+  const replay = split.locator(".bs-replay");
+  await win.waitForFunction(() => (document.querySelector<HTMLImageElement>("#browser-split .bs-r-page")?.naturalWidth ?? 0) > 300);
+  assert.match(await replay.locator(".bs-r-where").innerText(), /^1 of 2/);
+  assert.match(await replay.locator(".bs-r-label").innerText(), /admin/i);
+  assert.equal(await split.locator(".bs-r-dots button").count(), 2);
+  await win.keyboard.press("ArrowRight");
+  assert.match(await replay.locator(".bs-r-where").innerText(), /^2 of 2/);
+  assert.match(await replay.locator(".bs-r-label").innerText(), /Sign in/);
+  assert(await replay.locator(".bs-r-ring").isVisible(), "the click shows where it landed");
+  await win.waitForTimeout(300);
+  await win.screenshot({ path: join(output, "replay.png") });
+  await win.keyboard.press("Escape");
+  await replay.waitFor({ state: "hidden" });
+  await split.locator(".bs-close").click();
+  await split.waitFor({ state: "hidden" });
+  console.log("PASS: Replay browser plays the turn's steps back; → steps, the click shows as a ring, Esc ends it.");
   // ⌘L (Ctrl+L): you open the chat's browser yourself at its address; where you go rides with your next message (pass 289).
   await win.locator("textarea").click();
   await win.keyboard.press(process.platform === "darwin" ? "Meta+L" : "Control+L");

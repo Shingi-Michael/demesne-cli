@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -138,4 +138,14 @@ test("the address bar says when a page was open, and fills in the rest of one yo
   expect(completeAddress("SlowPour.co/c", ["https://slowpour.co/pricing", "https://slowpour.co/cart"])).toBe("art");
   expect(completeAddress("slowpour.co/cart", ["https://slowpour.co/cart/"])).toBe("");
   expect(completeAddress("slow pour", ["https://slowpour.co/"])).toBe("");
+});
+
+test("a replay shows the steps that did something, each picture with its step's words", () => {
+  const turn = run("t1", step("open", "done", {}, "a"), step("read", "done", {}, "b"), step("click", "done", {}, "c"), step("type", "failed", {}, "d"), step("scroll", "running", {}, "e"));
+  expect(replayableSteps(turn).map((one) => one.toolCallId)).toEqual(["a", "c"]);
+  const shot = (id: string) => ({ toolCallId: id, src: `data:image/jpeg;base64,${id}`, width: 800, height: 500, url: "http://localhost/" });
+  const frames = replayFrames([shot("a"), shot("gone"), shot("c")], replayableSteps(turn), (one) => `did ${one.input.action}`);
+  expect(frames.map((one) => [one.toolCallId, one.label])).toEqual([["a", "did open"], ["c", "did click"]]);
+  expect(replayWhere(1, 4)).toBe("2 of 4");
+  expect([replayStep("ArrowLeft", 0, 4), replayStep("ArrowRight", 3, 4), replayStep("ArrowRight", 1, 4), replayStep("End", 0, 4), replayStep("Home", 3, 4), replayStep("a", 1, 4)]).toEqual([0, 3, 2, 3, 0, null]);
 });

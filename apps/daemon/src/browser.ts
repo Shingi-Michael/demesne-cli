@@ -34,6 +34,27 @@ export type BrowserAction = typeof BROWSER_ACTIONS[number];
 /// Sends one command to a chat's tab and returns what the browser said; null when there is no browser to ask.
 export type BrowserDriver = (chat: string, command: Record<string, unknown>, signal: AbortSignal) => Promise<Record<string, unknown> | null>;
 
+/// One browser step as it looked just after it (pass 289, 8): a small picture, and where it pointed, in the picture's pixels.
+export interface ReplayShot { toolCallId: string; jpeg: string; width: number; height: number; url: string; pointer?: { x: number; y: number } }
+/// The pictures of each chat's browser steps, by answer, for the replay in the split. Kept while the daemon runs.
+export class BrowserReplays {
+  private readonly chats = new Map<string, Map<string, ReplayShot[]>>();
+  add(chat: string, turnId: string, shot: ReplayShot): void {
+    const turns = this.chats.get(chat) ?? new Map<string, ReplayShot[]>();
+    this.chats.delete(chat); this.chats.set(chat, turns);
+    const list = turns.get(turnId) ?? [];
+    list.push(shot);
+    if (list.length > 40) list.shift();
+    turns.delete(turnId); turns.set(turnId, list);
+    while (turns.size > 6) turns.delete(turns.keys().next().value!);
+    while (this.chats.size > 30) this.chats.delete(this.chats.keys().next().value!);
+  }
+  list(chat: string, turnId: string): ReplayShot[] { return [...this.chats.get(chat)?.get(turnId) ?? []]; }
+  forgetChat(chat: string): void { this.chats.delete(chat); }
+}
+/// The actions a replay shows: the ones that do something on the page.
+const REPLAYED = new Set(["open", "click", "type", "choose", "key", "scroll", "hover", "back", "forward", "reload", "switch", "upload", "save"]);
+
 /// The newest picture of a chat's tab, for the split screen.
 export interface BrowserFrame { seq: number; jpeg: string; width: number; height: number; url: string; title: string; handover: boolean;
   tabs?: { n: number; url: string; title: string; active?: boolean }[]; pointer?: { x: number; y: number; ago: number }; back?: boolean; forward?: boolean; /** The page is still loading. */ loading?: boolean; /** How far you zoomed the page, when not 100%. */ zoom?: number; /** The page itself is on show in the desktop app's window: there is no picture to draw. */ live?: boolean; /** A site on the internet: whether ads and trackers are blocked on it, and how many were (pass 289). */ shield?: { on: boolean; blocked: number }; /** When the browser sent it (its clock), to measure the way to the screen. */ at?: number }
@@ -348,7 +369,7 @@ export function projectFiles(root: string, given: unknown): string[] {
   });
 }
 
-export function browserTool(drive: BrowserDriver, pictures = new Map<string, number>(), resolve: (host: string) => Promise<string[]> = resolveHost, handovers = new BrowserHandovers(), anySite: (chat: string) => boolean = () => false): AgentTool {
+export function browserTool(drive: BrowserDriver, pictures = new Map<string, number>(), resolve: (host: string) => Promise<string[]> = resolveHost, handovers = new BrowserHandovers(), anySite: (chat: string) => boolean = () => false, replays?: BrowserReplays): AgentTool {
   return {
     definition: {
       name: BROWSER_TOOL,
@@ -416,7 +437,7 @@ export function browserTool(drive: BrowserDriver, pictures = new Map<string, num
       // The person took the page: the model waits until they give it back.
       if (handovers.held(chat)?.by === "person" && !(await handovers.free(chat, context.signal))) throw toolError("BUSY", "the person has the browser right now", "carry on without it, or ask them in your answer");
       const personUsed = handovers.touched(chat);
-      const command: Record<string, unknown> = { action, ...(anySite(chat) ? { any_site: true } : {}) };
+      const command: Record<string, unknown> = { action, ...(anySite(chat) ? { any_site: true } : {}), ...(replays && context.toolCallId && REPLAYED.has(action) ? { shot: true } : {}) };
       // Asked and allowed: the press goes ahead (the permission above asked the person).
       if (confirmOf(args)) command.confirmed = confirmOf(args);
       if (action === "open") {
@@ -496,6 +517,11 @@ export function browserTool(drive: BrowserDriver, pictures = new Map<string, num
       if (!reply) throw toolError("UNAVAILABLE", "the browser did not answer", "try once more; if it keeps failing, check the page with run_command");
       if (typeof reply.error === "string") throw toolError(action === "open" ? "UNREACHABLE" : "FAILED", reply.error.slice(0, 400), action === "open" ? reply.error.includes("was not opened") ? "open that address yourself if it is where you need to be" : (command.site ? "check the address, or read it with web_fetch" : "is the dev server running? start it in the background and wait_for its ready line") : "open a page first, or read it again");
       if (action === "close") return { text: JSON.stringify({ closed: true }), images: [] };
+      // How the page looked just after, kept for the replay; the model never gets it.
+      if (replays && command.shot && context.toolCallId && context.turnId && isRecord(reply.shot) && typeof reply.shot.jpeg === "string") {
+        const shot = reply.shot, pointer = isRecord(shot.pointer) ? { x: Number(shot.pointer.x) || 0, y: Number(shot.pointer.y) || 0 } : undefined;
+        replays.add(chat, context.turnId, { toolCallId: context.toolCallId, jpeg: shot.jpeg as string, width: Number(shot.width) || 640, height: Number(shot.height) || 400, url: typeof reply.url === "string" ? reply.url : "", ...(pointer ? { pointer } : {}) });
+      }
       let saved: Record<string, unknown> = {};
       if (csvPath && isRecord(reply.extracted)) {
         const got = reply.extracted, columns = strings(got.columns, 30), rows = Array.isArray(got.rows) ? got.rows.filter(Array.isArray).map((row) => (row as unknown[]).map(String)) : [];

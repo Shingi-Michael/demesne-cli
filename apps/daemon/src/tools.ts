@@ -33,6 +33,8 @@ export interface ToolContext {
   commands?: CommandReporter;
   sessionId?: string;
   turnId?: string;
+  /// The call being run, for a tool that keeps something per step (the browser's replay, pass 289).
+  toolCallId?: string;
   workspaceRoot: string;
   signal: AbortSignal;
   /// Puts questions to the person at the terminal and waits for the answers.

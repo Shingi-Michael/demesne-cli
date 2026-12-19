@@ -6,6 +6,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Fixed
 
+- The window opens without waiting for the chat's model when it had to start the daemon (after an update, or the first launch after a restart). It waited for every provider's model list and the switch back to the chat's model, which takes seconds when a provider is slow or unreachable: 4.8 s down to 0.5 s with a local provider that's off. Sending a message still waits for the model, as it already did.
 - Built with Bun 1.4.5 instead of 1.4.0. On 1.4.0, waiting on a command run with `Bun.spawnSync` could miss that the command had finished and spin at full CPU forever ([oven-sh/bun#46488](https://github.com/oven-sh/bun/issues/46488), fixed in 1.4.3). The daemon runs git this way, and parallel test runs got stuck on it.
 - `install.sh --source` (and a Linux install that falls back to building) builds with the Bun the checkout pins, downloading it and checking it against Bun's checksums when the machine has another version or none. Before, it used whatever Bun was installed, so an old one put its bugs into the app.
 - A chat that asks you twice in one turn alerts you twice. Desktop notifications knew a waiting chat by its last-changed time, which an approval or a question doesn't move, so a second request in the same turn (or the first one in a turn begun before the app opened) went unannounced. Each request now alerts once, by its own id; what was already waiting when the app opened still only takes stock.

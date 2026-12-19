@@ -518,7 +518,7 @@ export class WorkspaceHost {
     this.publish();
     try {
       const health = await this.client.health();
-      if (await this.replaceOlderDaemon(health)) return;
+      if (await this.replaceOlderDaemon(health, waitForModel)) return;
       // Older daemons may not yet have theme persistence. Built-ins still work.
       try { await this.refreshThemes(); } catch {}
       if (!this.themeRefreshTimer) {
@@ -581,7 +581,7 @@ export class WorkspaceHost {
       if (!managedBy && !this.autoStarted && this.settings.autoStart !== "never") {
         this.autoStarted = true;
         try {
-          await this.startDaemon();
+          await this.startDaemon(waitForModel);
           return;
         } catch {}
       }
@@ -621,7 +621,7 @@ export class WorkspaceHost {
   /// minute and Settings shows the restart as waiting.
   private replacingDaemon = false;
   private olderDaemonTimer: ReturnType<typeof setTimeout> | null = null;
-  private async replaceOlderDaemon(health: HealthResponse) {
+  private async replaceOlderDaemon(health: HealthResponse, waitForModel = true) {
     if (!otherBuildDaemon(APP_BUILD, health.build) || this.replacingDaemon || managedDaemonBy(this.settings.dataDirectory)) return false;
     // Only an app that bundles its daemon has its own to start.
     if (!bundledDaemon()) { console.error(`Daemon is build ${health.build}, the app is ${APP_BUILD}, but no bundled daemon is beside ${process.execPath}; leaving it.`); return false; }
@@ -650,19 +650,21 @@ export class WorkspaceHost {
     try {
       const stopped = await stopDaemon(control);
       if (!stopped.stopped && stopped.message !== "Daemon is not running.") { console.error(`Couldn't stop the older daemon: ${stopped.message}`); return false; }
-      await this.startDaemon();
+      await this.startDaemon(waitForModel);
       this.restartFor.delete("app.update");
       return true;
     } catch (error) { console.error(`Couldn't replace the older daemon: ${error instanceof Error ? error.message : String(error)}`); return false; } finally { this.replacingDaemon = false; }
   }
-  async startDaemon() {
+  /// `waitForModel` goes on to the connection: a window still opening
+  /// doesn't wait for the chat's model to come back, as when the daemon was up.
+  async startDaemon(waitForModel = true) {
     const result = await startDaemon(this.daemonControl());
     if (!result.health) throw new Error(result.message);
     this.client = new DemesneClient({
       server: this.client.server,
       token: daemonCredential(this.client.server, this.settings.dataDirectory),
     });
-    await this.connect();
+    await this.connect(waitForModel);
   }
   /// After a stop, waits for the daemon its scheduled task brings back and
   /// connects to it. The task's loop tries every five seconds and the daemon

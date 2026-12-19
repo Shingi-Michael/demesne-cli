@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { WorkspaceHost } from "../host.ts";
 import { ProviderTurnProcessor } from "../../../daemon/src/provider-processor.ts";
 import { fixture, eventually } from "./fixture.ts";
@@ -38,6 +40,30 @@ test("cold catalog cannot block navigation; send waits and only the latest chat 
     expect(activations).toEqual(["c"]);
     expect(host.model.id).toBe("c"); expect(host.reasoning).toBe("low");
     expect((await f.client.getSessionState(b)).session.preferredReasoning).toBe("high");
+  } finally { gate.resolve(); host.dispose(); await f.close(); }
+});
+
+test("a window that had to start the daemon doesn't wait for model discovery either", async () => {
+  // A slow provider, like a PC that's off behind a tunnel: listing its models takes seconds.
+  const gate = Promise.withResolvers<void>();
+  const processor = new ProviderTurnProcessor({ id: "test",
+    async listModels() { await gate.promise; return ["a", "b"].map(id => ({ id, provider: "test", contextWindow: 262144 })); },
+    async *stream() { yield { type: "finish", reason: "stop" }; },
+  }, "a", {}, undefined, 262144);
+  const f = await fixture(processor);
+  const id = (await f.client.createSession({ workspacePath: f.workspace })).session.id;
+  await f.client.updateSession(id, { preferredModel: "b" });
+  // The first look finds no daemon, so the app starts one: here it finds the
+  // fixture's already up, and connects again with the token in the data folder.
+  writeFileSync(join(f.settings.dataDirectory, "daemon.token"), "graphics-test-token");
+  const health = f.client.health.bind(f.client);
+  let down = true;
+  f.client.health = async () => { if (down) { down = false; throw new Error("Daemon is not running."); } return health(); };
+  const host = new WorkspaceHost({ client: f.client, settings: { ...f.settings, autoStart: "always" }, workspace: f.workspace, sessionId: id, headless: true, changed() {} });
+  try {
+    await within(host.connect(false));
+    expect(down).toBe(false);
+    expect(host.snapshot()).toMatchObject({ connection: "online", session: { id }, model: { id: "b" } });
   } finally { gate.resolve(); host.dispose(); await f.close(); }
 });
 

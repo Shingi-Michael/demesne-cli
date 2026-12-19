@@ -19,6 +19,10 @@ const command = [electron, ...(process.env.DEMESNE_ELECTRON ? [] : [join(root, "
 
 // In the app: the desktop app is opened first, and says where its window can hold the browser.
 const INAPP = process.env.CHECK_INAPP === "1";
+// The check's own filter list stands in for the real ones (pass 289, 7): ads.test is an ad server, .cookie-banner a cookie notice.
+const shieldLists = join(mkdtempSync(join(tmpdir(), "demesne-shields-")), "lists.txt");
+writeFileSync(shieldLists, "||ads.test^\n##.cookie-banner\n");
+process.env.DEMESNE_SHIELDS_LISTS = shieldLists;
 const pointer = INAPP ? join(mkdtempSync(join(tmpdir(), "demesne-browser-inapp-")), "desktop-browser.json") : undefined;
 const electronBrowser = (cmd: string[], profile?: string) => hiddenOrInApp(cmd, profile, pointer);
 let closeApp = async () => {};
@@ -27,15 +31,11 @@ if (INAPP) {
   const { fixture } = await import("../apps/desktop/workspace/test/fixture.ts");
   const f = await fixture();
   const desktop = await _electron.launch({ args: [resolve("apps/desktop/build/app"), `--user-data-dir=${join(f.root, "electron-browser-inapp")}`, `--workspace=${f.workspace}`, `--server=${f.server.url}`, "--host-resolver-rules=MAP *.test 127.0.0.1", "--no-proxy-server"],
-    env: { ...f.env, DEMESNE_BUN: process.execPath, DEMESNE_DESKTOP_BROWSER: pointer! }, timeout: 30000 });
+    env: { ...f.env, DEMESNE_BUN: process.execPath, DEMESNE_DESKTOP_BROWSER: pointer!, DEMESNE_SHIELDS_LISTS: shieldLists }, timeout: 30000 });
   await (await desktop.firstWindow()).locator("#composer-model").waitFor();
   closeApp = async () => { await desktop.close(); await f.close(); };
 }
 
-// The check's own filter list stands in for the real ones (pass 289, 7): ads.test is an ad server, .cookie-banner a cookie notice.
-const shieldLists = join(mkdtempSync(join(tmpdir(), "demesne-shields-")), "lists.txt");
-writeFileSync(shieldLists, "||ads.test^\n##.cookie-banner\n");
-process.env.DEMESNE_SHIELDS_LISTS = shieldLists;
 const page = (title: string, body: string) => new Response(`<!doctype html><title>${title}</title><body style="font:16px sans-serif">${body}</body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 let reachedInside = 0;
 const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Response {

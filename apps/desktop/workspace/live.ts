@@ -14,7 +14,7 @@ import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts"
 import { parseDriveReport } from "../../../packages/protocol/src/drive-report.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, downloadWords, pageRideMessage, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { browserSteps, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -1930,6 +1930,7 @@ function buildBrowserSplit(aside: HTMLElement) {
     + `<div class="bs-head"><span class="bs-nav">${splitButton("back", "Back")}${splitButton("forward", "Forward")}${splitButton("reload", "Reload")}</span>`
     + `<label class="bs-addr"><input class="bs-url" readonly spellcheck="false" autocomplete="off" aria-label="Address"><span class="bs-doing" hidden></span></label>`
     + `<button type="button" class="bs-down" data-go="downloads" hidden></button><button type="button" class="bs-zoom" data-go="zoom-reset" title="Back to 100%" hidden></button>${splitButton("point", "Point at something on the page", "point")}${splitButton("new", "New tab", "plus")}${splitButton("outside", "Open in your browser", "out")}<button type="button" class="bs-icon bs-close" data-action="browser-split-close" aria-label="Close the browser" title="Close the browser">${BS_ICONS.close}</button><i class="bs-load" hidden></i></div>`
+    + `<div class="bs-suggest" role="listbox" aria-label="Pages the browser has been to" hidden></div>`
     + `<div class="bs-tabs" hidden></div>`
     + `<div class="bs-find" role="search" hidden><input class="bs-find-text" spellcheck="false" autocomplete="off" placeholder="Find on page" aria-label="Find on page"><span class="bs-find-count" aria-live="polite"></span>`
     + `<button type="button" class="bs-icon" data-find="back" aria-label="Previous match" title="Previous match">${BS_ICONS.up}</button><button type="button" class="bs-icon" data-find="next" aria-label="Next match" title="Next match">${BS_ICONS.down}</button><button type="button" class="bs-icon" data-find="close" aria-label="Close find" title="Close (Esc)">${BS_ICONS.close}</button></div>`
@@ -1968,10 +1969,55 @@ function buildBrowserSplit(aside: HTMLElement) {
   const url = aside.querySelector<HTMLInputElement>(".bs-url")!;
   const own = async () => { if (!split.held) await takeSplit(); return Boolean(split.held); };
   const home = (on: boolean) => { split.home = on; showSplitPicture(aside); renderBrowserSplit(); };
+  // Where the browsers have been, under the bar as you type (pass 289, 6): this chat's pages and yours, then the model's in other chats.
+  // It sits above the page, which moves down for it, so the real page in the window never covers it.
+  const suggest = aside.querySelector<HTMLElement>(".bs-suggest")!;
+  type Row = { url: string; title: string; at: number; chat?: string };
+  let asked = 0;
+  const closeSuggest = () => { asked++; if (!suggest.hidden) { suggest.hidden = true; suggest.innerHTML = ""; placeSplitView(); } };
+  const showSuggest = (yours: Row[], others: Row[]) => {
+    const now = Date.now(), bare = (one: string) => one.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+    const row = (one: Row) => `<button type="button" class="bs-sug" role="option" data-url="${h(one.url)}" title="${h(one.url)}"><span class="bs-sug-url">${h(bare(one.url))}</span><span class="bs-sug-meta">${h([one.chat ? `“${one.chat}”` : one.title, visitedWhen(one.at, now)].filter(Boolean).join(" · "))}</span></button>`;
+    const html = yours.map(row).join("") + (others.length ? `<div class="bs-sug-label">Opened by the model in other chats</div>${others.map(row).join("")}` : "");
+    const was = suggest.hidden;
+    suggest.innerHTML = html; suggest.hidden = !html;
+    if (was !== suggest.hidden) placeSplitView();
+  };
+  const moveSuggest = (by: number) => {
+    const rows = [...suggest.querySelectorAll<HTMLElement>(".bs-sug")];
+    if (!rows.length) return;
+    const at = rows.findIndex((one) => one.classList.contains("on"));
+    rows[at]?.classList.remove("on");
+    const next = rows[(at + by + rows.length + (at < 0 && by < 0 ? 1 : 0)) % rows.length]!;
+    next.classList.add("on");
+    url.value = next.dataset.url!.replace(/^https:\/\//, "");
+  };
+  url.addEventListener("input", (event) => {
+    if (url.readOnly) return;
+    const typed = url.value, mine = ++asked, adding = (event as InputEvent).inputType?.startsWith("insert");
+    if (!typed.trim()) { closeSuggest(); return; }
+    void api<{ yours: Row[]; others: Row[] }>("browser-history", { q: typed }).then((got) => {
+      if (mine !== asked || document.activeElement !== url || url.value !== typed) return;
+      showSuggest(got.yours, got.others);
+      // The rest of a page you have been to, filled in and selected, so typing on replaces it.
+      const rest = adding && url.selectionEnd === typed.length ? completeAddress(typed, got.yours.map((one) => one.url)) : "";
+      if (rest) { url.value = typed + rest; url.setSelectionRange(typed.length, url.value.length); }
+    }).catch(() => {});
+  });
+  suggest.addEventListener("mousedown", (event) => event.preventDefault());
+  suggest.addEventListener("click", (event) => {
+    const one = (event.target as HTMLElement).closest<HTMLElement>(".bs-sug");
+    if (!one) return;
+    url.value = one.dataset.url!;
+    url.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
   url.addEventListener("keydown", async (event) => {
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !suggest.hidden) { event.preventDefault(); moveSuggest(event.key === "ArrowDown" ? 1 : -1); return; }
+    if (event.key === "Escape" && !suggest.hidden) { closeSuggest(); return; }
     if (event.key === "Escape") { url.blur(); if (split.home) home(false); else renderBrowserSplit(); return; }
     if (event.key !== "Enter" || url.readOnly || !url.value.trim()) return;
     event.preventDefault();
+    closeSuggest();
     const to = url.value.trim(), fresh = split.home;
     split.personAt = Date.now();
     url.blur();
@@ -1987,7 +2033,7 @@ function buildBrowserSplit(aside: HTMLElement) {
     if (!split.home) url.value = split.frame?.url ?? url.value;
     url.select();
   });
-  url.addEventListener("blur", () => renderBrowserSplit());
+  url.addEventListener("blur", () => { closeSuggest(); renderBrowserSplit(); });
   aside.querySelector<HTMLElement>(".bs-head")!.addEventListener("click", async (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-go]");
     if (!button || button.disabled) return;

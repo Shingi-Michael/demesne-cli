@@ -584,6 +584,11 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       if (outsideSignin(url)) { event.preventDefault(); outside(url); return; }
       if (!allowed(url)) { event.preventDefault(); blocked(url); }
     };
+    // Where the tab went, and its title once known, for the address bar's history (pass 289): yours while you hold the page.
+    const visited = () => { if (!tab.win.isDestroyed() && !tab.popup) write({ event: "visit", chat: chat.id, url: contents.getURL(), title: contents.getTitle(), by: chat.held ? "you" : "model" }); };
+    contents.on("did-navigate", visited);
+    contents.on("did-navigate-in-page", (_event, _url, main) => { if (main) visited(); });
+    contents.on("page-title-updated", visited);
     contents.on("did-navigate", (_event, url) => {
       tab.local = localAddress(url);
       watchNetwork(tab);

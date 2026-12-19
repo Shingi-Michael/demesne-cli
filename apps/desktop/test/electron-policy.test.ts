@@ -36,6 +36,8 @@ test("find and zoom keys pressed on the chat's page go to its bar", () => {
   const key = (k: string, more: Partial<{ meta: boolean; control: boolean; alt: boolean; shift: boolean; type: string }> = {}) => ({ type: "keyDown", key: k, meta: true, control: false, alt: false, shift: false, ...more });
   expect(browserKey(key("f"), true)).toBe("find");
   expect(browserKey(key("g"), true)).toBe("find-next");
+  expect(browserKey(key("l"), true)).toBe("address");
+  expect(browserKey(key("t"), true)).toBe("new-tab");
   expect(browserKey(key("G", { shift: true }), true)).toBe("find-back");
   expect(browserKey(key("="), true)).toBe("zoom-in");
   expect(browserKey(key("+", { shift: true }), true)).toBe("zoom-in");

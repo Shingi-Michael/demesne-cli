@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { downloadWords, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { downloadWords, pageRideMessage, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -119,4 +119,9 @@ test("a Google sign-in sent to your own browser says so in the bar, amber while 
   expect(outsideDoing({ site: "figma.com", state: "done", from: "Chrome" })).toEqual({ tone: "now", words: "Signed in to figma.com from Chrome" });
   expect(outsideDoing({ site: "figma.com", state: "failed", said: "No sign-in for figma.com in Chrome yet" })!.words).toBe("figma.com: No sign-in for figma.com in Chrome yet");
   expect(outsideDoing({ site: "youtube.com", state: "never" })!.tone).toBe("ask");
+});
+
+test("the page you opened yourself goes with your message, and says the model's browser is on it", () => {
+  expect(pageRideMessage({ url: "https://slowpour.co/pricing", title: " Slow Pour ·  Pricing " }, "page.png")).toBe("The page I have open in the browser beside this chat: “Slow Pour · Pricing” https://slowpour.co/pricing (the attached picture page.png shows it as I see it). Your browser tool is on this page: use read or text to look at it.");
+  expect(pageRideMessage({ url: "http://localhost:5173/", title: "" })).toBe("The page I have open in the browser beside this chat: http://localhost:5173/. Your browser tool is on this page: use read or text to look at it.");
 });

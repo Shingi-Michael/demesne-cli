@@ -276,6 +276,9 @@ export function browserKey(input: { type: string; key: string; meta: boolean; co
   if (key === "=" || key === "+") return "zoom-in";
   if (key === "-" || key === "_") return "zoom-out";
   if (key === "0" && !input.shift) return "zoom-reset";
+  // The address (⌘L) and a new tab (⌘T) are the browser's, as in any browser (pass 289).
+  if (key === "l" && !input.shift) return "address";
+  if (key === "t" && !input.shift) return "new-tab";
   return "";
 }
 /// Where the browser split says its page area is (the page's own pixels), as a place in the window

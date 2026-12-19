@@ -143,6 +143,22 @@ try {
   await split.waitFor({ state: "hidden" });
   assert.equal(await win.locator("#app.browser-split-on").count(), 0, "the chat has the window back");
   console.log("PASS: after the answer the page stays, and × gives the chat the whole window back.");
+  // ⌘L (Ctrl+L): you open the chat's browser yourself at its address; where you go rides with your next message (pass 289).
+  await win.locator("textarea").click();
+  await win.keyboard.press(process.platform === "darwin" ? "Meta+L" : "Control+L");
+  await split.waitFor();
+  await win.waitForFunction(() => document.activeElement?.classList.contains("bs-url"));
+  await win.keyboard.type("localhost:" + site.port + "/cart");
+  await win.keyboard.press("Enter");
+  await win.waitForFunction(() => /\/cart$/.test((document.querySelector<HTMLInputElement>("#browser-split .bs-url"))?.value ?? ""), undefined, { timeout: 10000 });
+  const chip = win.locator(".page-chip");
+  await win.waitForFunction(() => /Cart/.test(document.querySelector(".page-chip")?.textContent ?? ""), undefined, { timeout: 5000 });
+  assert.match(String(await chip.getAttribute("title")), /\/cart · this page goes with your message/);
+  await win.waitForFunction(() => Boolean(document.querySelector(".page-chip img")), undefined, { timeout: 6000 });
+  await win.screenshot({ path: join(output, "yours.png") });
+  await chip.click();
+  await chip.waitFor({ state: "detached" });
+  console.log("PASS: ⌘L opens the browser for you; the page you went to rides with your next message until you drop it.");
   assert.deepEqual(errors, []);
 } catch (error) {
   if (win) await win.screenshot({ path: join(output, "failure.png") }).catch(() => {});

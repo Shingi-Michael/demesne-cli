@@ -655,6 +655,8 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
         tab = addTab(chat, width, session);
       }
     }
+    // Yours before any page is open (⌘T): the next address you type opens the first tab.
+    if (action === "handover" && (!tab || tab.win.isDestroyed())) { chat.held = command.on === true; return { url: "", title: "", handover: chat.held }; }
     if (!tab || tab.win.isDestroyed()) return { error: "No page is open yet: start with action open." };
     const { win } = tab, contents = win.webContents;
     const js = <T>(code: string) => contents.executeJavaScript(code) as Promise<T>;
@@ -968,11 +970,12 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       }
       if (command.action === "close") { for (const tab of [...chat?.tabs.values() ?? []]) tab.win.destroy(); chats.delete(id); answer(command.id, { closed: true }); return; }
       if (!chat) {
-        if (command.action !== "open") { answer(command.id, { error: "No page is open yet: start with action open." }); return; }
+        // The model opens a chat's browser, or the person does (⌘T: handed to them before any page, pass 289).
+        if (command.action !== "open" && !(command.action === "handover" && command.on === true && command.fresh === true)) { answer(command.id, { error: "No page is open yet: start with action open." }); return; }
         chat = { sharp: sharpness(command.dpr), id, tabs: new Map(), active: 0, next: 1, held: false, queue: Promise.resolve(), used: Date.now(), profile: command.profile, downloads: typeof command.downloads === "string" && command.downloads ? command.downloads : null };
         chats.set(id, chat);
       }
-      if (command.action === "open" && typeof command.downloads === "string" && command.downloads) chat.downloads = command.downloads;
+      if ((command.action === "open" || command.fresh === true) && typeof command.downloads === "string" && command.downloads) chat.downloads = command.downloads;
       // The screen it is shown on, once known, decides how sharp its next tabs draw.
       if (command.action === "open" && command.dpr !== undefined) chat.sharp = sharpness(command.dpr);
       const mine = chat;
@@ -983,10 +986,16 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
   // A chat's browser left alone for 20 minutes closes, unless the person has it.
   { const timer = setInterval(() => { for (const [id, chat] of chats) if (!chat.held && Date.now() - chat.used > IDLE_MS) { for (const tab of [...chat.tabs.values()]) tab.win.destroy(); chats.delete(id); write({ event: "gone", chat: id }); } }, 60_000); timer.unref?.(); timers.push(timer); }
   /// Looking at the page, not using it (the app's own window only): find on it, zoom it. Neither takes it from the model.
-  async function view(id: string, command: { find?: unknown; back?: unknown; again?: unknown; stop?: unknown; zoom?: unknown }): Promise<Record<string, unknown>> {
+  async function view(id: string, command: { find?: unknown; back?: unknown; again?: unknown; stop?: unknown; zoom?: unknown; picture?: unknown }): Promise<Record<string, unknown>> {
     const tab = activeTab(chats.get(id));
     if (!tab || tab.win.isDestroyed()) return { error: "No page is open" };
     const contents = tab.win.webContents;
+    // A small picture of what shows, for the page that goes with your next message (pass 289).
+    if (command.picture === true) {
+      const image = await contents.capturePage().catch(() => null);
+      const small = image && !image.isEmpty() ? image.resize({ width: Math.min(640, image.getSize().width) }) : null;
+      return { url: contents.getURL(), title: contents.getTitle(), ...(small ? { picture: small.toPNG().toString("base64") } : {}) };
+    }
     if (command.zoom === "in" || command.zoom === "out" || command.zoom === "reset") {
       const zoom = nextZoom(contents.getZoomFactor(), command.zoom === "in" ? 1 : command.zoom === "out" ? -1 : 0);
       contents.setZoomFactor(zoom);

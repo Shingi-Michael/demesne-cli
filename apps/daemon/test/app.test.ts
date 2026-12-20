@@ -1641,6 +1641,41 @@ describe("Demesne daemon", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the running model is accepted without a catalog round-trip", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-test-"));
+    temporaryDirectories.push(directory);
+    let currentModel = "initial-model", currentReasoning: string | undefined, lists = 0;
+    const processor: TurnProcessor = {
+      providerId: "test-provider",
+      get modelId() { return currentModel; },
+      get reasoning() { return currentReasoning; },
+      // Only the running model is routed; anything else pays for a lookup the
+      // sleeping provider never answers.
+      availableModels() { return [{ id: currentModel, provider: "test-provider" }]; },
+      setModel(modelId: string, reasoning?: string) { currentModel = modelId; currentReasoning = reasoning; },
+      async listModels() { lists++; throw new Error("provider unreachable"); },
+      async *stream() { yield { type: "text_delta" as const, delta: "ok" }; },
+    };
+    const running = startApp(join(directory, "demesne.sqlite"), processor);
+    // Setting the model that already runs -- including only its thinking level
+    // -- is answered at once: no discovery, no "Unknown model" for the model
+    // that is serving.
+    expect(await jsonRequest<Record<string, string>>(running.url, "/v1/model", {
+      method: "POST",
+      body: JSON.stringify({ model: "initial-model", reasoning: "high" }),
+    })).toEqual({ status: "ok", model: "initial-model", reasoning: "high" });
+    expect(await jsonRequest<{ reasoning?: string }>(running.url, "/healthz")).toMatchObject({ model: "initial-model", reasoning: "high" });
+    expect(lists).toBe(0);
+    // A model that is not running still looks once, then gets a clear 400.
+    const other = await fetch(new URL("/v1/model", running.url), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "other/model" }),
+    });
+    expect(other.status).toBe(400);
+    expect(lists).toBe(1);
+  });
+
   test("a thinking level travels with the model choice and is reported", async () => {
     const directory = mkdtempSync(join(tmpdir(), "demesne-test-"));
     temporaryDirectories.push(directory);

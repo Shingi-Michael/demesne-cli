@@ -5,10 +5,11 @@ import { fixture, eventually } from "./fixture.ts";
 async function setup() {
   let model = "a", reasoning: string | undefined;
   const calls: string[] = [];
+  const counts = { lists: 0 };
   let hold: Promise<void> | undefined;
   const f = await fixture({
     providerId: "test", get modelId() { return model; }, get reasoning() { return reasoning; }, contextCapacity: 8000,
-    async listModels() { return ["a", "b", "c"].map(id => ({ id, provider: "test", contextWindow: 8000, reasoningLevels: ["low", "medium", "high"] })); },
+    async listModels() { counts.lists++; return ["a", "b", "c"].map(id => ({ id, provider: "test", contextWindow: 8000, reasoningLevels: ["low", "medium", "high"] })); },
     async setModel(id, effort) { calls.push(id); await hold; model = id; reasoning = effort; },
     async *stream() { yield { type: "finish", reason: "stop" }; },
   });
@@ -16,7 +17,7 @@ async function setup() {
   const b = (await f.client.createSession({ workspacePath: f.workspace, trustWorkspace: true })).session;
   const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a.id, headless: true, changed() {} });
   await host.connect();
-  return { ...f, host, a, b, calls, hold: (promise?: Promise<void>) => { hold = promise; }, close: async () => { host.dispose(); await f.close(); } };
+  return { ...f, host, a, b, calls, counts, hold: (promise?: Promise<void>) => { hold = promise; }, close: async () => { host.dispose(); await f.close(); } };
 }
 
 test("each chat restores its persisted model, including a new host opening it", async () => {
@@ -36,6 +37,29 @@ test("each chat restores its persisted model, including a new host opening it", 
     const reopened = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: f.a.id, headless: true, changed() {} });
     try { await reopened.connect(); expect(reopened.model.id).toBe("b"); expect(reopened.reasoning).toBe("high"); }
     finally { reopened.dispose(); }
+  } finally { await f.close(); }
+});
+
+test("opening a chat whose model already runs skips the catalog wait", async () => {
+  const f = await setup();
+  try {
+    // Bring the daemon up on model a at effort high; chat b saves both.
+    await f.host.handle("model", { id: "a", reasoning: "high", sessionId: f.a.id });
+    await f.client.updateSession(f.b.id, { preferredModel: "a", preferredReasoning: "high" });
+    const lists = f.counts.lists, activations = f.calls.length;
+    await f.host.select(f.b.id);
+    // Nothing to activate, so no catalog round-trip (a sleeping provider can
+    // hold one for seconds) and no re-activation either.
+    expect(f.counts.lists).toBe(lists);
+    expect(f.calls.length).toBe(activations);
+    expect(f.host.model.id).toBe("a");
+    expect(f.host.model.contextWindow).toBe(8000);
+    expect(f.host.reasoning).toBe("high");
+    // A chat whose saved effort differs still activates for real.
+    await f.client.updateSession(f.a.id, { preferredModel: "a", preferredReasoning: "low" });
+    await f.host.select(f.a.id);
+    expect(f.calls.length).toBe(activations + 1);
+    expect(f.host.reasoning).toBe("low");
   } finally { await f.close(); }
 });
 

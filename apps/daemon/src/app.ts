@@ -1766,6 +1766,14 @@ export function createDaemonApp(options: {
           return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (processor && typeof processor.setModel === "function") {
+          // The model already running needs no catalog check: it is served by
+          // definition, and checking can re-list a provider that takes
+          // seconds to answer -- or is asleep -- and then reject the very
+          // model that is up. Answering is switching: at once.
+          if (modelName === processor.modelId) {
+            processor.setModel(modelName, reasoning);
+            return json({ status: "ok", model: modelName, ...(processor.reasoning ? { reasoning: processor.reasoning } : {}) });
+          }
           // Opening a chat doesn't wait for model discovery, so a model a
           // provider does serve may not be routed yet: look once, then say
           // plainly what is available instead of failing the request.

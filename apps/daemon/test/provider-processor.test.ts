@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { OpenAICompatibleProvider, type ProviderAdapter, type ProviderRequest } from "@demesne/providers";
 import type { RuntimeProfileVerifier } from "../src/ollama-runtime.ts";
 import { ProviderTurnProcessor } from "../src/provider-processor.ts";
@@ -41,6 +41,66 @@ describe("ProviderTurnProcessor", () => {
     expect(() => processor.setModel("other")).toThrow("not allowed");
     expect(() => new ProviderTurnProcessor(provider, "other", {}, undefined, 8_192, ["optimized"]))
       .toThrow("not in DEMESNE_ALLOWED_MODELS");
+  });
+
+  test("a provider that just failed to list its models fails fast, then is asked again after the moment passes", async () => {
+    let calls = 0;
+    const provider: ProviderAdapter = {
+      id: "test-provider",
+      async listModels() { calls += 1; await Bun.sleep(100); throw new Error("The socket connection was closed unexpectedly"); },
+      async *stream() {},
+    };
+    const processor = new ProviderTurnProcessor(provider, "model");
+    await expect(processor.listModels()).rejects.toThrow("closed unexpectedly");
+    expect(calls).toBe(1);
+    // The next lookup answers with the remembered failure, not another wait.
+    let started = Date.now();
+    await expect(processor.listModels()).rejects.toThrow("closed unexpectedly");
+    expect(Date.now() - started).toBeLessThan(40);
+    expect(calls).toBe(1);
+    // Once the moment passes, the provider is asked again; a lookup that
+    // fails again is remembered from that moment. A provider that answers
+    // clears the memory, so a later failure is remembered afresh.
+    const realNow = Date.now();
+    const now = spyOn(Date, "now");
+    try {
+      now.mockReturnValue(realNow + 31_000);
+      await expect(processor.listModels()).rejects.toThrow("closed unexpectedly");
+      expect(calls).toBe(2);
+      now.mockReturnValue(realNow + 62_000);
+      provider.listModels = async () => { calls += 1; return [{ id: "model", provider: provider.id }]; };
+      expect(await processor.listModels()).toEqual([{ id: "model", provider: "test-provider" }]);
+    } finally { now.mockRestore(); }
+    provider.listModels = async () => { calls += 1; throw new Error("down again"); };
+    await expect(processor.listModels()).rejects.toThrow("down again");
+    const startedAgain = Date.now();
+    await expect(processor.listModels()).rejects.toThrow("down again");
+    expect(Date.now() - startedAgain).toBeLessThan(40);
+    expect(calls).toBe(4);
+  });
+
+  test("a lookup the caller abandoned is not the provider's failure", async () => {
+    let calls = 0;
+    const provider: ProviderAdapter = {
+      id: "test-provider",
+      async listModels(signal) {
+        calls += 1;
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 50);
+          signal?.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+        });
+        return [];
+      },
+      async *stream() {},
+    };
+    const processor = new ProviderTurnProcessor(provider, "model");
+    const controller = new AbortController();
+    const pending = processor.listModels(controller.signal);
+    controller.abort(new Error("the caller gave up"));
+    await expect(pending).rejects.toThrow("the caller gave up");
+    // Nothing about the provider was learned; the next lookup asks it.
+    await expect(processor.listModels()).resolves.toEqual([]);
+    expect(calls).toBe(2);
   });
 
   test("delegates messages, tools, and disabled thinking to the selected model", async () => {

@@ -528,7 +528,10 @@ export function browserTool(drive: BrowserDriver, pictures = new Map<string, num
         mkdirSync(dirname(csvPath), { recursive: true });
         const was = existsSync(csvPath);
         writeFileSync(csvPath, toCsv(columns, rows));
-        saved = { saved: `${relative(context.workspaceRoot!, csvPath)}: ${rows.length} rows, ${columns.length} columns${was ? " (replaced the file that was there)" : ""}` };
+        // csvPath sits under realpathSync(workspaceRoot) (csvTarget resolved it, so a
+        // symlinked project can't be written outside itself); name it against the same
+        // resolved root, or on a symlinked /var (macOS) it comes out absolute.
+        saved = { saved: `${relative(realpathSync(context.workspaceRoot!), csvPath)}: ${rows.length} rows, ${columns.length} columns${was ? " (replaced the file that was there)" : ""}` };
       }
       const report = { ...browserReport(action, reply), ...saved, ...(personUsed ? { person_used: "The person used this browser since your last step. The page may have changed and numbers from before may be gone: read it again before acting." } : {}) };
       const images: ImageOutput[] = typeof reply.png === "string" ? [{ data: Buffer.from(reply.png, "base64"), mimeType: "image/png", filename: `${BROWSER_PICTURE_PREFIX}page.png` }] : [];

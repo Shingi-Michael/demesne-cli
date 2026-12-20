@@ -349,6 +349,22 @@ test("extract reads a table as rows, and save writes every row as a CSV file in 
   rmSync(project, { recursive: true, force: true });
 });
 
+test("save names the CSV inside the project even when the project path is a symlink", async () => {
+  const root = mkdtempSync(join(tmpdir(), "demesne-symlink-"));
+  const project = join(root, "project");
+  mkdirSync(project);
+  const through = join(root, "through-link");
+  symlinkSync(project, through);
+  const { tool } = fake({ url: "u", title: "t", extracted: { kind: "table", name: "Plans", columns: ["Plan", "Monthly"], rows: [["Plan 1", "£1"], ["Plan 2", "£2"]], total: 2 } });
+  // The project is named by its symlink and the file is written under the
+  // real directory: the report must name it inside the project, not as an
+  // escape out of the symlinked name (relative() across the two roots).
+  const report = (await run(tool, { action: "extract", ref: "Plans", save: "data/plans" }, { ...(context() as object), workspaceRoot: through } as never)).report as Record<string, any>;
+  expect(report.saved).toBe("data/plans.csv: 2 rows, 2 columns");
+  expect(readFileSync(join(project, "data", "plans.csv"), "utf8")).toContain("Plan 1");
+  rmSync(root, { recursive: true, force: true });
+});
+
 test("a CSV quotes what needs it and keeps formulas as text; save stays inside the project", () => {
   expect(toCsv(["a", "b"], [["1,5", 'say "hi"'], ["=SUM(A1)", "-4.5"], ["+cmd", "line\nbreak"]])).toBe('a,b\r\n"1,5","say ""hi"""\r\n"\'=SUM(A1)",-4.5\r\n"\'+cmd","line\nbreak"\r\n');
   const project = mkdtempSync(join(tmpdir(), "demesne-extract-"));

@@ -1004,6 +1004,23 @@ export class WorkspaceHost {
       }
       // A saved agent chat (agent-cli.ts) runs its tool, not a model.
       if (id.startsWith("agent:")) return;
+      if (restoring && this.activatedModel?.id === id && reasoning != null && reasoning === this.activatedModel.reasoning) {
+        // The daemon already runs exactly this chat's model at this effort:
+        // there is nothing to activate, and waiting for provider catalogs
+        // here would hold the chat -- and the first message behind it -- for
+        // as long as a sleeping provider takes to answer. Health is fast and
+        // describes what runs, so the picker keeps its detail without a list.
+        const health = await this.client.health().catch(() => null);
+        if (health && health.model.split("/").at(-1) === id.split("/").at(-1)) {
+          if (!stale() && selected === this.current) {
+            this.model = { id, provider: health.provider, ...(health.contextCapacity ? { contextWindow: health.contextCapacity } : {}) };
+            this.reasoning = reasoning;
+            this.publish();
+          }
+          return;
+        }
+        // The daemon moved while this chat was opening: take the long road.
+      }
       const models = await this.models().catch(() => []);
       if (stale()) return;
       let model = models.find(model => model.id === id) ?? (this.model.id === id ? this.model : { id, provider: "" });

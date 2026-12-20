@@ -12,6 +12,13 @@ import type { InferenceOverrides, StreamOptions, TurnInference, TurnProcessor } 
 
 type ProviderRequestDefaults = Pick<ProviderRequest, "maxOutputTokens" | "temperature" | "seed" | "reasoningLevel">;
 
+/// A provider that just failed to list its models (a machine behind a tunnel
+/// that's off, a key that was signed out) is remembered for this long: the
+/// next lookup fails straight away instead of waiting for the same failure
+/// again. After the window the provider is asked once more, so one that comes
+/// back is found. Only the lookup is remembered; sending never is.
+const LIST_MODELS_MEMORY_MS = 30_000;
+
 export class ProviderTurnProcessor implements TurnProcessor {
   readonly providerId: string;
   private currentModelId: string;
@@ -20,6 +27,7 @@ export class ProviderTurnProcessor implements TurnProcessor {
   private readonly discoveredModels = new Map<string, ModelDescriptor>();
   private readonly discoveredContextCapacities = new Map<string, number>();
   private readonly allowedModelIds: ReadonlySet<string> | undefined;
+  private listModelsFailed: { at: number; error: unknown } | null = null;
 
   constructor(
     private readonly provider: ProviderAdapter,
@@ -90,7 +98,18 @@ export class ProviderTurnProcessor implements TurnProcessor {
   }
 
   async listModels(signal?: AbortSignal) {
-    const discovered = await this.provider.listModels(signal);
+    const remembered = this.listModelsFailed;
+    if (remembered && Date.now() - remembered.at < LIST_MODELS_MEMORY_MS) throw remembered.error;
+    let discovered;
+    try {
+      discovered = await this.provider.listModels(signal);
+    } catch (error) {
+      // A caller that gave up (its own timeout) says nothing about the
+      // provider; only the provider's own failure is remembered.
+      if (!signal?.aborted) this.listModelsFailed = { at: Date.now(), error };
+      throw error;
+    }
+    this.listModelsFailed = null;
     const models = this.allowedModelIds
       ? discovered.filter((model) => this.allowedModelIds!.has(model.id))
       : discovered;

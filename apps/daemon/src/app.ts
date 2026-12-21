@@ -111,6 +111,7 @@ import { RouteBook } from "./subagent-route.ts";
 import { AgentChoice, type AgentMode } from "./agent-choice.ts";
 import { Handoffs } from "./handoff.ts";
 import { AGENT_MODEL_PREFIX, AgentCli, agentIdOf, harnessOf, type AgentCliOptions, type AgentId } from "./agent-cli.ts";
+import { OpencodeCli, opencodeOf, type OpencodeCliOptions } from "./opencode-cli.ts";
 import { HeartbeatBridge, HeartbeatClient, heartbeatEnabled, heartbeatSocketPath, heartbeatTool } from "./heartbeat.ts";
 import { imageGenerationTool } from "./image-generation.ts";
 import { CHANGING_STEPS, captureWindowTool, windowCaptureSupported, type WindowCaptureDependencies } from "./window-capture.ts";
@@ -194,6 +195,8 @@ export function createDaemonApp(options: {
   heartbeat?: HeartbeatConfig;
   /// How agent tools are found and started (tests swap in fakes).
   agentCli?: AgentCliOptions;
+  /// OpenCode's models in the picker (opencode-cli.ts).
+  opencodeCli?: OpencodeCliOptions;
   /// A stand-in for the system's window capture, so a check can run where windows can't be pictured.
   windowCapture?: WindowCaptureDependencies;
   /// Folders outside any project that the assistant may read, by name.
@@ -505,6 +508,8 @@ export function createDaemonApp(options: {
     run: (turnId, name, args, signal) => engine.runBridged(turnId, name, args, signal),
   }, options.selfUrl) : null;
   const agentCli = new AgentCli(dirname(options.databasePath), { ...options.agentCli, ...(bridge ? { bridge: (chatId: string) => bridge.forChat(chatId) } : {}) });
+  // Tests see OpenCode only when they hand it in, as with the agent tools.
+  const opencodeCli = new OpencodeCli(dirname(options.databasePath), options.opencodeCli ?? (process.env.NODE_ENV === "test" ? { which: () => null } : {}));
   // Hand-offs (handoff.ts): a change one of your agent tools makes in its
   // own worktree, beside threads', until you bring it in or discard it.
   const subagentBook = new RouteBook(join(dirname(options.databasePath), "subagent-route.json"));
@@ -777,6 +782,9 @@ export function createDaemonApp(options: {
       if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Agents, or pick another model.`);
       return harness;
     }
+    // One of OpenCode's models runs OpenCode.
+    const opencode = opencodeCli.inference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
+    if (opencode) return opencode;
     if (!options.assistantModel || sessionId !== assistantChat.existing()) {
       const hasPreference = session?.preferredModel || session?.preferredReasoning;
       return snapshotTurnInference(processor, thinkingEnabled, hasPreference ? {
@@ -1170,8 +1178,9 @@ export function createDaemonApp(options: {
       if (request.method === "GET" && url.pathname === "/v1/models") {
         try {
           // Claude Code's and Antigravity's models (pass 281) list after the providers'.
-          const harness = await agentCli.harnessModelsSoon((id) => agentChoice.allows(id));
-          return json({ models: [...await processor.listModels(request.signal), ...harness] });
+          // OpenCode's after them.
+          const [harness, opencode] = await Promise.all([agentCli.harnessModelsSoon((id) => agentChoice.allows(id)), opencodeCli.models()]);
+          return json({ models: [...await processor.listModels(request.signal), ...harness, ...opencode] });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Model discovery failed";
           return apiError("provider_error", message, 502);
@@ -1545,6 +1554,10 @@ export function createDaemonApp(options: {
         // providers' own selection stays as it is.
         if (harnessOf(modelName)) {
           if (!(await agentCli.harnessModelsSoon()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
+          return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
+        }
+        if (opencodeOf(modelName)) {
+          if (!(await opencodeCli.models()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. OpenCode isn't installed here, or doesn't list it.`, 400);
           return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (processor && typeof processor.setModel === "function") {

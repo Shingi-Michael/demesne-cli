@@ -20,13 +20,13 @@ flowchart LR
 
 The [workspace host](../apps/desktop/workspace/host.ts) owns the authenticated client, local UI state, config writes, and browser opening; the [desktop host](../apps/desktop/host.ts) runs it beside the window. The web page has no Node API, daemon token, or unrestricted network access.
 
-The [daemon](../apps/daemon/src/app.ts) owns turns and background commands. Closing the UI does not stop daemon-owned coding work. Drive's orchestration loop is client-owned; its journal is saved, and a running mission carries on in a background host when the window closes ([below](#desktop-process-boundary)). The [store](../packages/storage/src/index.ts) marks interrupted daemon work on restart instead of replaying side effects.
+The [daemon](../apps/daemon/src/app.ts) owns turns, threads and background commands. Closing the UI does not stop daemon-owned coding work. The [store](../packages/storage/src/index.ts) marks interrupted daemon work on restart instead of replaying side effects.
 
 ## Desktop process boundary
 
-The [Electron desktop app](desktop.md) displays the [workspace UI](../apps/desktop/workspace/README.md) in bundled Chromium. Its main process supplies native project selection, clipboard and external opening. The existing compiled Bun host owns the authenticated daemon client and Drive controller. Public state and named actions cross private process pipes and a context-isolated preload bridge. IPC validates the main frame and local `demesne://app` origin. The sandboxed renderer has no Node integration or credentials; remote navigation, new windows and embedded webviews are denied.
+The [Electron desktop app](desktop.md) displays the [workspace UI](../apps/desktop/workspace/README.md) in bundled Chromium. Its main process supplies native project selection, clipboard and external opening. The compiled Bun host owns the authenticated daemon client and local UI state. Public state and named actions cross private process pipes and a context-isolated preload bridge. IPC validates the main frame and local `demesne://app` origin. The sandboxed renderer has no Node integration or credentials; remote navigation, new windows and embedded webviews are denied.
 
-Quitting ends its UI host; closing the window on macOS hides it. A running Drive mission is handed to a detached host process with no window, which resumes it and exits once it settles; reopening the project stops that process and resumes the mission in the window ([Drive keeps working](agent-drive.md#drive-keeps-working-when-you-close-the-window)). Daemon-owned turns continue, and the project/session can be reopened. See the [desktop implementation](../apps/desktop/README.md#process-boundary).
+Quitting ends its UI host; closing the window on macOS hides it. Daemon-owned turns and threads continue, and the project/session can be reopened. See the [desktop implementation](../apps/desktop/README.md#process-boundary).
 
 ## One coding turn
 
@@ -51,7 +51,7 @@ flowchart TD
 
 The [engine](../apps/daemon/src/engine.ts) executes tools only after validating response completion. Context compaction, tool allowances, and request timeouts remain separate controls. File evidence, approvals, check outcomes, and usage are journaled with their original turn attribution.
 
-[Subagents](subagents.md) have separate transcripts and restricted tools. Their requests use the selected provider's scheduler. [Drive](agent-drive.md) is another planning context; it submits and inspects coding work rather than receiving the coder's complete internal context.
+[Subagents](subagents.md) have separate transcripts and restricted tools. Their requests use the selected provider's scheduler. [Threads](threads.md) are separate chats, each in its own worktree and branch, that report back to the chat that started them.
 
 ## Providers and authentication
 
@@ -115,8 +115,8 @@ All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whos
 | Live events | `GET /v1/events` with session and event cursor |
 | Questions, permissions and trust | `POST /v1/questions/:id` ([questions](questions.md)), `POST /v1/permissions/:id`, `GET /v1/permissions/asks?workspace=`, `GET /v1/trusted`, `POST /v1/trusted/forget` |
 | Images | `GET /v1/sessions/:id/input-capabilities`, `POST /v1/sessions/:id/attachments`, `GET /v1/sessions/:id/artifacts[/:artifactId[/content]]`, `POST /v1/sessions/:id/artifacts/import` ([images](images.md#http-contract)) |
-| Drive | `POST /v1/drive/next`, `POST /v1/drive/alerts`, `POST /v1/drive/decide`, `POST /v1/sessions/:id/drive/facts`, `POST /v1/drive/check-in/cancel`, `GET/POST /v1/drive/fixes`, `GET /v1/drive/fixes/:fixId/changes`, `POST /v1/drive/fixes/:fixId/finish`, `/apply`, `/pr`, `/discard`, `/start`, `/retry`, `GET/POST /v1/drive/away`, `POST /v1/drive/away/stop`, `GET/POST /v1/drive/auto` |
-| Threads and hand-offs | `GET /v1/threads?from=`, `GET/POST /v1/handoffs/:handoffId` |
+| Breakage alerts | `POST /v1/breakage/alerts` ([breakage signals](../apps/daemon/src/breakage-signals.ts)) |
+| Threads and hand-offs | `GET /v1/threads?from=`, `GET /v1/jobs/:id/changes`, `POST /v1/jobs/:id/apply`, `/pr`, `/discard`, `/start`, `/retry`, `GET/POST /v1/handoffs/:handoffId` |
 | Memory | `POST /v1/memory/forget` |
 | Routines and assistant | `GET/POST /v1/routines` (`{text, workspace, assistant}`: one sentence, when then what), `PATCH/DELETE /v1/routines/:routineId` (`{on}`), kept in `routines.json` in the data directory; `GET/POST /v1/assistant` |
 | Agents and Heartbeat | `GET/POST /v1/agent-choice`, `GET /v1/agents?workspace=`, `POST /v1/agents/open`, `GET /v1/heartbeat/agents` |
@@ -139,10 +139,10 @@ The default data directory is `~/.demesne`, overridden by `data_dir` or `DEMESNE
 | Daemon token, PID, log and lock | Data directory |
 | ChatGPT tokens and issued registrations | `auth/chatgpt.json` |
 | Codex tokens | `auth/codex.json` |
-| Drive journals, project memory and dismissals | `drive/` |
-| Daemon proposal cache | `drive-next/` |
-| Trusted folders, Drive-on-its-own switches, agent on/off, agent tool sessions | `trusted-workspaces.json`, `drive-auto.json`, `agent-choice.json`, `agent-sessions.json` |
+| Thread and worktree jobs | `worktree-jobs.json` |
+| Breakage alert vetoes | `breakage-vetoes.json` |
+| Trusted folders, agent on/off, agent tool sessions | `trusted-workspaces.json`, `agent-choice.json`, `agent-sessions.json` |
 | The Today feed | `socials.json` |
 | Desktop project/session preferences | `desktop-ui.json` |
 
-The desktop host exits cleanly on EOF or quit and disposes its client streams and Drive without stopping the daemon. See the [desktop implementation](../apps/desktop/README.md#process-boundary) and [troubleshooting](troubleshooting.md).
+The desktop host exits cleanly on EOF or quit and disposes its client streams without stopping the daemon. See the [desktop implementation](../apps/desktop/README.md#process-boundary) and [troubleshooting](troubleshooting.md).

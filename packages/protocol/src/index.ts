@@ -1,6 +1,7 @@
 import type { FoundryStage } from "./foundry-stage.ts";
 export const PROTOCOL_VERSION = 1 as const;
-export * from "./drive.ts";
+export * from "./breakage.ts";
+export * from "./worktree-jobs.ts";
 export * from "./panels.ts";
 export * from "./plan-limits.ts";
 export * from "./file-preview.ts";
@@ -240,8 +241,8 @@ export interface WorkspaceFileText extends WorkspaceFileStatus { content: string
 /// Opaque Responses items, retained for stateless tool and reasoning continuity.
 export interface ResponsesState { accountId: string; model: string; output: Record<string, unknown>[] }
 
-/// Something that changed in a chat (plan mode, who approves, what Drive is
-/// doing), told to the model with the message it came with. It is kept with
+/// Something that changed in a chat (plan mode, who approves, whether anyone
+/// is at the window), told to the model with the message it came with. It is kept with
 /// that message and sent after its text every time, so the start of the chat
 /// never has to change (apps/daemon/src/chat-notes.ts).
 export interface ChatNote { kind: string; text: string }
@@ -452,7 +453,7 @@ export interface Turn {
   /// Read-only planning turn: write and execution tools are not offered.
   planOnly?: boolean;
   kind?: "compaction" | "themefy";
-  /// Drive wrote this request to its coder; the person didn't type it.
+  /// Written by an old Drive mission; kept for stored turns.
   fromDrive?: boolean;
   /// A routine asked this in the assistant's chat: the routine's name.
   fromRoutine?: string;
@@ -510,7 +511,7 @@ export interface CompactSessionRequest {
 }
 
 /// ask: you approve each edit or command; deny: anything needing approval is
-/// refused; allow: approved without asking (Drive's coder turns), except
+/// refused; allow: approved without asking (auto and routine turns), except
 /// commands that publish beyond this machine, which still ask.
 export type PermissionMode = "ask" | "deny" | "allow";
 export type PermissionDecision = "allow_once" | "allow_session" | "allow_always" | "deny";
@@ -539,7 +540,7 @@ export interface PendingPermissionSnapshot {
 }
 
 /// How often this project asked, this week against the week before.
-/// The folders you trust (GET /v1/trusted), without Drive's own worktrees.
+/// The folders you trust (GET /v1/trusted), without thread worktrees.
 export interface TrustedResponse {
   trusted: string[];
 }
@@ -759,7 +760,7 @@ export interface SubmitTurnRequest {
   permissionMode?: PermissionMode;
   thinkingEnabled?: boolean;
   planOnly?: boolean;
-  /// Drive is sending this request to its coder.
+  /// An old Drive mission is sending this request; kept for clients.
   fromDrive?: boolean;
 }
 
@@ -1233,14 +1234,8 @@ function lineEndingLength(value: string, index: number, final: boolean): number 
   return 0;
 }
 
-export * from "./drive-tasks.ts";
-
-export * from "./drive-review.ts";
-
-
 export * from "./next-prompt.ts";
 export * from "./heartbeat-mail.ts";
-export * from "./drive-report.ts";
 export * from "./thread-report.ts";
 export * from "./thread-note.ts";
 export * from "./foundry-try.ts";

@@ -18,12 +18,12 @@ describe("notes on a mockup (pass 233 A, pinned where you point in pass 242 A)",
 
   test("the tag's name is the part's own short words, then what it is", () => {
     expect(partName(part({ tag: "button", text: "Save" }))).toBe("Save button");
-    expect(partName(part({ tag: "button", label: "Pin Drive picks", text: "📌" }))).toBe("Pin Drive picks button");
+    expect(partName(part({ tag: "button", label: "Pin Fix sidebar", text: "📌" }))).toBe("Pin Fix sidebar button");
     expect(partName(part({ tag: "div", cls: "card", heading: "Overdue", text: "Overdue 12 invoices £4,200", kids: 3 }))).toBe("Overdue card");
     // A piece that holds several things is never named by all the words inside it.
     expect(partName(part({ tag: "nav", cls: "tabs", text: "All Open Paid Overdue", kids: 4 }))).toBe("Bar");
     expect(partName(part({ tag: "div", role: "tablist", text: "All Open Paid", kids: 3 }))).toBe("Tabs");
-    expect(partName(part({ tag: "div", cls: "r", heading: "Drive picks", text: "Drive picks 📌", kids: 2 }))).toBe("Drive picks");
+    expect(partName(part({ tag: "div", cls: "r", heading: "Fix sidebar", text: "Fix sidebar 📌", kids: 2 }))).toBe("Fix sidebar");
     expect(partName(part({ tag: "h3", text: "Pinned" }))).toBe("Pinned heading");
     expect(partName(part({ tag: "p", text: "Orders, beans and what is running low this week" }))).toBe("“Orders, beans and what…”");
     expect(partName(part({ tag: "div" }))).toBe("Part");

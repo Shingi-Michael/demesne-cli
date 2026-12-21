@@ -4,7 +4,7 @@
 /// it holds, and groups of rows on a hairline ring. Each row is a title, one
 /// quiet line and its control on the right: a switch, words that unfold in
 /// place, a number you type, or a link. Nothing opens a menu.
-import { DEFAULT_DRIVE_LIMITS, PLAN_LIMIT_AMBER, PLAN_LIMIT_DRIVE_PAUSE, planWindows, type ModelScore, type NearbyAgent, type PlanLimits } from "@demesne/protocol";
+import { PLAN_LIMIT_AMBER, planWindows, type ModelScore, type NearbyAgent, type PlanLimits } from "@demesne/protocol";
 import type { ChatsPageChat } from "./chats-page.ts";
 import { HOME_SKIES, PIECES, type HomeSky } from "./milkyway.ts";
 
@@ -18,9 +18,6 @@ const btn = (action: string, label: string, data: Record<string, unknown> = {}, 
 export const SETTINGS_KEYS: Record<string, { kind: "int" | "text" | "bool"; max?: number; clear?: boolean; restart?: boolean }> = {
   "agent.max_model_rounds": { kind: "int", max: 10_000, clear: true, restart: true },
   "agent.max_tool_calls": { kind: "int", max: 100_000, clear: true, restart: true },
-  "drive.max_active_minutes": { kind: "int", max: 24 * 60, clear: true },
-  "drive.max_tokens": { kind: "int", max: 100_000_000, clear: true },
-  "drive.max_tasks": { kind: "int", max: 64, clear: true },
   "images.model": { kind: "text", restart: true },
   "heartbeat.enabled": { kind: "bool", restart: true },
 };
@@ -39,7 +36,6 @@ export interface SettingsInfo {
   /// Which agents may work, and where; null when the daemon can't say.
   agents?: { off: boolean; agents: { id: string; name: string; mode: "every" | "some" | "off"; projects: string[]; runs?: AgentRuns }[] } | null;
   agent: { maxModelRounds: number; maxToolCalls: number };
-  drive: { maxActiveMinutes: number; maxTokens: number; maxTasks: number };
   /// Null when no image service is set up.
   images: { model: string | null } | null;
   heartbeat: boolean;
@@ -48,7 +44,7 @@ export interface SettingsInfo {
   restart: string[];
 }
 
-export type SettingsSection = "overview" | "general" | "notifications" | "appearance" | "keys" | "archived" | "usage" | "permissions" | "drive" | "models" | "agents" | "providers" | "connectors" | "browser" | "heartbeat" | "data";
+export type SettingsSection = "overview" | "general" | "notifications" | "appearance" | "keys" | "archived" | "usage" | "permissions" | "models" | "agents" | "providers" | "connectors" | "browser" | "heartbeat" | "data";
 const icon = (path: string) => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true">${path}</svg>`;
 /// Settings › the list: Overview, then the pages in four groups. A section
 /// that lives inside another page (Heartbeat, on Connections) keeps its id,
@@ -67,7 +63,6 @@ export const SETTINGS_GROUPS: [string, [SettingsSection, string, string][]][] = 
     ["providers", "Accounts", '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1-3.5 3.8-5 7-5s6 1.5 7 5"/>'],
     ["agents", "Agents", '<circle cx="9" cy="9" r="3.5"/><circle cx="16.5" cy="10.5" r="2.5"/><path d="M3 19c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5M15 15.2c2.6-.3 4.8.9 5.5 3.3"/>'],
     ["permissions", "Permissions", '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/>'],
-    ["drive", "Drive", '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'],
   ]],
   ["Integrations", [
     ["connectors", "Connections", '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>'],
@@ -83,35 +78,34 @@ export const SETTINGS_GROUPS: [string, [SettingsSection, string, string][]][] = 
 /// the page, its summary card, its row in the list and its switches.
 export const PAGE_TONES: Record<SettingsSection, string> = {
   overview: "#c9d2f5", general: "#9fb4c8", notifications: "#ef8b8b", appearance: "#b79cf0", keys: "#9fb4c8",
-  models: "#7eaef0", providers: "#71c994", agents: "#c9d2f5", permissions: "#e7b96a", drive: "#5fb0c8",
+  models: "#7eaef0", providers: "#71c994", agents: "#c9d2f5", permissions: "#e7b96a",
   connectors: "#a488ee", browser: "#9fb4c8", heartbeat: "#a488ee", usage: "#71c994", archived: "#7eaef0", data: "#9fb4c8",
 };
 export const SETTINGS_HOME: Partial<Record<SettingsSection, SettingsSection>> = { heartbeat: "connectors", models: "data" };
 /// The page a section is drawn on.
 export const settingsHome = (id: SettingsSection): SettingsSection => SETTINGS_HOME[id] ?? id;
 export const SETTINGS_ORDER = SETTINGS_GROUPS.flatMap(([, items]) => items.map(([id]) => id));
-const ALL_SECTIONS: SettingsSection[] = ["overview", "general", "notifications", "appearance", "keys", "archived", "usage", "permissions", "drive", "models", "agents", "providers", "connectors", "browser", "heartbeat", "data"];
+const ALL_SECTIONS: SettingsSection[] = ["overview", "general", "notifications", "appearance", "keys", "archived", "usage", "permissions", "models", "agents", "providers", "connectors", "browser", "heartbeat", "data"];
 export const isSettingsSection = (value: unknown): value is SettingsSection => ALL_SECTIONS.includes(value as SettingsSection);
 
 /// Native desktop notifications, each kind with its own switch.
-export type NotifyKind = "wait" | "error" | "drive" | "done" | "social";
+export type NotifyKind = "wait" | "error" | "done" | "social";
 export const NOTIFY_KINDS: [NotifyKind, string, string][] = [
   ["wait", "A chat waits on you", "An approval or a question"],
   ["error", "A chat stops with an error", "The model or a tool failed and the turn ended"],
-  ["drive", "Drive has a branch ready", "A fix or an idea it worked on, waiting for your review"],
   ["done", "A chat finishes", "Every answer that ends while you look elsewhere"],
   ["social", "An agent answers you on Today", "A reply to your comment or post, or an agent naming you"],
 ];
 /// Reads the saved switches; the older single choice (When it needs you,
 /// Always, Never) carries over.
 export function notifyKinds(saved: string | null, old: string | null): Record<NotifyKind, boolean> {
-  const needs = { wait: true, error: true, drive: true, done: true, social: true };
+  const needs = { wait: true, error: true, done: true, social: true };
   try {
     const parsed = saved ? JSON.parse(saved) as Record<string, unknown> : null;
     if (parsed && typeof parsed === "object") return Object.fromEntries(NOTIFY_KINDS.map(([kind]) => [kind, typeof parsed[kind] === "boolean" ? parsed[kind] : needs[kind]])) as Record<NotifyKind, boolean>;
   } catch {}
-  if (old === "always") return { wait: true, error: true, drive: true, done: true, social: true };
-  if (old === "never") return { wait: false, error: false, drive: false, done: false, social: false };
+  if (old === "always") return { wait: true, error: true, done: true, social: true };
+  if (old === "never") return { wait: false, error: false, done: false, social: false };
   return needs;
 }
 
@@ -191,7 +185,6 @@ export interface SettingsView {
   usage: ModelScore[] | null;
   modelWords: (model: { id: string; displayName?: string }) => string;
   permissions: { mode: "ask" | "edits" | "plan" | "auto" | null; asks: { thisWeek: number; lastWeek: number } | null };
-  drive: { project: string; auto: { on: boolean; quietMinutes: number; perDay: number; usedToday: number } | null };
   model: { words: string; provider: string; reasoning: string; chatgpt: string | null };
   providers: { items: { key: string; label: string; detail: string; status: string; active?: boolean; kind?: string; endpoint?: string; model?: string }[]; signingIn: string | null; message: string | null };
   connectors: { servers: { name: string; state: "starting" | "ready" | "failed"; tools: number }[]; heartbeat: boolean };
@@ -287,7 +280,7 @@ function shortcuts(mac: boolean): Group[] {
   const cmd = mac ? "⌘" : "Ctrl+", alt = mac ? "⌥" : "Alt+";
   const row = (title: string, keys: string, line = ""): SettingsRow => ({ title, line, control: `<span class="st-keys">${kbd(keys)}</span>`, keywords: "shortcut key" });
   return [
-    { name: "Anywhere", rows: [row("New chat", `${cmd}N`), row("Search chats", `${cmd}K`), row("Open a folder", `${cmd}O`), row("Settings", `${cmd},`), row("Next and previous chat", "Ctrl+Tab Ctrl+⇧Tab"), row("Drive", `${alt}J`, "Its line, or its ideas"), row("Text size", `${cmd}+ ${cmd}− ${cmd}0`), row("Undo a delete", `${cmd}Z`)] },
+    { name: "Anywhere", rows: [row("New chat", `${cmd}N`), row("Search chats", `${cmd}K`), row("Open a folder", `${cmd}O`), row("Settings", `${cmd},`), row("Next and previous chat", "Ctrl+Tab Ctrl+⇧Tab"), row("Text size", `${cmd}+ ${cmd}− ${cmd}0`), row("Undo a delete", `${cmd}Z`)] },
     { name: "On a tab", rows: [row("Move focus between tabs", "← → Home End", "Enter or Space opens the focused chat; Tab leaves the tab strip")] },
     { name: "In the composer", rows: [row("Send", "↵"), row("Steer the turn that is running", "↵", "Delivered after its next step"), row("Queue for after it", `${alt}↵`), row("Change mode", `${alt}M`, "Ask, Accept edits, Plan, Auto"), row("Commands", "/"), row("Files", "@"), row("Accept a suggestion", "Tab", `When the empty composer shows a suggested prompt; ${alt}→ works too`), row("Complete a command or file", "Tab", "While its suggestions are open; Shift+Tab moves focus backward"), row("Where a new chat lives", `${alt}P`, "On Home")] },
     { name: "Answering", rows: [row("Pick a choice", "1 9", "On a question or an approval"), row("Close a page or a sheet", "Esc")] },
@@ -356,8 +349,8 @@ function pages(view: SettingsView): Page[] {
       { title: "Open on", line: "Where the window lands when you open Demesne", control: segments([["Home", view.general.openOn === "home", "settings-local", { key: "openOn", value: "home" }], ["Last chat", view.general.openOn === "last", "settings-local", { key: "openOn", value: "last" }]], "Open on"), keywords: "launch start home last chat" },
     ] },
     { name: "While it works", rows: [
-      ...(view.desktop ? [{ title: "Keep this computer awake while something runs", line: "A chat's turn or a Drive run; the display may still sleep", control: toggle(view.general.awake, "settings-local", { key: "awake", value: !view.general.awake }, "Keep this computer awake"), keywords: "sleep awake power battery" }] : []),
-    ], hint: "Closing the window leaves the daemon running, so Drive, routines and mail carry on." },
+      ...(view.desktop ? [{ title: "Keep this computer awake while something runs", line: "A chat's turn or a check; the display may still sleep", control: toggle(view.general.awake, "settings-local", { key: "awake", value: !view.general.awake }, "Keep this computer awake"), keywords: "sleep awake power battery" }] : []),
+    ], hint: "Closing the window leaves the daemon running, so routines and mail carry on." },
     ...(view.general.updates ? [{ name: "Updates", rows: [
       { title: "Update Demesne by itself", line: view.general.updates.line, control: toggle(view.general.updates.on, "settings-local", { key: "updates", value: !view.general.updates.on }, "Update Demesne by itself"), keywords: "update upgrade version release download restart" },
       { title: view.general.updates.check.title, line: view.general.updates.check.line, tone: view.general.updates.check.tone, control: view.general.updates.check.can ? link("update-check", "Check now") : "", keywords: "update check now version newest latest" },
@@ -390,27 +383,16 @@ function pages(view: SettingsView): Page[] {
   ] });
   const scores = (view.usage ?? []).filter((score) => score.turns > 0).sort((a, b) => b.turns - a.turns);
   const most = Math.max(1, ...scores.map((score) => score.turns));
-  const runs = scores.reduce((sum, score) => sum + score.driveRuns, 0), landed = scores.reduce((sum, score) => sum + score.driveLanded, 0);
   out.push({ id: "usage", title: "Usage", sub: "The last 30 days, counted from your own chats on this computer, and what your plan has left.", html: usageTop(view, scores), groups: [
     { name: "Turns by model", right: scores.length ? ((n) => `${n} turn${n === 1 ? "" : "s"}`)(scores.reduce((sum, score) => sum + score.turns, 0)) : "", rows: view.usage === null ? [{ title: "Counting…" }] : scores.length ? scores.map((score) => {
       const ended = score.finished + score.failed;
       return { title: view.modelWords({ id: score.model }), line: [`${score.provider}`, `${score.turns} ${score.turns === 1 ? "turn" : "turns"}`, ended ? `${Math.round((score.finished / ended) * 100)}% finished` : "", score.tokensPerSecond ? `${Math.round(score.tokensPerSecond)} tok/s` : ""].filter(Boolean).join(" · "), control: `<span class="st-bar" aria-hidden="true"><i style="width:${Math.max(3, Math.round((score.turns / most) * 100))}%"></i></span><span class="st-count">${score.turns}</span>`, keywords: "usage turns tokens speed model" };
     }) : [{ title: "Nothing yet", line: "Turns show here once a model has answered" }] },
-    ...(runs ? [{ name: "Drive runs", rows: [{ title: "Runs", line: runs ? `${landed} applied or opened as a PR` : "None in the last 30 days", control: `<span class="st-count">${runs}</span>`, keywords: "drive runs branches" }] }] : []),
   ] });
   const rules = info?.allow ?? [];
   out.push({ id: "permissions", title: "Permissions", sub: "What it may do without asking, and where.", html: permissionsTop(view), groups: [
     { name: "Mode", hidden: true, rows: [{ title: "Mode", line: "Ask, Accept edits, Plan or Auto for this chat", keywords: "mode ask accept edits plan auto approvals" }] },
     { name: "It no longer asks about", hidden: true, rows: rules.map(({ rule }) => ({ title: `\`${ruleWords(rule).what}\``, line: ruleWords(rule).how, keywords: "allow rule always learned approvals" })) },
-  ] });
-  const auto = view.drive.auto;
-  out.push({ id: "drive", title: "Drive", sub: "Drive picks work on its own, each run on its own branch. It never pushes, leaves results for your review, and pauses when it needs your input.", groups: [
-    { name: view.drive.project ? `This project · ${view.drive.project}` : "This project", rows: [view.drive.project && auto
-      ? { title: "Start on its own", line: `After ${auto.quietMinutes} quiet minutes it runs the top idea, at most ${auto.perDay} a day${auto.usedToday ? ` (${auto.usedToday} today)` : ""}`, control: toggle(auto.on, "drive-auto", { on: !auto.on }, "Start on its own"), keywords: "drive auto quiet start own" }
-      : { title: "Start on its own", line: "Open a project to set Drive for it", keywords: "drive auto quiet" }] },
-    { name: "All projects · limits for new missions", rows: info ? [
-      { title: "Active time", line: "It stops and leaves the branch for you", control: number("drive.max_active_minutes", info.drive.maxActiveMinutes, "min", "Active time in minutes", DEFAULT_DRIVE_LIMITS.maxActiveMinutes), keywords: "drive limit minutes time" },
-    ] : [{ title: "Reading…" }], hint: "A mission reads these when it starts." },
   ] });
   const subagent = info?.subagent;
   // Unset or "auto": your agent tools, picked per job; "same": the chat's model.
@@ -476,11 +458,11 @@ function pages(view: SettingsView): Page[] {
   ] });
   out.push({ id: "data", title: "Data and daemon", sub: "Where Demesne keeps your chats, and the daemon that runs them.", groups: [
     { name: "Where it keeps things", rows: info ? [
-      { title: "Data folder", line: "Your chats, Drive runs and Foundry pages", control: value(homeWords(info.dataDirectory, view.home)), keywords: "data folder database" },
+      { title: "Data folder", line: "Your chats and Foundry pages", control: value(homeWords(info.dataDirectory, view.home)), keywords: "data folder database" },
       { title: "Settings file", line: "What these pages change, as config.toml", control: value(homeWords(info.configPath, view.home)), keywords: "config toml file" },
     ] : [{ title: "Reading…" }] },
     { name: "The daemon", rows: [
-      { title: view.online ? "Running" : "Not answering", line: "It keeps running when you close the window, so Drive, routines and mail go on", control: info ? value(info.server.replace(/^https?:\/\//, "").replace(/\/$/, "")) : "", keywords: "daemon server address quit close background" },
+      { title: view.online ? "Running" : "Not answering", line: "It keeps running when you close the window, so routines and mail go on", control: info ? value(info.server.replace(/^https?:\/\//, "").replace(/\/$/, "")) : "", keywords: "daemon server address quit close background" },
       { title: "Restart the daemon", line: info?.restart.includes("app.update") ? "A newer daemon came with this app; it restarts by itself once nothing is working" : info?.restart.length ? "Settings you changed wait for a restart" : "It reads its settings again; waits until nothing is working", control: link("restart-daemon", "Restart", {}, info?.restart.length ? " warn" : ""), keywords: "restart daemon reload" },
     ] },
     { name: "Conversations", rows: [
@@ -574,7 +556,7 @@ function sorted(out: Page[], view: SettingsView): Page[] {
 function daemonCard(view: SettingsView): string {
   const info = view.info, waiting = info?.restart.includes("app.update") ? "A newer daemon came with this app. It restarts by itself once nothing is working" : info?.restart.length ? "Settings you changed wait for a restart" : "";
   const where = info ? info.server.replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
-  return `<div class="dm-card${view.online ? "" : " off"}"><span class="dm-pulse" aria-hidden="true"><i></i></span><span class="dm-words"><b>${view.online ? "The daemon is running" : "The daemon isn’t answering"}</b><small>${h(waiting || (view.online ? `It runs your chats, and keeps going when you close the window${where ? ` · ${where}` : ""}` : "Chats and Drive wait until it’s back"))}</small></span>${link("restart-daemon", "Restart")}</div>`;
+  return `<div class="dm-card${view.online ? "" : " off"}"><span class="dm-pulse" aria-hidden="true"><i></i></span><span class="dm-words"><b>${view.online ? "The daemon is running" : "The daemon isn’t answering"}</b><small>${h(waiting || (view.online ? `It runs your chats, and keeps going when you close the window${where ? ` · ${where}` : ""}` : "Chats wait until it’s back"))}</small></span>${link("restart-daemon", "Restart")}</div>`;
 }
 
 /// A section kept inside another page joins it (SETTINGS_HOME); then the
@@ -620,26 +602,25 @@ const dailyTotal = (scores: ModelScore[]) => scores.reduce<number[]>((sum, score
 
 /// Settings › Overview: one sentence on how it's set up, what's worth a look, and what your plan has left.
 function overview(view: SettingsView): string {
-  const info = view.info, own = view.plans.find((item) => item.provider === view.model.provider), plan = own ?? view.plans[0], auto = view.drive.auto, mode = view.permissions.mode;
+  const info = view.info, own = view.plans.find((item) => item.provider === view.model.provider), plan = own ?? view.plans[0], mode = view.permissions.mode;
   const linkTo = (id: SettingsSection, text: string) => `<button type="button" class="ov-link" ${ov(id)}>${h(text)}</button>`;
   const source = own ? ` on your ${h(planTitle(own))} plan` : view.model.provider ? ` from ${h(view.model.provider)}` : "";
-  const drive = !view.drive.project ? "Drive works in a project you open" : auto?.on ? `Drive starts on its own after ${auto.quietMinutes} quiet minutes` : "Drive waits until you start it";
-  const sentence = `<p class="ov-say">Answers come from <button type="button" class="ov-link" data-action="overlay" data-args='{"name":"models"}'>${h(view.model.words || "your model")}</button>${source}, it ${linkTo("permissions", modeWords(mode))}, and ${linkTo("drive", drive)}.</p>`;
+  const sentence = `<p class="ov-say">Answers come from <button type="button" class="ov-link" data-action="overlay" data-args='{"name":"models"}'>${h(view.model.words || "your model")}</button>${source} and it ${linkTo("permissions", modeWords(mode))}.</p>`;
 
   const windows = plan ? planWindows(plan) : [];
   const fullest = windows.reduce<number>((top, item) => Math.max(top, item.window.usedPercent), 0);
   // What your plan has left is the one thing no other page says at a glance.
-  const planCard = windows.length ? `<div class="st-head"><span>Your ${h(planTitle(plan!))} plan</span></div><div class="st-group"><div class="st-row"><div class="ov-rings">${windows.map(({ name, window }) => `<div>${ring(window.usedPercent)}<span><b>${pct(window.usedPercent)}</b><small>${h(windowWords(name))}</small></span></div>`).join("")}</div><div class="st-tx"><small>${h(resetAt(windows[0]!.window.resetsAt).replace(/^r/, "R"))}${resetAt(windows[0]!.window.resetsAt) ? ". " : ""}${fullest >= PLAN_LIMIT_DRIVE_PAUSE ? "Drive has paused its own runs." : `Drive waits at ${PLAN_LIMIT_DRIVE_PAUSE}%.`}</small></div></div></div>` : "";
+  const planCard = windows.length ? `<div class="st-head"><span>Your ${h(planTitle(plan!))} plan</span></div><div class="st-group"><div class="st-row"><div class="ov-rings">${windows.map(({ name, window }) => `<div>${ring(window.usedPercent)}<span><b>${pct(window.usedPercent)}</b><small>${h(windowWords(name))}</small></span></div>`).join("")}</div><div class="st-tx"><small>${h(resetAt(windows[0]!.window.resetsAt).replace(/^r/, "R"))}${resetAt(windows[0]!.window.resetsAt) ? "." : ""}</small></div></div></div>` : "";
 
   const looks: { icon: string; title: string; line: string; action: string }[] = [];
   if (info?.restart.includes("app.update")) looks.push({ icon: "↻", title: "A newer daemon came with this app", line: "It restarts by itself once nothing is working, or now", action: link("restart-daemon", "Restart") });
   else if (info?.restart.length) looks.push({ icon: "↻", title: "Settings you changed wait for a restart", line: info.restart.join(", "), action: link("restart-daemon", "Restart") });
   for (const server of view.connectors.servers.filter((item) => item.state === "failed"))
     looks.push({ icon: "⌁", title: `The ${server.name} connector didn't start`, line: info?.mcp.find((item) => item.name === server.name)?.command ? `\`${info.mcp.find((item) => item.name === server.name)!.command}\` exits on start` : "Its server exits on start", action: link("settings-section", "Look", { id: "connectors" }) });
-  if (plan && fullest >= PLAN_LIMIT_AMBER) looks.push({ icon: "◔", title: `Your ${planTitle(plan)} plan is ${pct(fullest)} used`, line: fullest >= PLAN_LIMIT_DRIVE_PAUSE ? "Drive has paused its own runs until it resets" : `Drive pauses its own runs at ${PLAN_LIMIT_DRIVE_PAUSE}%`, action: link("settings-section", "Usage", { id: "usage" }) });
+  if (plan && fullest >= PLAN_LIMIT_AMBER) looks.push({ icon: "◔", title: `Your ${planTitle(plan)} plan is ${pct(fullest)} used`, line: fullest >= 100 ? "Used up until it resets" : "Close to the limit for this window", action: link("settings-section", "Usage", { id: "usage" }) });
   const asks = view.permissions.asks;
   if (asks && asks.thisWeek >= 10 && asks.thisWeek > asks.lastWeek) looks.push({ icon: "✓", title: `It asked you ${asks.thisWeek} times this week`, line: "Always on an approval, or Accept edits, asks less", action: link("settings-section", "Permissions", { id: "permissions" }) });
-  if (!view.online) looks.push({ icon: "!", title: "The daemon isn't answering", line: "Chats and Drive wait until it's back", action: link("restart-daemon", "Restart") });
+  if (!view.online) looks.push({ icon: "!", title: "The daemon isn't answering", line: "Chats wait until it's back", action: link("restart-daemon", "Restart") });
   const look = `<div class="st-head"><span>Worth a look</span></div><div class="st-group">${looks.length
     ? looks.map((item) => `<div class="st-row"><span class="ov-icon" aria-hidden="true">${h(item.icon)}</span><div class="st-tx"><b>${h(item.title)}</b><small>${words(item.line, [])}</small></div><div class="st-ctl">${item.action}</div></div>`).join("")
     : `<div class="st-row"><span class="ov-icon" aria-hidden="true">✓</span><div class="st-tx"><b>Nothing needs you</b><small>Restarts, failing connectors and a filling plan show here</small></div></div>`}</div>`;

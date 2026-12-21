@@ -1,4 +1,4 @@
-/// The Customize page: the project's instructions, commands, workflows and
+/// The Customize page: the project's instructions, commands, skills and
 /// connectors, each a row with Edit (unfolding the file in place) or Run.
 import type { CustomizeFile, CustomizeSkill, CustomizeView } from "./customize.ts";
 
@@ -32,8 +32,8 @@ export function customizePage(view: CustomizeView | null, ui: CustomizeUi, conne
   const head = (label: string, right: string) => `<div class="cp-head"><span>${h(label)}</span><span>${right}</span></div>`;
   const fileRow = (file: CustomizeFile, about: string) =>
     `<div class="sp-row cz-row${ui.editing?.path === file.path ? " on" : ""}"><span class="cz-name">/${h(file.name)}</span><span class="sp-what"><span class="cz-about">${h(about)}</span></span>${btn("cz-edit", "Edit", { path: file.path }, "sp-open cz-edit-button")}${btn("cz-run", "Run", { name: file.name }, "sp-open")}</div>${editor(file.path)}`;
-  const newRow = (kind: "command" | "workflow" | "skill") =>
-    `<form class="cz-new" data-kind="${kind}"><input name="name" placeholder="${kind === "command" ? "New command, like ship-it" : kind === "skill" ? "New skill, like rebuild-the-app" : "New workflow, like release"}" aria-label="${h(`Name a new ${kind}`)}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">↵</kbd></form>`;
+  const newRow = (kind: "command" | "skill") =>
+    `<form class="cz-new" data-kind="${kind}"><input name="name" placeholder="${kind === "command" ? "New command, like ship-it" : "New skill, like rebuild-the-app"}" aria-label="${h(`Name a new ${kind}`)}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">↵</kbd></form>`;
   const where = view.root ? `<b>${h(projectWords(view.root))}</b>` : "your plain chats";
   const out = [`<h1 class="cp-title">Customize</h1><p class="cp-lede">Everything that shapes how Demesne works in ${where}, in one place. The files stay where they are; this page reads and edits them.</p>`];
   if (ui.error) out.push(`<p class="sp-error" role="alert">${h(ui.error)}</p>`);
@@ -54,8 +54,6 @@ export function customizePage(view: CustomizeView | null, ui: CustomizeUi, conne
   const mine = (file: CustomizeFile) => file.mine ? " · yours, every project" : "";
   out.push(head("Commands", `${view.root ? ".demesne/commands" : "~/.demesne/commands"} · ${view.commands.length}`));
   out.push(`<div class="cp-list">${view.commands.map((file) => fileRow(file, `${file.description || "No description"}${mine(file)}`)).join("")}${newRow("command")}</div>`);
-  out.push(head("Workflows", `${view.root ? ".demesne/workflows" : "~/.demesne/workflows"} · ${view.workflows.length}`));
-  out.push(`<div class="cp-list">${view.workflows.map((file) => fileRow(file, `${file.description || `${file.steps} steps`}${file.description ? ` · ${file.steps} ${file.steps === 1 ? "step" : "steps"}` : ""}${file.checks ? `, ${file.checks} checked` : ""}${mine(file)}`)).join("")}${newRow("workflow")}</div>`);
   const servers = connectors.servers.map((server) => `<div class="sp-row"><span class="cz-name">${h(server.name)}</span><span class="sp-what"><span class="cz-about">${server.tools} ${server.tools === 1 ? "tool" : "tools"}</span></span><span class="cz-state ${server.state}">${server.state === "ready" ? "On" : server.state === "starting" ? "Starting" : "Failed"}</span></div>`);
   out.push(head("Connectors", String(connectors.servers.length + 1)));
   out.push(`<div class="cp-list"><div class="sp-row"><span class="cz-name">Heartbeat</span><span class="sp-what"><span class="cz-about">Agents on this computer and paired ones</span></span><span class="cz-state${connectors.heartbeat ? " ready" : ""}">${connectors.heartbeat ? "On" : "Off"}</span></div>${servers.join("")}</div><p class="sp-hint">Add a connector as <code>[mcp.servers.name]</code> in <code>~/.demesne/config.toml</code>.</p>`);

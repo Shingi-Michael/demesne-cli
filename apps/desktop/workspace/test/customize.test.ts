@@ -4,17 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { customizable, customizeView, newCustomizable, readCustomizable, writeCustomizable } from "../customize.ts";
 
-test("Customize lists a project's instructions, commands and workflows, and edits only those", () => {
+test("Customize lists a project's instructions and commands, and edits only those", () => {
   const base = mkdtempSync(join(tmpdir(), "demesne-customize-"));
   const root = join(base, "project"), home = join(base, "home");
-  mkdirSync(join(root, ".demesne", "workflows"), { recursive: true });
+  mkdirSync(root, { recursive: true });
   mkdirSync(join(home, ".demesne", "commands"), { recursive: true });
   writeFileSync(join(root, "AGENTS.md"), "# Use bun\nNo GitHub CI.\n");
-  writeFileSync(join(root, ".demesne", "workflows", "release.md"), "---\ndescription: Cut a release\n---\n## Build\nBuild it.\ncheck: bun test\n\n## Tag\nTag it.\n");
   writeFileSync(join(home, ".demesne", "commands", "standup.md"), "---\ndescription: What I did\n---\nSummarize.\n");
   const view = customizeView(root, home);
   expect(view.instructions).toMatchObject({ name: "AGENTS.md", exists: true, first: "Use bun" });
-  expect(view.workflows).toMatchObject([{ name: "release", description: "Cut a release", steps: 2, checks: 1, mine: false }]);
   expect(view.commands).toMatchObject([{ name: "standup", description: "What I did", mine: true }]);
   // A plain chat has no instructions, only your own files.
   expect(customizeView(null, home).instructions).toBeNull();

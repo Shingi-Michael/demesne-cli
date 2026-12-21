@@ -10,14 +10,14 @@ import { scopeAppStyles } from "../foundry-kit/scope-app.ts";
 // size: Today, the pick, the other options.
 const kit = (name: string) => readFileSync(resolve(import.meta.dir, "../foundry-kit", name), "utf8");
 const appStyles = scopeAppStyles(["workspace/ui.css", "workspace/live.css", "desktop.css", "workspace.css"].map((file) => readFileSync(resolve(import.meta.dir, "..", file), "utf8"))).replace(/@font-face\{[^}]*\}/g, "");
-const WINDOW = (attributes = "") => `<d-demesne tabs="Tidy the sidebar|Settings|Drive picks" chats="Tidy the sidebar|Drive picks" height="520" ${attributes}></d-demesne>`;
+const WINDOW = (attributes = "") => `<d-demesne tabs="Tidy the sidebar|Settings|Fix sidebar" chats="Tidy the sidebar|Fix sidebar" height="520" ${attributes}></d-demesne>`;
 const PAGE = `<!doctype html><html><head><style>${kit("base.css").replace(/@font-face\{[^}]*\}/g, "")}</style><style data-demesne-app>${appStyles}</style><script>${kit("parts.js")}</script></head><body>
 <d-review>
 <section data-today marks="#desktop-toolbar | .sidebar-nav">${WINDOW()}</section>
-<section data-part="Top bar" why="Three tabs, the Drive pill and the menu compete in one row.">
+<section data-part="Top bar" why="Three tabs and the toolbar controls compete in one row.">
 <d-compare recommended="Fewer">
 <section data-option="Two tabs"><d-crop to="#desktop-toolbar">${WINDOW('tabs="Tidy the sidebar|Settings"')}</d-crop></section>
-<section data-option="Fewer things"><d-crop to="#desktop-toolbar">${WINDOW('tabs="Tidy the sidebar" drive="none"')}</d-crop></section>
+<section data-option="Fewer things"><d-crop to="#desktop-toolbar">${WINDOW('tabs="Tidy the sidebar"')}</d-crop></section>
 <section data-option="Today"><d-crop to="#desktop-toolbar">${WINDOW()}</d-crop></section>
 </d-compare></section>
 <section data-part="Sidebar actions" why="Four actions with the same weight sit above the chats.">
@@ -53,7 +53,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("A review sheet drawn by 
   test("each part is named and says why, with Today first, then the pick, then the rest", async () => {
     expect(await page.locator(".dr-head span").allInnerTexts()).toEqual(["Top bar", "Sidebar actions"]);
     expect(await page.locator(".dr-head d-mark").allInnerTexts()).toEqual(["1", "2"]);
-    expect(await page.locator(".dr-why").first().innerText()).toBe("Three tabs, the Drive pill and the menu compete in one row.");
+    expect(await page.locator(".dr-why").first().innerText()).toBe("Three tabs and the toolbar controls compete in one row.");
     const order = await page.evaluate(() => [...document.querySelectorAll("d-review d-compare")].map((compare) => [...compare.children].map((option) => (option.querySelector(".dp-opt") as HTMLElement).innerText.replace(/\s+/g, " ").trim())));
     expect(order).toEqual([["Today", "Fewer things recommended", "Two tabs"], ["Today", "Quiet recommended", "Two lines"]]);
     // Nothing is hidden and no option strip is drawn: every option is on the sheet.
@@ -88,7 +88,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("A review sheet drawn by 
     const narrow = await browser.newPage({ viewport: { width: 390, height: 800 } });
     try {
       await narrow.route("https://window.test/**", (route) => route.fulfill({ contentType: "text/html", body: PAGE.slice(0, PAGE.indexOf("<body>") + 6)
-        + `<style>.two{display:grid;grid-template-columns:260px 260px;gap:16px;padding:24px}</style><d-demesne tabs="Settings" chat="Settings" cards="none" height="520"><div data-view="Settings"><div class="two"><b>Drive waits for you</b><b>Daemon running</b></div></div></d-demesne></body></html>` }));
+        + `<style>.two{display:grid;grid-template-columns:260px 260px;gap:16px;padding:24px}</style><d-demesne tabs="Settings" chat="Settings" cards="none" height="520"><div data-view="Settings"><div class="two"><b>Threads wait for you</b><b>Daemon running</b></div></div></d-demesne></body></html>` }));
       await narrow.goto("https://window.test/");
       await narrow.waitForTimeout(1500);
       const seen = await narrow.evaluate(() => ({ wide: document.documentElement.scrollWidth, app: Math.round(document.querySelector("d-demesne > d-app")!.getBoundingClientRect().width), frame: Math.round(document.querySelector("d-demesne")!.getBoundingClientRect().width) }));

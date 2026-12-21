@@ -2,13 +2,13 @@
 
 [Desktop user guide](../../docs/desktop.md) · [Architecture](../../docs/architecture.md) · [Contributing](../../CONTRIBUTING.md)
 
-Electron displays the HTML/CSS/TypeScript interface in [`workspace/`](workspace/README.md) in bundled Chromium on macOS, Linux, and Windows. The main process starts the compiled Bun host over private JSON-line pipes. That host retains the authenticated daemon client, project/session preferences, provider setup, and Drive controller. The independent daemon continues to own coding turns.
+Electron displays the HTML/CSS/TypeScript interface in [`workspace/`](workspace/README.md) in bundled Chromium on macOS, Linux, and Windows. The main process starts the compiled Bun host over private JSON-line pipes. That host retains the authenticated daemon client, project/session preferences, provider setup, and local UI state. The independent daemon continues to own coding turns.
 
 ## Process boundary
 
 The sandboxed renderer has no Node.js integration or credentials. Its context-isolated preload exposes only a named request function and four public event subscriptions. The main process validates IPC senders against the main frame and `demesne://app` origin, bounds requests, and implements folder selection, clipboard, validated external opening, menus, and persisted zoom. Remote navigation, new windows, embedded webviews, downloads, and permission requests are denied. A restrictive CSP applies to packaged local assets; rendered Markdown remains sanitized.
 
-`electron/backend.ts` manages host framing, response correlation, request deadlines, native action replies, failure recovery, and shutdown. Quitting closes the host's input pipe so its existing disposal logic hands a running Drive mission to a detached host. It never stops the daemon. Closing the window on macOS hides it; Dock activation brings it back. Closing on Linux/Windows quits.
+`electron/backend.ts` manages host framing, response correlation, request deadlines, native action replies, failure recovery, and shutdown. Quitting closes the host's input pipe so its existing disposal logic shuts down cleanly. It never stops the daemon. Closing the window on macOS hides it; Dock activation brings it back. Closing on Linux/Windows quits.
 
 ## Run and package
 
@@ -39,4 +39,4 @@ bun run build:desktop
 
 On headless Linux run `dbus-run-session -- xvfb-run -a bun run desktop:check`. The Electron Playwright check creates private fixture configuration and a deterministic daemon; it never stops the user's daemon or uses a paid model. It verifies actual renderer isolation, approvals, edits and commands, Markdown/code/math, inline diffs and the conversation menu, project/session restoration, and daemon work continuing after app exit. Screenshots and logs go to `test-results/desktop`.
 
-Host tests additionally cover Drive handoff/reclaim, native reply correlation, malformed IPC, draft preservation and theme persistence. CI (`.github/workflows/ci.yml`) runs typecheck and unit tests on pull requests; it does not run the desktop checks, so run those locally. Every merge to `main` makes a release; see [releases](../../docs/releases.md). Real desktop lifecycle checks run on macOS and Linux. Native window capture remains macOS-only. Windows integration still needs validation beyond packaging/backend checks. A release build updates itself (`electron/updater.ts`); there is no tray mode.
+Host tests additionally cover native reply correlation, malformed IPC, draft preservation and theme persistence. CI (`.github/workflows/ci.yml`) runs typecheck and unit tests on pull requests; it does not run the desktop checks, so run those locally. Every merge to `main` makes a release; see [releases](../../docs/releases.md). Real desktop lifecycle checks run on macOS and Linux. Native window capture remains macOS-only. Windows integration still needs validation beyond packaging/backend checks. A release build updates itself (`electron/updater.ts`); there is no tray mode.

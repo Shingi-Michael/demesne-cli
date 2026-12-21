@@ -1,30 +1,24 @@
 # Desktop workspace
 
-This folder holds the daemon-connected interface the [desktop app](../README.md) shows in its window. The desktop host runs `host.ts` and `state-wire.ts` from here, and the window loads `live.ts`, `markdown.ts`, `ui.css`, `live.css` and `assets/`. Code shared with the daemon lives in `packages/drive`, `packages/workbench` and `packages/setup`.
+This folder holds the daemon-connected interface the [desktop app](../README.md) shows in its window. The desktop host runs `host.ts` and `state-wire.ts` from here, and the window loads `live.ts`, `markdown.ts`, `ui.css`, `live.css` and `assets/`. Code shared with the daemon lives in `packages/skills`, `packages/workbench` and `packages/setup`.
 
 [Documentation index](../../../docs/README.md) · [Desktop app](../../../docs/desktop.md) · [Commands and keyboard](../../../docs/commands.md) · [Interface design](../../../docs/interface-design.md)
 
 ## What it covers
 
-The interface uses your existing config, daemon, models, workspace tools, session journal, approvals and Drive controller. It supports live conversation and reasoning, file changes, checks, mentions, model and theme settings, queued follow-ups, questions, provider setup and browser sign-in. Setup backs up the user config. The daemon watches its config file and reloads providers when it changes. The keyboard is documented in [Commands and keyboard](../../../docs/commands.md#keyboard-and-focus).
+The interface uses your existing config, daemon, models, workspace tools, session journal and approvals. It supports live conversation and reasoning, threads, file changes, checks, mentions, model and theme settings, queued follow-ups, questions, provider setup and browser sign-in, and shows breakage alerts from the daemon. Setup backs up the user config. The daemon watches its config file and reloads providers when it changes. The keyboard is documented in [Commands and keyboard](../../../docs/commands.md#keyboard-and-focus).
 
-Drive uses direct daemon operations and recorded evidence. It cannot answer permissions or questions; user intervention pauses it. See [Agent Drive](../../../docs/agent-drive.md).
+Threads are daemon worktree jobs the host lists and controls through `/v1/threads` and `/v1/jobs`; see [Threads](../../../docs/threads.md).
 
 ## Host and state
 
-`host.ts` (`WorkspaceHost`) owns authenticated daemon requests, config, filesystem operations and credentials. The page receives public snapshots and sends named actions; it has no daemon token, Node access, network connection or arbitrary shell API. Markdown is sanitized before rendering. Drive operations validate the session and recorded evidence; live corrections also reject stale worker state. The desktop's [process boundary](../README.md#process-boundary) describes how the window, Electron main process and host connect.
+`host.ts` (`WorkspaceHost`) owns authenticated daemon requests, config, filesystem operations and credentials. The page receives public snapshots and sends named actions; it has no daemon token, Node access, network connection or arbitrary shell API. Markdown is sanitized before rendering. The desktop's [process boundary](../README.md#process-boundary) describes how the window, Electron main process and host connect.
 
-`state-wire.ts` sends changed fields, changed turns and appended text. The browser retains unchanged history locally. Revision and text-offset checks reject incomplete updates, buffer updates that overtake a bootstrap response, and request an authoritative snapshot before continuing. `markdown.ts` re-lexes the complete reply for Markdown correctness but only sanitizes, highlights and replaces changed blocks; unchanged blocks retain their DOM nodes. Folded turns release those nodes, and static Markdown caching has a 2 MiB byte budget. Drive reads recorded daemon state, never the page.
+`state-wire.ts` sends changed fields, changed turns and appended text. The browser retains unchanged history locally. Revision and text-offset checks reject incomplete updates, buffer updates that overtake a bootstrap response, and request an authoritative snapshot before continuing. `markdown.ts` re-lexes the complete reply for Markdown correctness but only sanitizes, highlights and replaces changed blocks; unchanged blocks retain their DOM nodes. Folded turns release those nodes, and static Markdown caching has a 2 MiB byte budget. Breakage alerts come from daemon signals, never by reading the page.
 
 ## No side panels
 
-The desktop has no side panels, and Drive has no page. `/drive` or Alt+J opens Drive's sheet under the right end of the top bar (`#drive-sheet`, `renderBriefing` in `live.ts`): one line for what Drive is doing, what broke or the branches to review, with a chevron that unfolds the rows and their actions. Missions also appear as conversation turns. A turn's edits, commands and checks unfold in place under their steps, and the top bar's **⋯** is the conversation's menu. The host still answers `files`, `changes` and `processes` for Drive and tests.
-
-## Drive completion
-
-`/drive --bounded <mission>` finishes after verification. Plain `/drive <mission>` is continuous by default; `--continuous` makes that explicit. An idea's **Run** starts a bounded mission. The mission's details show stable task IDs, criteria and retained completion evidence. Resume does not restart a completed task; `/drive reopen <task-id> <reason>` is an explicit request to revisit it. Automatic reopen requires relevant changed evidence. See [Agent Drive](../../../docs/agent-drive.md) for the recorded-facts and loop rules.
-
-Live Drive reviews react to completed checks, edit batches and repeated tool calls. They use the selected provider's inference queue and read fresh recorded evidence when a slot becomes available. Stale corrections are refused by the daemon. See [live check-ins](../../../docs/agent-drive.md#live-coder-check-ins).
+The desktop has no side panels. A turn's edits, commands and checks unfold in place under their steps, and the top bar's **⋯** is the conversation's menu. When something breaks in the project, a signal pill's **Show** opens a sheet under the right end of the top bar (`#briefing-sheet`, `renderBriefing` in `live.ts`) listing the broken signals with **Not now** and **Never for this**; breakage vetoes persist in `<data_dir>/breakage-vetoes.json`. Threads appear as a ribbon at the top of the orchestrator chat and as rows under it in the sidebar. The host still answers `files`, `changes` and `processes` for the composer's cards and tests.
 
 ## Verification
 

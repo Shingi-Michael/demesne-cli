@@ -4,7 +4,7 @@
 /// with a picture of the window it opened. `show` puts a file, a picture, a
 /// web page or the app being built in one preview card on the right of the
 /// chat. Opening asks once per app (Always remembers that app); showing
-/// never asks. Drive and routines don't get `open` (engine.ts).
+/// never asks. Routines don't get `open` (engine.ts).
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";

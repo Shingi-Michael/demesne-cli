@@ -54,7 +54,7 @@ describe("WorkspaceHost reconnect", () => {
       settings: loadCliSettings({ home, env: {}, workspaceRoot: home, includeProject: false }),
       workspace: home,
       home: "plain",
-      headless: true,
+     
       changed: () => {},
     });
 
@@ -81,7 +81,7 @@ describe("WorkspaceHost reconnect", () => {
     writeFileSync(join(home, ".demesne", "config.toml"), '[daemon]\nauto_start = "always"\n');
     writeFileSync(join(home, ".demesne", "daemon.managed"), "the scheduled task \\Demesne\\demesned\n");
     const settings = loadCliSettings({ home, env: {}, workspaceRoot: home, includeProject: false });
-    const host = new WorkspaceHost({ client: fakeClient, settings, workspace: home, home: "plain", headless: true, changed: () => {} });
+    const host = new WorkspaceHost({ client: fakeClient, settings, workspace: home, home: "plain", changed: () => {} });
     await host.connect();
     expect(host.connection).toBe("offline");
     expect(host.error).toContain("the scheduled task \\Demesne\\demesned runs the daemon");
@@ -120,7 +120,7 @@ describe("WorkspaceHost reconnect", () => {
     writeFileSync(join(home, ".demesne", "config.toml"), 'server = "http://127.0.0.1:9"\n[daemon]\nauto_start = "always"\n');
     writeFileSync(join(home, ".demesne", "daemon.managed"), "the scheduled task \\Demesne\\demesned\n");
     const settings = loadCliSettings({ home, env: {}, workspaceRoot: home, includeProject: false });
-    const host = new WorkspaceHost({ client: fakeClient, settings, workspace: home, home: "plain", headless: true, changed: () => {} });
+    const host = new WorkspaceHost({ client: fakeClient, settings, workspace: home, home: "plain", changed: () => {} });
     await host.connect();
     expect(host.connection).toBe("online");
     await host.handle("restart-daemon", { sessionId: "s1" });

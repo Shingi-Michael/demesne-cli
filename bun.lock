@@ -22,9 +22,9 @@
         "@demesne/chatgpt-auth": "workspace:*",
         "@demesne/codex-auth": "workspace:*",
         "@demesne/config": "workspace:*",
-        "@demesne/drive": "workspace:*",
         "@demesne/protocol": "workspace:*",
         "@demesne/providers": "workspace:*",
+        "@demesne/skills": "workspace:*",
         "@demesne/storage": "workspace:*",
         "@demesne/workbench": "workspace:*",
         "sharp": "^0.35.4",
@@ -39,9 +39,9 @@
         "@demesne/client": "workspace:*",
         "@demesne/codex-auth": "workspace:*",
         "@demesne/config": "workspace:*",
-        "@demesne/drive": "workspace:*",
         "@demesne/protocol": "workspace:*",
         "@demesne/setup": "workspace:*",
+        "@demesne/skills": "workspace:*",
         "@demesne/workbench": "workspace:*",
         "@fontsource/inter": "5.1.1",
         "@fontsource/jetbrains-mono": "5.3.0",
@@ -95,13 +95,6 @@
     "packages/config": {
       "name": "@demesne/config",
     },
-    "packages/drive": {
-      "name": "@demesne/drive",
-      "dependencies": {
-        "@demesne/brand": "workspace:*",
-        "@demesne/protocol": "workspace:*",
-      },
-    },
     "packages/protocol": {
       "name": "@demesne/protocol",
     },
@@ -126,6 +119,9 @@
         "@demesne/providers": "workspace:*",
         "@demesne/workbench": "workspace:*",
       },
+    },
+    "packages/skills": {
+      "name": "@demesne/skills",
     },
     "packages/storage": {
       "name": "@demesne/storage",
@@ -175,8 +171,6 @@
 
     "@demesne/desktop": ["@demesne/desktop@workspace:apps/desktop"],
 
-    "@demesne/drive": ["@demesne/drive@workspace:packages/drive"],
-
     "@demesne/protocol": ["@demesne/protocol@workspace:packages/protocol"],
 
     "@demesne/providers": ["@demesne/providers@workspace:packages/providers"],
@@ -184,6 +178,8 @@
     "@demesne/screen": ["@demesne/screen@workspace:packages/screen"],
 
     "@demesne/setup": ["@demesne/setup@workspace:packages/setup"],
+
+    "@demesne/skills": ["@demesne/skills@workspace:packages/skills"],
 
     "@demesne/storage": ["@demesne/storage@workspace:packages/storage"],
 

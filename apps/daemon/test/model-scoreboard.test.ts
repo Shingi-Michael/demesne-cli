@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DemesneStore } from "../../../packages/storage/src/index.ts";
 import { modelScoreboard } from "../src/model-scoreboard.ts";
-import type { CalibrationRecord } from "../src/drive-calibration.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -47,17 +46,14 @@ function seeded() {
   return store;
 }
 
-const drive = (model: string, outcome: CalibrationRecord["outcome"]): CalibrationRecord =>
-  ({ at: new Date().toISOString(), workspace: "/work/here", proposalId: "p", kind: "fix", confidence: "high", minutes: 10, actualMinutes: 5, outcome, provider: "ollama", model });
-
-test("the scoreboard scores each model from its own turns, tool calls, speed, checks and Drive runs", () => {
+test("the scoreboard scores each model from its own turns, tool calls, speed and checks", () => {
   const store = seeded();
   try {
-    const [local, hosted, ...rest] = modelScoreboard(store.database, { days: 30, drive: [drive("qwen3-coder", "landed"), drive("qwen3-coder", "discarded")] });
+    const [local, hosted, ...rest] = modelScoreboard(store.database, { days: 30 });
     expect(rest).toEqual([]);
     expect(local).toMatchObject({ provider: "ollama", model: "qwen3-coder", local: true, turns: 2, finished: 1, failed: 1, toolCalls: 2, toolErrors: 1,
       // 400 tokens in 10 s and 200 in 5 s are both 40 tok/s; an 8-token reply is too short to time.
-      tokensPerSecond: 40, firstTokenMs: 1000, checkedTurns: 2, passingTurns: 1, driveRuns: 2, driveLanded: 1 });
+      tokensPerSecond: 40, firstTokenMs: 1000, checkedTurns: 2, passingTurns: 1 });
     expect(hosted).toMatchObject({ provider: "openrouter", model: "big-model", local: false, turns: 2, finished: 1, failed: 0, toolCalls: 1, toolErrors: 0, tokensPerSecond: 100, checkedTurns: 0 });
     // Turns by day: 30 entries, all of them today's.
     expect(local!.daily).toHaveLength(30);

@@ -83,7 +83,7 @@ export interface CommandsResponse {
 }
 
 /// How one model has actually done in this daemon's recorded work: real
-/// turns, tool calls, speed, checks and Drive runs, not a benchmark.
+/// turns, tool calls, speed and checks, not a benchmark.
 export interface ModelScore {
   provider: string; model: string;
   /// Served from this machine (Ollama, LM Studio, llama.cpp).
@@ -96,8 +96,6 @@ export interface ModelScore {
   tokensPerSecond: number | null; firstTokenMs: number | null;
   /// Turns that ran a check, and how many of those ended on a passing one.
   checkedTurns: number; passingTurns: number;
-  /// Drive proposals it ran, and how many you applied or opened as a PR.
-  driveRuns: number; driveLanded: number;
   lastUsed: string;
   /// Turns it answered each day, oldest first, one entry per day of the window.
   daily?: number[];

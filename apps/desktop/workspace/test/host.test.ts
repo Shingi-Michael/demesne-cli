@@ -287,27 +287,6 @@ test("a daemon on another computer gets only the token saved for its host and po
     expect(() => remoteDaemonTokenPath("http://remote.example", directory)).toThrow("HTTPS");
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
-test("clicking around the desktop never pauses Drive; writing or sending does", async () => {
-  const f = await fixture();
-  const host = hostFor(f);
-  let takeovers = 0;
-  host.drive = { authorize: () => false, agent: { intervene: () => takeovers++ }, handle: async () => {}, dispose() {} } as unknown as typeof host.drive;
-  const send = async (method: string, args: Record<string, unknown> = {}) => { try { await host.handle(method, args); } catch { /* only the takeover matters here */ } };
-  try {
-    for (const method of ["panel-watch", "processes", "copy", "files", "changes", "theme", "select-session"])
-      await send(method);
-    expect(takeovers).toBe(0);
-    await send("manual");
-    expect(takeovers).toBe(1);
-    await send("submit", { text: "Do it" });
-    expect(takeovers).toBe(2);
-  } finally {
-    host.drive = undefined;
-    host.dispose();
-    await f.close();
-  }
-});
-
 test("the displayed context follows the active daemon model, not the primary provider's config", async () => {
   const f = await fixture({ providerId: "cloud", modelId: "cloud-model", contextCapacity: 272000,
     async listModels() { return []; }, async *stream() { yield { type: "text_delta", delta: "Ready" }; yield { type: "finish", reason: "stop" }; } });
@@ -367,98 +346,6 @@ test("a folder with someone else's instructions waits for Trust folder before cr
     host.dispose();
     await f.close();
   }
-});
-
-test("/drive works the mission in its own worktree session while you stay in your chat", async () => {
-  const f = await fixture({ providerId: "test", modelId: "test", contextCapacity: 262144, async listModels() { return []; },
-    async *stream() { yield { type: "text_delta", delta: "Thinking it over." }; yield { type: "finish", reason: "stop" }; } });
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=a@b", "commit", "-qm", "init"]])
-    Bun.spawnSync(["git", ...args], { cwd: f.workspace });
-  const host = new WorkspaceHost({ workspace: f.workspace, settings: f.settings, client: f.client, changed: () => {}, drive: true });
-  try {
-    await host.connect();
-    await eventually(() => Boolean(host.current), 5000);
-    const home = host.current!.session.id;
-    await host.drive!.handle("drive", { text: "--bounded Make the README friendlier" });
-    const fix = host.breakage.state.fix!;
-    expect(fix).toMatchObject({ mission: "Make the README friendlier", status: "running" });
-    // You stay where you were; Drive follows the mission's chat behind you.
-    expect(host.current!.session.id).toBe(home);
-    expect(host.driveSession?.session.id).toBe(fix.sessionId!);
-    expect(host.driveSession!.session.workspace?.root.startsWith(fix.path)).toBe(true);
-    expect(host.driveState?.homeSessionId).toBe(fix.sessionId!);
-    // Talking in your own chat doesn't pause it.
-    await host.handle("submit", { text: "What's in the README?", sessionId: home });
-    expect(host.driveState?.status).not.toBe("paused");
-
-    // Stopping settles the mission: the worktree is committed for review (nothing changed here).
-    await host.drive!.handle("drive-control", { control: "stop" });
-    await eventually(() => host.breakage.state.fix?.status === "failed", 5000);
-    expect(host.breakage.state.fix?.unchanged).toBe(true);
-    // The receipt comes from the task ledger: one task, not finished, no checks.
-    expect(host.breakage.state.fix?.headline).toBe("0 of 1 task verified · no checks recorded");
-    expect(host.breakage.state.fix?.receipt).toContain("#### ○ Make the README friendlier");
-
-    await host.handle("breakage-discard", { id: fix.id, sessionId: home });
-    await eventually(() => host.breakage.state.fix === null, 5000);
-    expect(host.current?.session.id).toBe(home);
-    expect(host.driveSession).toBeNull();
-  } finally { host.dispose(); await f.close(); }
-});
-
-test("the window picks up an away run Drive started and leaves each one to review", async () => {
-  Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "a@b", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "a@b" });
-  const f = await fixture({ providerId: "test", modelId: "test", contextCapacity: 262144, async listModels() { return []; },
-    async *stream(messages) {
-      const last = messages.at(-1)!, task = String(messages.find((message) => message.role === "user")?.content ?? "");
-      const name = /Task: Tidy (\w)/.exec(task)?.[1];
-      if (last.role === "user" && name) {
-        yield { type: "tool_call_delta", index: 0, idDelta: "w", nameDelta: "write_file", argumentsDelta: JSON.stringify({ path: `${name}.txt`, content: "tidied\n" }) };
-        yield { type: "finish", reason: "tool_calls" }; return;
-      }
-      yield { type: "text_delta", delta: "Done." }; yield { type: "finish", reason: "stop" };
-    } });
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "init"]]) Bun.spawnSync(["git", ...args], { cwd: f.workspace, env: process.env });
-  const host = new WorkspaceHost({ workspace: f.workspace, settings: f.settings, client: f.client, changed: () => {}, drive: true });
-  try {
-    await host.connect();
-    await eventually(() => Boolean(host.current), 5000);
-    await host.breakageStarted;
-    const sessionId = host.current!.session.id;
-    // The daemon starts these on its own once the project goes quiet.
-    const tidy = (id: string) => ({ proposal: { id, kind: "tidy" as const, title: `Tidy ${id}`, why: "It's untidy." }, signals: [] });
-    await f.client.startDriveAway({ workspace: f.workspace, items: [tidy("A"), tidy("B"), tidy("C")] });
-    await host.breakage.refreshAuto();
-    // Off until turned on: these were started by hand here, so the switch stays off.
-    expect(host.breakage.state.auto?.on).toBe(false);
-    expect(host.breakage.state.away?.items.map((item) => item.proposal.title)).toEqual(["Tidy A", "Tidy B", "Tidy C"]);
-    // Ideas Drive already has in hand leave its list, so Plan or Run can't start them twice.
-    await eventually(() => !host.nextQueue.loading, 5000);
-    const idea = (id: string) => ({ ...tidy(id).proposal, evidence: [], minutes: 5, confidence: "high" as const, coders: 1, urgent: false, value: 1, cost: 1 });
-    host.nextQueue = { ...host.nextQueue, proposals: [idea("A"), idea("D")] as never };
-    expect(host.snapshot().driveNext.proposals.map((item) => item.id)).toEqual(["D"]);
-    await expect(host.handle("next-plan", { sessionId, id: "A" })).rejects.toThrow("Drive is already working on that one.");
-    await eventually(() => host.breakage.state.away?.status === "finished", 15000);
-    await eventually(() => host.breakage.state.fix?.status === "ready" && host.breakage.state.inbox.length === 2, 5000);
-    expect(host.breakage.state.away?.items.map((item) => item.state)).toEqual(["ready", "ready", "ready"]);
-    // One on the card, the rest below it; each acts on its own branch. Which
-    // one the card keeps depends on what was running when the window looked.
-    const open = () => [host.breakage.state.fix, ...host.breakage.state.inbox].map((fix) => fix!);
-    const titled = (title: string) => open().find((fix) => fix.title === title)!;
-    expect(open().map((fix) => fix.title).sort()).toEqual(["Tidy A", "Tidy B", "Tidy C"]);
-    await host.handle("breakage-apply", { sessionId, id: titled("Tidy B").id });
-    expect(readFileSync(join(f.workspace, "B.txt"), "utf8")).toBe("tidied\n");
-    expect(existsSync(join(f.workspace, "A.txt"))).toBe(false);
-    expect(open().map((fix) => fix.title).sort()).toEqual(["Tidy A", "Tidy C"]);
-    await host.handle("breakage-discard", { sessionId, id: titled("Tidy C").id });
-    expect(host.breakage.state.fix?.title).toBe("Tidy A");
-    expect(host.breakage.state.inbox).toEqual([]);
-    // The summary stays while any of its work waits for review.
-    expect(host.breakage.state.away?.status).toBe("finished");
-    await host.handle("breakage-discard", { sessionId, id: host.breakage.state.fix!.id });
-    expect(host.breakage.state.fix).toBeNull();
-    expect(host.breakage.state.away).toBeNull();
-  } finally { host.dispose(); await f.close(); }
 });
 
 test("the bundled daemon is the one beside the host, as the package lays it out", () => {

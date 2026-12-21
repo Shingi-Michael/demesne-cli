@@ -17,7 +17,7 @@ ${section("const h = (value:", "const shortcut =")}
 ${section("const btn = (", "const num =")}
 const editor = document.querySelector('textarea'), el = id => document.getElementById(id);
 const sessions = ['a', 'b', 'c'].map(id => ({id, title:'Chat '+id, updatedAt:'2026-01-01', workspace:'/project'}));
-let state = { sessions, session:sessions[0], workspace:'/project', breakage:{inbox:[]}, threads:{list:[]}, approvals:[] };
+let state = { sessions, session:sessions[0], workspace:'/project', breakage:{signals:[]}, threads:{list:[]}, approvals:[] };
 let pageOpen = '', foundryOpen = null, pointing = null, contextCardOpen = false, overlay = null;
 let sessionVisible = true, revision = 0;
 const deletedSessions = new Set(), pendingDeletes = new Map(), calls = [];

@@ -24,10 +24,9 @@ try {
     const h = value => String(value ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const btn = (action, label, args, cls) => '<button type="button" data-action="'+action+'" data-args="'+h(JSON.stringify(args))+'" class="'+cls+'">'+label+'</button>';
     const sessions = Array.from({length:8}, (_,i) => ({id:'chat-'+i,title:['Model effort','Browser connector with a very long title','Release notes'][i] ?? 'Chat '+i,updatedAt:'2026-11-02T00:00:00Z',workspace:'/project',tone:i===1?'warn':i===2?'working':''}));
-    let state = {session:sessions[0],sessions,workspace:'/project',breakage:{fix:null,inbox:[]},threads:{list:[]}}, pageOpen = '';
+    let state = {session:sessions[0],sessions,workspace:'/project',breakage:{signals:[]},threads:{list:[]}}, pageOpen = '';
     const deletedSessions = new Set(), inSession = () => true, inAssistant = () => false;
     const chatTone = chat => chat.tone, STATE_WORDS = {warn:'needs you',working:'working'}, STATE_SAYS = STATE_WORDS, fullTime = s => s, shortcut = s => s;
-    let peek = null; const drivePeek = () => peek;
     const dispatch = async (action,args) => { if (action === 'select-session') {state.session = sessions.find(s => s.id === args.id); pageOpen='';} renderTabs(); };
     const openPage = page => {pageOpen = page; renderTabs();};
     ${live.slice(live.indexOf('const tabs = new OpenTabs('), live.indexOf('function totals('))}
@@ -39,7 +38,7 @@ try {
     });
     window.tabCheck = { select: id => dispatch('select-session',{id}), reopen: reopenTab, page: openPage,
       move: (id,to) => {tabs.move(id,to); renderTabs();},
-      busy: () => {sessions[7].waiting=true;peek={sessionId:'drive',kind:'work',words:'Drive · Verify changes'};renderTabs();} };
+      busy: () => {sessions[7].waiting=true;renderTabs();} };
   })()`));
   const measure = () => page.locator('.bar-tab').evaluateAll(nodes => nodes.map(node => ({ x: node.getBoundingClientRect().x, width: node.getBoundingClientRect().width })));
   const before = await measure();
@@ -79,7 +78,7 @@ try {
       await page.evaluate(() => { document.getElementById('desktop-sidebar')!.hidden = true; (window as any).tabCheck.busy(); });
       const fit = await page.evaluate(() => {
         const bar = document.getElementById('desktop-toolbar')!, rail = document.getElementById('workspace-tabs')!;
-        return { pageFits: document.documentElement.scrollWidth <= innerWidth, railOverflows: rail.scrollWidth > rail.clientWidth, removed: bar.querySelectorAll('#workspace-new-tab, #drive-pill, .header-more').length };
+        return { pageFits: document.documentElement.scrollWidth <= innerWidth, railOverflows: rail.scrollWidth > rail.clientWidth, removed: bar.querySelectorAll('#workspace-new-tab, .header-more').length };
       });
       assert(fit.pageFits && fit.removed === 0 && (width > 720 || fit.railOverflows), theme+' '+width+' '+JSON.stringify(fit));
     }

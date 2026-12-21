@@ -68,13 +68,13 @@ test("foundry_try demo: true runs the version's saved demo, without its words (p
   const plans: { steps: unknown[] }[] = [];
   const { store, run, done } = setup(async (_page, plan) => {
     plans.push(plan);
-    return { width: plan.width, steps: [{ step: "hover “Drive picks”", ok: true, said: "something appeared" }], tree: [], errors: [], pictures: [] };
+    return { width: plan.width, steps: [{ step: "hover “Fix sidebar”", ok: true, said: "something appeared" }], tree: [], errors: [], pictures: [] };
   });
   try {
     const plain = store.saveFoundryArtifact({ title: "Plain", kind: "html", source: "<p>x</p>" });
     await expect(run({ id: plain.id, demo: true })).rejects.toThrow(/no demo/);
-    const page = store.saveFoundryArtifact({ title: "Pins", kind: "html", source: "<p>x</p>", stage: { demo: [{ hover: "Drive picks", say: "Point at it" }, { click: "Pin" }] } });
+    const page = store.saveFoundryArtifact({ title: "Pins", kind: "html", source: "<p>x</p>", stage: { demo: [{ hover: "Fix sidebar", say: "Point at it" }, { click: "Pin" }] } });
     await run({ id: page.id, demo: true });
-    expect(plans[0]!.steps).toEqual([{ hover: "Drive picks" }, { click: "Pin" }]);
+    expect(plans[0]!.steps).toEqual([{ hover: "Fix sidebar" }, { click: "Pin" }]);
   } finally { done(); }
 });

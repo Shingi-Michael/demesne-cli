@@ -27,7 +27,7 @@
   display: none;
 }
 /* Start screen: the project's name, what waits on you, then the composer
-   with its model, then Drive's top three. */
+   with its model. */
 .live-app.start .intro h1 {
   font-size: 22px;
   line-height: 30px;
@@ -57,17 +57,6 @@
 .live-app.start #send-label {
   display: none;
 }
-.proposals-footer {
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 18px;
-}
-.proposals-footer button {
-  color: var(--electric);
-}
-.proposals-footer button + span + button {
-  color: var(--muted);
-}
 .live-app.start #rail {
   display: none;
 }
@@ -88,15 +77,6 @@
 #conversation {
   width: 100%;
   padding-bottom: 10px;
-}
-/* Only Drive opens a session before its first turn; its own turn says so.
-   The assistant's chat is simply empty until you or a routine ask. */
-#conversation:empty:not(.driving):not(.assistant)::before {
-  content: "Drive is choosing the first step…";
-  display: block;
-  padding: 18px 0;
-  color: var(--muted);
-  font-size: 12px;
 }
 .header-state {
   display: flex;
@@ -1019,24 +999,6 @@
   margin-right: 5px;
 }
 
-/* Drive panel: status + timeline. One status line and a short sentence,
-   what Drive did, a plain checklist, one stats line; the rest under Details. */
-.drive-status {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.drive-status strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-.drive-summary {
-  color: var(--paper);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 .tone-electric { color: var(--electric); }
 .tone-secondary { color: var(--secondary); }
 .tone-muted { color: var(--muted); }
@@ -1044,12 +1006,6 @@
 .tone-thinking { color: var(--thinking); }
 .tone-signal { color: var(--signal); }
 .tone-paper { color: var(--paper); }
-
-.drive-meta {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 18px;
-}
 
 .danger {
   color: var(--signal) !important;
@@ -1475,157 +1431,6 @@ button:disabled {
   font-style: italic;
 }
 
-/* The Drive panel: title + subject + ×, then its content. */
-#rail {
-  width: 72px;
-  padding: 12px 6px;
-  gap: 6px;
-}
-#rail button {
-  width: 60px;
-  height: auto;
-  padding: 7px 0 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  font-size: 10px;
-  line-height: 12px;
-  border: 1px solid transparent;
-}
-#rail button svg {
-  display: block;
-}
-#rail .dot {
-  right: 8px;
-  top: 6px;
-}
-
-/* Drive's Next queue (design doc mockup). */
-
-.next-kind {
-  flex: none;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  padding: 0 6px;
-  border-radius: 3px;
-  border: 1px solid var(--borderBright);
-}
-.next-kind.kind-fix { color: var(--signal); }
-.next-kind.kind-investigate { color: var(--thinking); }
-.next-kind.kind-tidy { color: var(--secondary); }
-
-.next-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.next-actions button {
-  border: 1px solid var(--borderBright);
-  border-radius: 4px;
-  padding: 0 9px;
-  font-size: 12px;
-  color: var(--paper);
-}
-.next-actions button.primary {
-  background: var(--menuSelection);
-  border-color: var(--composerRestoredBorder);
-  color: var(--electric);
-}
-
-/* Drive panel: a pinned live mission, then Next and Done tabs. */
-
-.next-actions button.quiet {
-  border-color: transparent;
-  color: var(--muted);
-}
-
-#rail .count {
-  position: absolute;
-  top: 3px;
-  right: 6px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--electric);
-  color: var(--ink);
-  font-size: 10px;
-  line-height: 15px;
-  font-weight: 600;
-}
-
-/* Drive's top proposals under the composer. */
-.proposals h2 {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.proposals h2 .link {
-  color: var(--electric);
-  font-size: 12px;
-}
-.proposal-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-}
-.proposal-row + .proposal-row {
-  border-top: 1px solid var(--rule);
-}
-/* The title keeps its room; the evidence after it gives way first. */
-.proposal-row b {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: 400;
-  color: var(--strong);
-}
-.proposal-row small {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--muted);
-}
-.proposal-row button {
-  border: 1px solid var(--borderBright);
-  border-radius: 4px;
-  padding: 0 9px;
-  font-size: 12px;
-  color: var(--paper);
-  white-space: nowrap;
-}
-/* A row's buttons appear on the row you point at or move to; the first
-   row keeps them so the start screen still shows what a proposal offers. */
-.proposal-row:not(:first-child):not(:hover):not(:focus-within) button {
-  visibility: hidden;
-}
-/* Not now is only on the row you point at. */
-.proposal-row:not(:hover):not(:focus-within) .proposal-snooze {
-  display: none;
-}
-.proposal-row button.proposal-snooze {
-  border-color: transparent;
-  color: var(--muted);
-}
-.proposal-row button.primary {
-  background: var(--menuSelection);
-  border-color: var(--composerRestoredBorder);
-  color: var(--electric);
-}
-.proposal-list {
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
 /* Keep the rounded composer edge in one raster layer during adjacent panel updates. */
 .composer { transform: translateZ(0); }
 
@@ -2031,24 +1836,6 @@ button:disabled {
 .menu-footer .completion-more {
   font-size: 12px;
   color: var(--electric);
-}
-
-/* The start screen's proposals sit unboxed under the composer, split by
-   hairlines; the reason and evidence show on hover. */
-#hero .proposal-list {
-  border: 0;
-  background: none;
-  border-radius: 0;
-}
-#hero .proposal-row {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-}
-#hero .proposal-row + .proposal-row {
-  border-top: 0;
-}
-#hero .proposal-row small {
-  flex: 1 1 0;
 }
 
 /* Saved context replaces the older conversation, which remains expandable. */

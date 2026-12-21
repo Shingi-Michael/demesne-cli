@@ -267,48 +267,6 @@ test("desktop recovery falls back cleanly after its saved session is archived", 
   } finally { await first.close(); if (second) await second.close(); await f.close(); }
 });
 
-test("closing the window hands a running Drive mission to the background, and reopening takes it back", async () => {
-  const f = await fixture(), other = join(f.root, "other");
-  mkdirSync(other);
-  const sidecar = new Sidecar(f, ["--workspace", f.workspace]);
-  let recovered: Sidecar | undefined, away: number | undefined;
-  try {
-    const selected = bootstrap(await sidecar.value("desktop-bootstrap")), sessionId = selected.snapshot!.session!.id;
-    await sidecar.value("drive", { sessionId, text: "--bounded Inspect the workspace" });
-    expect(await sidecar.request("desktop-open-project", { path: other })).toMatchObject({ ok: false, error: "Pause Drive before changing projects" });
-    expect(await sidecar.close()).toBe(0);
-    const key = createHash("sha256").update(`${f.server.url.href}\n${f.workspace}`).digest("hex");
-    const journalPath = join(f.settings.dataDirectory, "drive", `${key}.json`);
-    // A background process with no window carries the mission on.
-    const marker = JSON.parse(readFileSync(`${journalPath}.away.json`, "utf8"));
-    away = marker.pid;
-    expect(marker.sessionId).toBe(sessionId);
-    await eventually(() => { try { return readFileSync(`${journalPath}.lock`, "utf8") === String(marker.pid); } catch { return false; } }, 10000);
-    // The closing window saved the mission paused; the background process
-    // takes the lock before it resumes the mission and saves it again.
-    await eventually(() => { try { return JSON.parse(readFileSync(journalPath, "utf8")).status !== "paused"; } catch { return false; } }, 10000);
-    const journal = JSON.parse(readFileSync(journalPath, "utf8"));
-    expect(journal.mission).toBe("Inspect the workspace");
-    expect(["running", "waiting"]).toContain(journal.status);
-    // Opening the project again stops it and resumes the mission in the window.
-    recovered = new Sidecar(f);
-    expect(["running", "waiting"]).toContain(bootstrap(await recovered.value("desktop-bootstrap")).snapshot!.drive!.status);
-    expect(existsSync(`${journalPath}.away.json`)).toBe(false);
-    expect(alive(marker.pid)).toBe(false);
-    expect(readFileSync(`${journalPath}.lock`, "utf8")).not.toBe(String(marker.pid));
-    // Pausing first means closing leaves it paused, with nothing in the background.
-    await recovered.value("drive-control", { sessionId, control: "pause" });
-    expect(await recovered.close()).toBe(0);
-    expect(existsSync(`${journalPath}.away.json`)).toBe(false);
-    expect(JSON.parse(readFileSync(journalPath, "utf8")).status).toBe("paused");
-  } finally {
-    await sidecar.close(); if (recovered) await recovered.close();
-    if (away && alive(away)) process.kill(away, "SIGKILL");
-    await f.close();
-  }
-});
-
-
 test("desktop inline CLI options select the fixture daemon, workspace, session, and private HOME", async () => {
   const f = await fixture();
   writeFileSync(f.settings.configPath, 'theme = "demesne-light"\n[daemon]\nauto_start = "never"\n');

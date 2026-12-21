@@ -56,7 +56,7 @@ assert(lookReport(look, false).look.next, "the look says what to do next");
 console.log("design numbers off target:", numbers.off);
 // The parts draw a real frame: a Demesne mock and a phone frame render with no faults, and paint the screen.
 const parts = `<html data-theme="dark"><link rel="stylesheet" href="foundry://kit/base.css"><main class="container" style="max-width:1180px"><h1>Calmer settings</h1>
-<d-demesne page="Customize" tabs="Settings"><h2>General</h2><div><d-row title="Keep this computer awake" note="While a chat or Drive runs"><d-toggle on></d-toggle></d-row>
+<d-demesne page="Customize" tabs="Settings"><h2>General</h2><div><d-row title="Keep this computer awake" note="While a chat or thread runs"><d-toggle on></d-toggle></d-row>
 <d-row title="Open on"><d-seg options="Home|Last chat"></d-seg></d-row></div><d-card slot="cards" title="What changed" icon="sparkles">Three pages fold into one.</d-card></d-demesne>
 <d-compare recommended="A"><section data-option="A · Phone"><d-phone><div style="padding:16px"><d-stat label="This week" value="32 km" delta="+12%"></d-stat><d-chart type="bar" values="3,5,4,7" labels="M,T,W,T"></d-chart><d-avatar name="Amara Okafor"></d-avatar> <d-icon name="calendar"></d-icon></div></d-phone></section>
 <section data-option="B · Window"><d-window title="Splits" width="700"><d-chart type="donut" values="40,30,30" labels="Easy,Tempo,Long"></d-chart></d-window></section></d-compare></main>

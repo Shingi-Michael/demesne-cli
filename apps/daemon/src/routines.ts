@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import type { Routine } from "@demesne/protocol";
 
 /// Routines: chats that start on their own. Each is one sentence, "Every
-/// weekday at 8:30, summarize what Drive finished overnight": when, then
+/// weekday at 8:30, summarize what changed overnight": when, then
 /// what. At its time the daemon opens a chat in the routine's project with
 /// the what as its first message, whether or not a window is open.
 

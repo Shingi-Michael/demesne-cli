@@ -295,7 +295,7 @@ export class Updater {
     return this.status;
   }
 
-  /// Something works (a chat, Drive): a restart waits for it to finish.
+  /// Something works (a chat, thread): a restart waits for it to finish.
   setBusy(on: boolean) {
     this.busy = on;
     if (!on && this.restartWhenIdle) { this.restartWhenIdle = false; this.restart(); }

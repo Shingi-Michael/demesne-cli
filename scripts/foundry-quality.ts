@@ -51,7 +51,7 @@ export const QUALITY_CASES: QualityCase[] = [
   { id: "demesne-settings", where: "project", prompt: "show me what a calmer, more organised Settings page for Demesne could look like", fit: { offers: true } },
   { id: "demesne-empty", where: "project", prompt: "what could Demesne's home look like for someone who has no chats yet? mock it", fit: { offers: true } },
   { id: "demesne-topbar", where: "project", prompt: "the top bar feels busy. show me two calmer versions side by side", fit: { options: 2, dialogs: 0, forms: 0 } },
-  { id: "demesne-drive", where: "project", prompt: "mock how Drive could show the work it finished overnight when I open the app in the morning" },
+  { id: "demesne-morning", where: "project", prompt: "mock how Demesne could show the work that finished overnight when I open the app in the morning" },
   { id: "landing", where: "chat", prompt: "put together a landing page for a coffee subscription called Slow Pour" },
   { id: "pricing", where: "chat", prompt: "make a pricing page for a notes app with three plans and a monthly/yearly switch", fit: { dialogs: 0, forms: 0, has: [/month/i, /year/i] } },
   { id: "dashboard", where: "chat", prompt: "i want a little dashboard for my running: weekly km, a chart, and my next race", fit: { dialogs: 0, forms: 0, controls: 9, has: [/km/i, /race/i] } },

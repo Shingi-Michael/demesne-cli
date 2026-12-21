@@ -16,10 +16,10 @@ Check layout changes in the real desktop window, not only in unit tests.
 
 ## Layout rules
 
-- **No side panels.** Everything lives in the sidebar, the conversation column and the composer. A turn's edits, commands and checks unfold in place under their steps; Drive's missions are turns and its ideas unfold from a line at the end of the conversation; Drive has no page.
+- **No side panels.** Everything lives in the sidebar, the conversation column and the composer. A turn's edits, commands and checks unfold in place under their steps; the breakage briefing unfolds from one line in the top bar.
 - **No menus where a direct action fits.** Act on the row itself (the sidebar's Pin and Archive, double-click to rename). The top bar's **⋯** is the one small menu.
 - **One line per row.** Sidebar rows have the same height and carry an icon and a word, not sentences. State is a single mark (amber ring, working cube, blue dot, red cross), with words in the tooltip.
-- **Work in progress is the cube.** Wherever something is working overall (thinking, the line under the conversation, a working chat or Drive), a 12px cube of eight cubelets parts, turns a quarter on a random axis and closes every 1.4s, and the live words carry a silver shine sweeping back and forth. The cube is one small SVG of lit faces that one frame loop redraws only while it moves (`working-cube.ts`), so streaming text never stutters behind it. All cubes turn together; under reduced motion they hold still and the shine stops. A running tool step is not a cube: it keeps its own icon (terminal, file, search) and plain words.
+- **Work in progress is the cube.** Wherever something is working overall (thinking, the line under the conversation, a working chat), a 12px cube of eight cubelets parts, turns a quarter on a random axis and closes every 1.4s, and the live words carry a silver shine sweeping back and forth. The cube is one small SVG of lit faces that one frame loop redraws only while it moves (`working-cube.ts`), so streaming text never stutters behind it. All cubes turn together; under reduced motion they hold still and the shine stops. A running tool step is not a cube: it keeps its own icon (terminal, file, search) and plain words.
 - **The working line says what the model is doing.** Under a live turn, one line carries the cube and a few silver words that take turns: the heading of the model's latest thought ("Checking where a chat is first named"), the step running now ("Reading live.ts"), steps faster than a phrase can stay counted ("Reading 5 files"), and between steps what it has read so far. Every phrase is true; waiting on you or writing a command is said at once and alone. It is built to never stutter (`working-line.ts`): one element kept outside the turn's repaints, a fixed height, at least 2.4s per phrase, phrases that glide by transform and opacity, and a shimmer that is a bright copy of the words seen through a soft sliding window, so the words never repaint while it sweeps.
 - **Add as little surface as possible.** Fold new facts into existing rows, chips and tooltips before adding anything new.
 
@@ -39,7 +39,6 @@ Keyboard, mouse, wheel, paste, selection and resize are handled by the renderer.
 
 CSS uses `prefers-reduced-motion`. Avoid motion that obscures recorded state or moves a reader's selected content unexpectedly.
 
-Drive works through daemon APIs and recorded evidence, never by reading or driving the screen. See [Agent Drive](agent-drive.md).
 
 ## Session compaction
 

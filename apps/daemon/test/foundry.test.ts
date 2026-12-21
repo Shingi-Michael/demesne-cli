@@ -795,7 +795,7 @@ test("reading a mockup hands back its brief: each ask, its direction and what wa
 });
 
 describe("Foundry sets the surface and plays the demo (pass 221 A)", () => {
-  const surface = { frame: "phone", backdrop: "dark" }, demo = [{ hover: "Drive picks", say: "Point at a chat" }, { click: "Pin Drive picks", say: "Click the pin" }];
+  const surface = { frame: "phone", backdrop: "dark" }, demo = [{ hover: "Fix sidebar", say: "Point at a chat" }, { click: "Pin Fix sidebar", say: "Click the pin" }];
 
   test("a save keeps its surface and demo with the version, and later versions carry them until changed", async () => {
     const store = new DemesneStore(":memory:");

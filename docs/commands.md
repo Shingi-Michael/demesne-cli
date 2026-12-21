@@ -25,14 +25,6 @@ These commands are handled by the interface host. The canonical grammar is in [t
 | `/diff`, `/undo [PATH]` | Review or revert recorded changes |
 | `/plan PROMPT` | Submit a read-only planning turn |
 | `/compact [instructions]` | Summarize older context, retaining two recent turns |
-| `/drive [mission]` | Open Drive or begin a continuous mission |
-| `/drive --here MISSION` | Run the mission in this chat instead of a new worktree |
-| `/drive --bounded MISSION` | Finish after one verified task |
-| `/drive --continuous MISSION` | Explicit continuous mode |
-| `/drive pause|resume|stop|status` | Mission controls |
-| `/drive reopen TASK_ID REASON` | Explicitly revisit a completed task |
-| `/drive tell NOTE` | Give a running mission a note it reads before its next step; a stopped mission takes it as the answer and goes again |
-| `/drive remember TEXT`, `/drive forget MEMORY_ID` | Project memory controls |
 | `/clear`, `/help` | Refresh the view or open help |
 | `/exit` (`/quit`, `/leave`) | Close the interface |
 
@@ -60,7 +52,6 @@ There is no separate `/thinking` command. Settings and the model picker expose s
 | ↑ ↓ Home End, Delete | Move through the sidebar's chats, archive the focused one |
 | ⌘Z outside a text field | Bring back the chat you just archived |
 | ⌘= / ⌘- / ⌘0 | Zoom in, out, actual size |
-| Alt+J | Show or fold what Drive is doing, or its ideas |
 | ⋯ in the top bar | This conversation: rename, compact, new chat, settings |
 | `y`, `n`, `a`, `s` outside a text field | Allow once, deny, session grant, saved grant for an approval |
 
@@ -76,27 +67,5 @@ description: Review a path
 ---
 Review $ARGUMENTS and report concrete findings with file references.
 ```
-
-### Workflows
-
-A workflow is a fixed sequence of steps that runs as one Drive mission. Markdown files in `~/.demesne/workflows/` and `<workspace>/.demesne/workflows/` become slash commands tagged "workflow" (project files win). Each `##` heading is a step, and the text under it is what the coder is asked to do. A `check:` line is a command Drive runs itself in the mission's worktree before the step counts as done; add `expect: fail` when the step must prove something is broken.
-
-```markdown
----
-description: Reproduce a bug with a test, fix it, prove it
----
-## Reproduce
-Write a test that fails because of: $ARGUMENTS
-check: bun test   expect: fail
-
-## Fix
-Make the smallest change that makes the new test pass.
-check: bun test
-
-## Review
-Read your own diff as a reviewer and list anything risky.
-```
-
-`/bugfix greeting ignores GREETING when it is empty` starts the mission. See [Agent Drive](agent-drive.md#workflows) for how steps and checks run.
 
 Type `@` to select workspace files. File-viewer **Attach lines** inserts the loaded text and its path/range into the draft. Fenced code remains literal, including `@` characters. Mentions and file tools use the [sensitive-path policy](../SECURITY.md).

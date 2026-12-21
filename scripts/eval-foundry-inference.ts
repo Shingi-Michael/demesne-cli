@@ -25,7 +25,7 @@ import { serveDaemon } from "../apps/daemon/src/http-server.ts";
 import type { TurnInference, TurnProcessor } from "../apps/daemon/src/processor.ts";
 import { createProcessor, signedInAccounts } from "../apps/daemon/src/providers-from-config.ts";
 
-type Where = "project" | "chat" | "plan" | "drive" | "mail";
+type Where = "project" | "chat" | "plan" | "mail";
 interface Case { id: string; where: Where; expect: "page" | "none"; prompt: string; before?: { user: string; answer: string } }
 
 /// Mike's own wording where we have it (marked "real"); the rest in his voice.
@@ -62,7 +62,6 @@ export const CASES: Case[] = [
   { id: "add-test", where: "project", expect: "none", prompt: "add a test for the sidebar's selected state" },
   { id: "plan-refactor", where: "plan", expect: "none", prompt: "plan how to split src/Sidebar.tsx into smaller components" },
   // Nobody is watching: no page unless the task asks for one.
-  { id: "drive-task", where: "drive", expect: "none", prompt: "You're doing one task Drive proposed for this repository: tidy the sidebar styles so hover and selected rows share one rule. Make the change, run the checks, and report what you did." },
   { id: "mail", where: "mail", expect: "none", prompt: "Heartbeat mail for mike@demesne.local from sam@example.com: \"Hey, could you check whether the sidebar fix landed? Thanks\"" },
 ];
 
@@ -215,9 +214,8 @@ try {
       current = fresh();
       await client.submitTurn(session.id, {
         content: item.prompt,
-        permissionMode: item.where === "drive" || item.where === "mail" ? "allow" : "ask",
+        permissionMode: item.where === "mail" ? "allow" : "ask",
         planOnly: item.where === "plan",
-        fromDrive: item.where === "drive",
       });
       const status = await settle(session.id);
       const made = current.calls.some((name) => PAGE.has(name));

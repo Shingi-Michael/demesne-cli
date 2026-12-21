@@ -107,7 +107,7 @@ function inference(stream: TurnInference["stream"]): TurnInference {
   return { providerId: "test", modelId: "test", profile: null, thinkingEnabled: undefined, preservesPromptCache: false, stream };
 }
 
-test("auto-approve authorizes publishing even in deny turns, without changing Drive allow policy", async () => {
+test("auto-approve authorizes publishing even in deny turns, without changing allow policy", async () => {
   const fixture = engineFixture(["run_command"]);
   const { store, session, engine, events, executed } = fixture;
   store.setSessionAutoApprove(session.id, true);

@@ -328,7 +328,7 @@ export class AgentEngine {
     // with the message so the conversation's start never changes.
     const content = (assistant ? `${assistantStamp(this.options.now?.() ?? new Date())} ${turn.content}` : turn.content) + filesText;
     // `ask_user` needs someone to answer: only in a chat you're in (ask).
-    // Drive, mail and other Auto turns decide for themselves. A thread may
+    // Mail and other Auto turns decide for themselves. A thread may
     // ask: its question reaches you in the chat that started it.
     const canAsk = Boolean(this.options.questions) && (turn.permissionMode === "ask" || this.options.mayAsk?.(turn.sessionId) === true);
     // A chat always has ask_user in its list where questions can be asked at
@@ -360,7 +360,7 @@ export class AgentEngine {
     const compareIndex = definitions.findIndex(tool => tool.name === "foundry_compare");
     const compareTool = compareIndex >= 0 ? definitions.splice(compareIndex, 1)[0] : undefined;
     // Opening apps on the computer, and showing things on the right, are for
-    // a chat you're in: never Drive, a routine or a turn nobody watches. The
+    // a chat you're in: never a routine or a turn nobody watches. The
     // assistant's list is cut here; a chat's stays whole and open and show
     // are refused where they run.
     const attended = turn.permissionMode === "ask" && !turn.fromDrive && !turn.fromRoutine;
@@ -670,7 +670,7 @@ export class AgentEngine {
           }
           // The provider dropped before this round showed anything: the next
           // provider can take the same request. A chat you're in asks first
-          // (Continue · Stop); Drive, mail and other Auto turns carry on and
+          // (Continue · Stop); mail and other Auto turns carry on and
           // the guide says so once.
           if (!signal.aborted && roundText.length === 0 && assembled.size === 0 && isProviderDropped(error)) {
             // The assistant's chat runs on its own model only: its reading
@@ -1500,7 +1500,7 @@ export class AgentEngine {
       const who = overlap.agents.map((agent) => `${agent.name} (${agent.address})`).join(", ");
       const refused = `Not changed: ${overlap.path} changed since you last read it, and ${who} ${overlap.agents.length === 1 ? "is" : "are"} working in this project. `
         + `Ask ${overlap.agents.length === 1 ? "it" : "them"} with the heartbeat tool (send) before changing ${overlap.path}, then read it again.`;
-      // Nobody answers on Auto (mail, Drive): the model asks the agent instead.
+      // Nobody answers on Auto (mail, routines): the model asks the agent instead.
       let decision: string = "deny";
       if (permissionMode === "ask") {
         const { permissionId } = this.store.requestToolPermission(toolCallId, permission!.kind, `${overlap.agents[0]!.name} changed ${overlap.path}`,
@@ -1514,7 +1514,7 @@ export class AgentEngine {
       }
     }
     if (permission && !overlap) {
-      // allow (Drive's coder) needs no approval, except for publishing.
+      // allow needs no approval, except for publishing.
       const preapproved = (permissionMode === "allow" && !publishesOutside(call.name, input))
         || this.permissions.preapproved(sessionId, call.name, input);
       if (!preapproved && permissionMode === "deny") {
@@ -1736,7 +1736,7 @@ export function delegateGuidance({ often, onAgents }: { often: SubagentOften; on
 /// Tool pictures a model that sees always gets, even without provider.vision.
 export const seenToolPicture = (filename: string) => filename.startsWith(FOUNDRY_LOOK_PREFIX) || filename.startsWith(PAGE_LOOK_PREFIX) || filename.startsWith(BROWSER_PICTURE_PREFIX) || filename === WINDOW_CAPTURE_FILE || filename === SHOWN_FILE || filename === COMPUTER_FILE;
 /// A chat's instructions. Nothing here may depend on the turn (plan mode,
-/// approvals, who is at the window, Drive): those are notes (chat-notes.ts),
+/// approvals, who is at the window): those are notes (chat-notes.ts),
 /// so the instructions are the same for every request of a chat.
 export function agentSystemPrompt(options: { workspaceRoot?: string; plain?: boolean; definitions: ProviderToolDefinition[];
   orchestrate?: boolean; providerVision?: boolean;
@@ -1771,8 +1771,8 @@ export function agentSystemPrompt(options: { workspaceRoot?: string; plain?: boo
 }
 
 /// The assistant's chat: its own base instructions, then its folder's
-/// DEMESNE.md. The coding agent's prompt, a configured system prompt, Drive
-/// and Heartbeat stay out of it.
+/// DEMESNE.md. The coding agent's prompt, a configured system prompt and
+/// Heartbeat stay out of it.
 export function assistantSystemPrompt(options: { home?: string; definitions: ProviderToolDefinition[]; planOnly?: boolean }): string {
   const base = assistantBasePrompt(new Set(options.definitions.map((definition) => definition.name)));
   const guided = composeSystemPrompt(base, loadProjectInstructions(options.home));
@@ -1854,7 +1854,7 @@ function isQualitativeWorkspaceOverview(request: string): boolean {
     && /\b(?:folder|directory|repo|repository|codebase|project|workspace)\b/.test(normalized);
   const needsExecutionOrMeasurement = /\b(?:run|execute|test|build|fix|edit|change|implement|debug|diagnose|benchmark|count|lines?|loc|size|disk|measure|metrics?|statistics?)\b/.test(normalized)
     || /\bhow many\b/.test(normalized);
-  // Asking for sub-agents (Drive: "use subagents to read files … summarize")
+  // Asking for sub-agents ("use subagents to read files … summarize")
   // is a request for that tool, never a trimmed overview without it.
   const asksForDelegation = /\bsub-?\s?agents?\b|\bdelegat/.test(normalized);
   const asksForArtifact = /\bfoundry\b|\bmock[ -]?ups?\b|\bprototypes?\b/.test(normalized);

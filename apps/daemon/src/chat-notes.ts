@@ -2,7 +2,7 @@
 /// request only as far as it repeats the one before it, and the instructions
 /// and the tool list come first. So nothing that can change during a chat
 /// lives there any more. Plan mode, who approves, whether anyone is at the
-/// window, what Drive and the other agents are doing, the sources you keep:
+/// window, what other agents and mail know, the sources you keep:
 /// each is told to the model as a note that goes out with the message it
 /// came with, after its text, and stays with that message from then on. The
 /// conversation only ever grows at its end, so the cache holds.
@@ -33,7 +33,7 @@ export interface NoteState {
 const OPEN = "<system-note>", CLOSE = "</system-note>";
 
 /// The one line the instructions carry about notes. It never changes.
-export const NOTES_GUIDANCE = `A message may end with a ${OPEN} block. It is from Demesne, not the person: it says what has changed in this chat (plan mode, approvals, whether anyone is at the window, Drive, sources). Follow the latest note of each kind, and never mention the notes.`;
+export const NOTES_GUIDANCE = `A message may end with a ${OPEN} block. It is from Demesne, not the person: it says what has changed in this chat (plan mode, approvals, whether anyone is at the window, other agents, sources). Follow the latest note of each kind, and never mention the notes.`;
 
 export const PLAN_NOTE = "Plan mode is on: this message is read-only for the project. Inspect with the read and search tools, do not attempt edits or commands (they are refused), and finish with a concise, ordered plan the user can approve. Foundry pages are allowed: they change no project files.";
 const PLAN_OFF = "Plan mode is off: edits and commands are available again.";
@@ -41,7 +41,7 @@ const AUTO_APPROVE_NOTE = "Session auto-approve is on: the user authorizes all t
 const ACCEPT_EDITS_NOTE = "Accept edits is on for this session: file edits, new files and moves run without approval. Deletes and host commands still ask, so batch commands sensibly.";
 const APPROVALS_OFF = "Approvals are back to usual: reads are automatic; edits and commands need approval.";
 const WINDOW_OFF = "The person is at the window again: open, show and ask_user work, and Foundry pages are for them to look at.";
-const CONTEXT_OFF = "The earlier note about Drive and the other agents no longer applies.";
+const CONTEXT_OFF = "The earlier note about other agents and mail no longer applies.";
 const SOURCES_OFF = "No sources are kept with this chat any more.";
 
 /// What the last request of a turn that ran out of its allowance is told.
@@ -50,7 +50,7 @@ export function lastRequestNote(reason: string): string {
 }
 
 export function unattendedNote(canAsk: boolean): string {
-  return `Nobody is watching this message (Drive, a routine or a turn that runs on its own): open and show are refused${canAsk ? "" : ", and so is ask_user, so decide small things yourself and say what you chose"}. Make a Foundry page only when the task asks for a page, a mockup or a design, and don't offer to save skills.`;
+  return `Nobody is watching this message (a routine or a turn that runs on its own): open and show are refused${canAsk ? "" : ", and so is ask_user, so decide small things yourself and say what you chose"}. Make a Foundry page only when the task asks for a page, a mockup or a design, and don't offer to save skills.`;
 }
 
 /// Everything a chat can be told, from how this message arrived.

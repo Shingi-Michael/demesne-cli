@@ -6,8 +6,7 @@ import type { DaemonApp } from "./app.ts";
 export function serveDaemon(app: Pick<DaemonApp, "fetch">, options: { hostname: string; port: number }) {
   return Bun.serve({ ...options, fetch(request, server) {
     const path = new URL(request.url).pathname;
-    if (request.method === "POST" && path === "/v1/drive/decide"
-      || request.method === "GET" && path === "/v1/events") server.timeout(request, 0);
+    if (request.method === "GET" && path === "/v1/events") server.timeout(request, 0);
     return app.fetch(request);
   } });
 }

@@ -12,7 +12,7 @@ test("New chat in a project never reuses an empty agent chat", async () => {
   for (let i = 0; i < 100 && (await f.client.listSessions()).find((session) => session.id === used)?.turns.length !== 1; i++) await Bun.sleep(20);
   const agent = (await f.client.createSession({ workspacePath: f.workspace, title: "Claude Code" })).session.id;
   await f.client.updateSession(agent, { preferredModel: "agent:claude" });
-  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: used, headless: true, changed() {} });
+  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: used, changed() {} });
   try {
     await host.connect(false);
     const id = await host.handle("new-session", { reuse: true }) as string;

@@ -329,7 +329,7 @@ install_linux() {
 [Desktop Entry]
 Type=Application
 Name=Demesne
-Comment=Coding agent with Drive
+Comment=Coding agent
 Exec=$APP_HOME/demesne$(sandbox_flag) %U
 Icon=demesne
 Terminal=false

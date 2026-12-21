@@ -23,7 +23,7 @@ describe("A mockup's surface and demo (pass 221 A)", () => {
   });
 
   test("a demo is foundry_try's steps, each with an optional line to show", () => {
-    expect(parseDemo([{ hover: "Drive picks", say: "  Point at a chat  " }, { click: "Pin" }, { wait: 9000 }])).toEqual([{ hover: "Drive picks", say: "Point at a chat" }, { click: "Pin" }, { wait: 2000 }]);
+    expect(parseDemo([{ hover: "Fix sidebar", say: "  Point at a chat  " }, { click: "Pin" }, { wait: 9000 }])).toEqual([{ hover: "Fix sidebar", say: "Point at a chat" }, { click: "Pin" }, { wait: 2000 }]);
     expect(() => parseDemo([])).toThrow(/one to 12/);
     expect(() => parseDemo([{ jump: "x" }])).toThrow(/click, type, key, scroll, hover or wait/);
     expect(() => parseDemo([{ click: "x", say: "y".repeat(121) }])).toThrow(/120/);

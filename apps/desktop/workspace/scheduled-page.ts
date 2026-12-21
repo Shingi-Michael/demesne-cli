@@ -1,7 +1,6 @@
 /// Scheduled: chats that start on their own. Routines are one sentence each,
-/// when and then what, and Drive's own quiet-time runs sit with them, so
-/// there is one place to see and switch them.
-import type { DriveAuto, Routine } from "@demesne/protocol";
+/// when and then what.
+import type { Routine } from "@demesne/protocol";
 import { dayWord } from "./chats-page.ts";
 
 const h = (value: unknown) =>
@@ -19,8 +18,6 @@ const clock = (date: string) => new Date(date).toLocaleTimeString([], { hour: "n
 
 export interface ScheduledView {
   routines: Routine[] | null;
-  /// Drive's quiet-time runs in this window's project, when it has one.
-  auto: DriveAuto | null;
   /// This window's project, so a run's chat opens in place or switches.
   here: string;
   /// Opened from the assistant's chat: a new routine runs there.
@@ -36,7 +33,6 @@ export function scheduledPage(view: ScheduledView, now = Date.now()) {
   const routines = view.routines;
   const rows = routines === null ? '<p class="cp-empty">Reading your routines…</p>' : [
     ...routines.map((routine) => `<div class="sp-row${routine.on ? "" : " off"}"><span class="sp-when" title="${h(routine.text)}">${h(routine.when ?? routine.at)}</span><span class="sp-what"><b>${h(routine.prompt)}</b><span class="sp-sub">${routine.on && routine.next ? `Next ${h(aheadWord(routine.next, now))} at ${h(clock(routine.next))}` : routine.on ? "" : "Off"}${routine.runs.length ? ` · ran ${routine.runs.length}×` : ""}</span></span><span class="sp-where">${h(routine.assistant ? "Assistant" : projectWords(routine.workspace))}</span>${btn("routine-remove", "Delete", { id: routine.id }, "sp-remove").replace("<button ", `<button aria-label="${h(`Delete ${routine.prompt}`)}" `)}${onOff(routine.on, "routine-set", { id: routine.id }, routine.prompt)}</div>`),
-    view.auto ? `<div class="sp-row${view.auto.on ? "" : " off"}"><span class="sp-when">After ${view.auto.quietMinutes} quiet minutes</span><span class="sp-what"><b>Drive runs its best idea</b><span class="sp-sub">One branch at a time, at most ${view.auto.perDay} a day, never pushes${view.auto.usedToday ? ` · ${view.auto.usedToday} today` : ""}</span></span><span class="sp-where">${h(projectWords(view.auto.workspace))}</span>${onOff(view.auto.on, "drive-auto", {}, "Drive runs its best idea")}</div>` : "",
   ].join("") || '<p class="cp-empty">No routines yet. Write one below.</p>';
   const week = now - 7 * 86_400_000;
   const runs = (routines ?? []).flatMap((routine) => routine.runs.filter((run) => Date.parse(run.at) >= week).map((run) => ({ ...run, routine })))
@@ -46,7 +42,7 @@ export function scheduledPage(view: ScheduledView, now = Date.now()) {
     const open = btn(here ? "select-session" : "project-session", "Open ›", { id: run.sessionId, ...(run.routine.workspace ? { path: run.routine.workspace } : {}) }, "sp-open");
     return `<div class="sp-row"><span class="sp-when">${h(dayWord(run.at, new Date(now)))} · ${h(clock(run.at))}</span><span class="sp-what">${h(run.routine.prompt)}<span class="sp-sub"> · ${h(run.routine.assistant ? "Assistant" : projectWords(run.routine.workspace))}</span></span>${open}</div>`;
   }).join("");
-  const count = routines ? routines.length + (view.auto ? 1 : 0) : "";
+  const count = routines ? routines.length : "";
   return `<h1 class="cp-title">Scheduled</h1><p class="cp-lede">Chats that start on their own. Each run is a chat in its project, listed like any other.</p>`
     + `<div class="cp-head"><span>Routines</span><span>${count}</span></div><div class="cp-list">${rows}</div>`
     + (runRows ? `<div class="cp-head"><span>Last runs</span><span>this week</span></div><div class="cp-list">${runRows}</div>` : "")

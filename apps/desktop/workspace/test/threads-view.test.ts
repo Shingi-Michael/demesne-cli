@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import type { DriveFix } from "@demesne/protocol";
+import type { WorktreeJob } from "@demesne/protocol";
 import { light, liveThreads, threadBriefHTML, threadDoing, threadLine, threadReportHTML, threadsBar, threadsBegunHTML, threadsMessageHTML, threadsNews, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, threadState, type ThreadState, type ThreadsLook, type ThreadsView } from "../threads-view.ts";
 
-const fix = (id: string, more: Partial<DriveFix> = {}): DriveFix => ({ id, workspace: "/p", title: `Thread ${id}`, signals: [], branch: `thread/${id}`, path: `/w/${id}`, base: "abc",
+const fix = (id: string, more: Partial<WorktreeJob> = {}): WorktreeJob => ({ id, workspace: "/p", title: `Thread ${id}`, signals: [], branch: `thread/${id}`, path: `/w/${id}`, base: "abc",
   sessionId: `s-${id}`, turnId: `t-${id}`, status: "running", startedAt: new Date().toISOString(), finishedAt: null, from: "orch", thread: { brief: "Do it.", files: [`${id}.ts`] }, ...more });
-const view = (list: DriveFix[], more: Partial<ThreadsView> = {}): ThreadsView => ({ list, open: null, busy: null, message: null, ...more });
+const view = (list: WorktreeJob[], more: Partial<ThreadsView> = {}): ThreadsView => ({ list, open: null, busy: null, message: null, ...more });
 const look = (more: Partial<ThreadsLook> = {}): ThreadsLook => ({ folded: false, file: null, armed: null, peek: null, asking: null, ...more });
-const ready = (id: string, more: Partial<DriveFix> = {}) => fix(id, { status: "ready", diff: { files: 2, additions: 4, deletions: 1, paths: [`${id}.ts`, `${id}.test.ts`] }, checks: [{ command: "bun test", passed: true }], review: { sentBack: 0, checked: true }, summary: `Did ${id}.`, ...more });
+const ready = (id: string, more: Partial<WorktreeJob> = {}) => fix(id, { status: "ready", diff: { files: 2, additions: 4, deletions: 1, paths: [`${id}.ts`, `${id}.test.ts`] }, checks: [{ command: "bun test", passed: true }], review: { sentBack: 0, checked: true }, summary: `Did ${id}.`, ...more });
 
 test("a thread's state, light and line follow its job", () => {
   expect(threadState(fix("a"))).toBe("work");
@@ -168,7 +168,7 @@ test("what a merge just did sits above the composer, and nothing else", () => {
   expect(threadsMessageHTML(view([], { message: { text: "Merged Thread a onto your branch.", tone: "ok" } }))).toContain('<p class="th-msg ok"><span>Merged Thread a onto your branch.</span>');
 });
 
-const proposed = (id: string, more: Partial<DriveFix> = {}) => fix(id, { status: "starting", sessionId: null, turnId: null, thread: { brief: `Do ${id}.`, files: [`src/${id}.ts`], proposed: true }, ...more });
+const proposed = (id: string, more: Partial<WorktreeJob> = {}) => fix(id, { status: "starting", sessionId: null, turnId: null, thread: { brief: `Do ${id}.`, files: [`src/${id}.ts`], proposed: true }, ...more });
 
 test("threads proposed first: each line ends in Start, and nothing says they run", () => {
   const list = [proposed("a"), proposed("b"), proposed("c")];
@@ -242,7 +242,7 @@ test("pass 272 A: the ribbon laps once when a known thread finishes, asks or sto
   expect(threadsNews(seen, [fix("a", { status: "ready" }), fix("b", { status: "ready" })])).toBe(true);
   expect(threadsNews(seen, [fix("a", { status: "ready" }), fix("b", { status: "ready" })])).toBe(false);
   expect(threadsNews(seen, [fix("c")])).toBe(false);
-  expect(threadsNews(seen, [fix("c", { waiting: true } as Partial<DriveFix>)])).toBe(true);
+  expect(threadsNews(seen, [fix("c", { waiting: true } as Partial<WorktreeJob>)])).toBe(true);
   expect(threadsNews(seen, [fix("c", { status: "failed" })])).toBe(true);
   // Merged leaves quietly.
   expect(threadsNews(seen, [fix("a", { status: "applied" })])).toBe(false);

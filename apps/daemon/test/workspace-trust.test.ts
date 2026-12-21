@@ -51,7 +51,7 @@ test("sessions in an untrusted folder are refused until the user trusts it", asy
   }
 });
 
-test("Settings lists the trusted folders, without Drive's worktrees, and can take one back", async () => {
+test("Settings lists the trusted folders, without old worktrees, and can take one back", async () => {
   const root = scratch(), workspace = join(root, "project"), worktrees = join(root, ".demesne-worktrees");
   mkdirSync(workspace);
   const app = createDaemonApp({ databasePath: join(root, "data", "state.sqlite"), worktreeRoot: worktrees });
@@ -59,7 +59,7 @@ test("Settings lists the trusted folders, without Drive's worktrees, and can tak
   trust.trust(workspace);
   trust.trust(join(worktrees, "fix-1"));
   try {
-    // Like a Mac after weeks of Drive: worktrees made elsewhere and folders that are gone stay trusted but unlisted.
+    // Worktrees made elsewhere and folders that are gone stay trusted but unlisted.
     const elsewhere = join(root, "other", ".demesne-worktrees", "fix-2");
     mkdirSync(elsewhere, { recursive: true });
     trust.trust(elsewhere);

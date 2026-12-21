@@ -1,7 +1,7 @@
 /// A chat's name: after its first turn, the chat's own model (thinking off)
 /// names it in a few words from what was asked and answered, so a tab reads
 /// "Tab names" instead of the first prompt cut at sixty characters. Only for
-/// chats a person is in (not Drive, routines, mail or the assistant), only
+/// chats a person is in (not routines, mail or the assistant), only
 /// once, and never over a name someone gave it meanwhile.
 import type { ProviderMessage } from "@demesne/providers";
 import type { TurnInference } from "./processor.ts";

@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { isSensitivePath } from "./tools.ts";
 import type { Database } from "bun:sqlite";
-import type { DriveSignal } from "@demesne/protocol";
+import type { BreakageSignal } from "@demesne/protocol";
 
-/// What Drive knows about a workspace before anyone asks: failing checks,
-/// uncommitted and stale work, open PRs and red CI, issues labelled `drive`,
-/// asks that failed or were cancelled, and what the agent's own telemetry
-/// shows. Each signal is a
-/// bounded, deterministic fact with a stable id that proposals must cite.
+/// What is broken in a workspace, collected without a model call: failing
+/// checks, uncommitted and stale work, open PRs and red CI, asks that failed
+/// or were cancelled, and what the agent's own telemetry shows. Each signal
+/// is a bounded, deterministic fact with a stable id. Only transitions alert.
 
 const DAY = 86_400_000;
 const COMMENT_NOTE = "(^|[[:space:]])(//+|#+|/\\*+|\\*|--|<!--|;+)[[:space:]]*(TODO|FIXME|XXX)([[:space:]:(]|$)";
@@ -48,11 +47,11 @@ export async function run(argv: string[], cwd: string): Promise<string | null> {
 const clip = (text: string, max = 300) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const median = (values: number[]) => { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)]! : null; };
 
-export async function collectDriveSignals(database: Database, workspace: string, options: CollectOptions = {}): Promise<{ signals: DriveSignal[]; fingerprint: string }> {
+export async function collectBreakageSignals(database: Database, workspace: string, options: CollectOptions = {}): Promise<{ signals: BreakageSignal[]; fingerprint: string }> {
   const now = options.now ?? Date.now(), exec = options.run ?? run;
   const since = new Date(now - 14 * DAY).toISOString();
-  const signals: DriveSignal[] = [];
-  const add = (signal: DriveSignal) => { if (signals.length < 60) signals.push({ ...signal, detail: clip(signal.detail, 600) }); };
+  const signals: BreakageSignal[] = [];
+  const add = (signal: BreakageSignal) => { if (signals.length < 60) signals.push({ ...signal, detail: clip(signal.detail, 600) }); };
   const sessions = (database.query("SELECT s.id FROM sessions s JOIN workspaces w ON w.id = s.workspace_id WHERE w.root = ? AND s.archived_at IS NULL").all(workspace) as { id: string }[]).map((row) => row.id);
   const inSessions = sessions.length ? `(${sessions.map(() => "?").join(",")})` : "('')";
 
@@ -158,14 +157,6 @@ export async function collectDriveSignals(database: Database, workspace: string,
         add({ id: `pr:${pr.number}`, source: "github", urgent: failing, title: `Open PR #${pr.number}${failing ? " with failing CI" : ""}${pr.isDraft ? " (draft)" : ""}`, detail: `${clip(pr.title, 160)} · updated ${pr.updatedAt.slice(0, 10)}` });
       }
     } catch { /* no GitHub repo or gh unavailable */ }
-    // Issues labelled `drive`: work someone queued for Drive on purpose.
-    if (!options.urgentOnly) {
-      const issues = await exec(["gh", "issue", "list", "--state", "open", "--label", "drive", "--limit", "10", "--json", "number,title,body,updatedAt"], workspace);
-      try {
-        for (const issue of JSON.parse(issues ?? "[]") as { number: number; title: string; body?: string; updatedAt: string }[])
-          add({ id: `issue:${issue.number}`, source: "github", title: `Issue #${issue.number} labelled drive: ${clip(issue.title, 160)}`, detail: `${clip((issue.body ?? "").replace(/\s+/g, " ").trim() || "(no description)", 480)} · updated ${issue.updatedAt.slice(0, 10)}` });
-      } catch { /* no GitHub repo, no label, or gh unavailable */ }
-    }
     const ci = await exec(["gh", "run", "list", "--branch", defaultBranch, "--limit", "30", "--json", "conclusion,displayTitle,workflowName,workflowDatabaseId,headBranch,createdAt,status"], workspace);
     try {
       type Run = { conclusion: string; displayTitle: string; workflowName: string; workflowDatabaseId?: number; headBranch: string; createdAt: string; status?: string };

@@ -32,7 +32,7 @@ export function releaseLine(update: AppUpdate | null, said: { text: string; ok: 
     return { html: `<span class="rl-text">Updating to ${esc(update.to)}</span><span class="rl-bar" role="progressbar" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100" aria-label="Downloading ${esc(update.to)}"><b style="width:${percent}%"></b></span>`, title: `Downloading ${update.to} in the background`, state: "downloading" };
   }
   if (update.state === "ready") {
-    if (update.waiting) return { html: `<span class="rl-text">${esc(update.to)} restarts when this finishes</span>`, title: "It won't restart while a chat or Drive works", state: "waiting" };
+    if (update.waiting) return { html: `<span class="rl-text">${esc(update.to)} restarts when this finishes</span>`, title: "It won't restart while a chat or thread works", state: "waiting" };
     return { html: `<span class="rl-text">${esc(update.to)} is ready</span><button type="button" class="rl-restart" data-update-restart title="Restart into ${esc(update.to)}. If you just quit, it updates the next time it opens.">Restart</button>`, title: `Demesne ${update.version} · ${update.to} is downloaded and checked`, state: "ready" };
   }
   return { html: RELEASE_NAME, title: "", state: "name" };

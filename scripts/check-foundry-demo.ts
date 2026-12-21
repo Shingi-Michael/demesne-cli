@@ -10,13 +10,13 @@ import { join, resolve } from "node:path";
 import { fixture, eventually } from "../apps/desktop/workspace/test/fixture.ts";
 
 const step = async (line: number, check: () => Promise<boolean>, ms = 10000) => { try { await eventually(check, ms); } catch { throw new Error(`Did not happen: the wait on line ${line}`); } };
-const chats = ["Tidy the sidebar", "Drive picks", "Release notes"];
+const chats = ["Tidy the sidebar", "Fix sidebar", "Release notes"];
 const list = (cls = "") => `<div class="w ${cls}"><h3>Pinned</h3><div class="pins"></div><h3>Chats</h3><div class="list">${chats.map((name) => `<div class="r"><span>${name}</span><button class="pin" aria-label="Pin ${name}">📌</button></div>`).join("")}</div></div>`;
 const style = `<style>body{margin:0;font:14px system-ui;background:#232326;color:#eee}.w{padding:8px;width:340px}h3{font-size:11px;color:#999;margin:8px}.r{display:flex;align-items:center;height:32px;padding:0 8px;border-radius:7px}.r span{flex:1}.r:hover{background:#2d2d31}.pin{all:unset;cursor:pointer;opacity:0}.r:hover .pin,.pins .pin{opacity:1}</style>`;
 const script = `<script>document.addEventListener("click",(e)=>{const p=e.target.closest(".pin");if(!p)return;const r=p.closest(".r"),w=r.closest(".w");(r.parentElement.classList.contains("pins")?w.querySelector(".list"):w.querySelector(".pins")).append(r);});</script>`;
 const pinPage = `<!doctype html><html><head><meta charset="utf-8">${style}</head><body>${list()}${script}</body></html>`;
 const optionsPage = `<!doctype html><html><head><meta charset="utf-8">${style}<script src="foundry://kit/parts.js"></script></head><body><d-compare recommended="A"><section data-option="A · Pin on hover" note="quiet">${list()}</section><section data-option="B · Pin always showing">${list("alw")}</section></d-compare>${script}</body></html>`;
-const demo = [{ hover: "Drive picks", say: "Point at a chat and its pin shows" }, { click: "Pin Drive picks", say: "Click the pin" }, { wait: 300, say: "It moves up to Pinned" }];
+const demo = [{ hover: "Fix sidebar", say: "Point at a chat and its pin shows" }, { click: "Pin Fix sidebar", say: "Click the pin" }, { wait: 300, say: "It moves up to Pinned" }];
 
 // Pass 246 A, a range of styles: one checkout page, written once on the kit's values, in three styles.
 const styleOf = (name: string, made: string, vars: string) => `<d-style name="${name}" made="${made}" vars="${vars}"></d-style>`;
@@ -93,7 +93,7 @@ try {
   const line = item.locator(".fd-demo");
   await step(68, async () => /Point at a chat/.test((await line.textContent()) ?? ""));
   assert.equal(await line.locator(".fd-ticks i").count(), 3, "a tick per beat");
-  await step(70, async () => frame().evaluate(() => !!document.querySelector(".pins .r") && document.querySelector(".pins .r span")!.textContent === "Drive picks"), 12000);
+  await step(70, async () => frame().evaluate(() => !!document.querySelector(".pins .r") && document.querySelector(".pins .r span")!.textContent === "Fix sidebar"), 12000);
   await step(71, async () => /moves up to Pinned/.test((await line.textContent()) ?? ""));
   assert.equal(await frame().evaluate(() => document.querySelectorAll("[data-chrome][aria-hidden=true]").length), 1, "the pointer is the only thing Foundry adds to the page");
   await item.screenshot({ path: join(output, "foundry-demo.png") });

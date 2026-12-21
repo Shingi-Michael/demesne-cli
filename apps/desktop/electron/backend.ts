@@ -86,7 +86,7 @@ export class Backend {
     if (this.closing) return;
     this.closing = true;
     if (this.child) {
-      // EOF invokes host.dispose(), including Drive handoff, even if shutdown is busy.
+      // EOF invokes host.dispose(), even if shutdown is busy.
       const child = this.child;
       await new Promise<void>(resolve => {
         const timer = setTimeout(() => { child.kill(); resolve(); }, 2500);

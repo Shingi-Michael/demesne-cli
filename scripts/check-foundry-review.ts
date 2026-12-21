@@ -12,17 +12,17 @@ import { join, resolve } from "node:path";
 import { fixture, eventually } from "../apps/desktop/workspace/test/fixture.ts";
 
 const step = async (line: number, check: () => Promise<boolean>, ms = 15000) => { try { await eventually(check, ms); } catch { throw new Error(`Did not happen: the wait on line ${line}`); } };
-const app = (attributes = "") => `<d-demesne tabs="Tidy the sidebar|Settings|Drive picks" chats="Tidy the sidebar|Drive picks" height="520" ${attributes}></d-demesne>`;
+const app = (attributes = "") => `<d-demesne tabs="Tidy the sidebar|Settings|Fix sidebar" chats="Tidy the sidebar|Fix sidebar" height="520" ${attributes}></d-demesne>`;
 // The pieces' boxes in the app's own picture, measured before it is taken.
 const boxes = { bar: "", nav: "" };
 const reviewPage = (shot: string) => `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="foundry://kit/base.css"><script src="foundry://kit/parts.js"></script></head><body>
 <d-review>
 <section data-today><d-shot src="${shot}" marks="${boxes.bar} | ${boxes.nav}"></d-shot></section>
-<section data-part="Top bar" why="Three tabs, the Drive pill and the menu compete in one row.">
+<section data-part="Top bar" why="Three tabs and the toolbar controls compete in one row.">
 <d-compare recommended="Fewer">
 <section data-option="Today"><d-shot src="${shot}" box="${boxes.bar}"></d-shot></section>
 <section data-option="Two tabs"><d-crop to="#desktop-toolbar">${app('tabs="Tidy the sidebar|Settings"')}</d-crop></section>
-<section data-option="Fewer things"><d-crop to="#desktop-toolbar">${app('tabs="Tidy the sidebar" drive="none"')}</d-crop></section>
+<section data-option="Fewer things"><d-crop to="#desktop-toolbar">${app('tabs="Tidy the sidebar"')}</d-crop></section>
 </d-compare></section>
 <section data-part="Sidebar actions" why="Four actions with the same weight sit above the chats.">
 <d-compare recommended="Quiet">

@@ -35,15 +35,15 @@ test("a turn whose provider drops carries on with the next one, and says so once
   const released: string[] = [];
   const asked: string[] = [];
   const pc = inference("Qwen on PC", async function* () { throw new Error("The socket connection was closed unexpectedly"); }, released);
-  const chatgpt = inference("ChatGPT", async function* (messages) { asked.push(messages.at(-1)!.content as string); yield { type: "text_delta", delta: "Drive is diagnosing CI." }; }, released);
+  const chatgpt = inference("ChatGPT", async function* (messages) { asked.push(messages.at(-1)!.content as string); yield { type: "text_delta", delta: "The build is fixed." }; }, released);
   const { store, session, events, engine, close } = fixture((tried) => (tried.includes("ChatGPT") ? null : chatgpt));
   try {
-    // An Auto turn (Drive, mail) has nobody to ask: it carries on.
-    const { turn } = store.createTurn(session.id, "what is drive working on?", "allow");
+    // An Auto turn (mail, background work) has nobody to ask: it carries on.
+    const { turn } = store.createTurn(session.id, "what is the build doing?", "allow");
     await engine.run(turn.id, pc, new AbortController().signal);
     expect(store.getTurn(turn.id)?.status).toBe("completed");
-    expect(store.getTurn(turn.id)?.responseText).toBe("Drive is diagnosing CI.");
-    expect(asked.map(withoutNotes)).toEqual(["what is drive working on?"]);
+    expect(store.getTurn(turn.id)?.responseText).toBe("The build is fixed.");
+    expect(asked.map(withoutNotes)).toEqual(["what is the build doing?"]);
     const switched = events.filter((event) => event.type === "model.provider_switched");
     expect(switched).toHaveLength(1);
     expect(switched[0]!.payload).toMatchObject({ from: { provider: "Qwen on PC" }, to: { provider: "ChatGPT", model: "ChatGPT-model" } });

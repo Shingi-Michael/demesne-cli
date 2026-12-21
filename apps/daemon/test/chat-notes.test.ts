@@ -20,14 +20,14 @@ test("a chat in its usual state carries no notes, and its instructions say what 
 });
 
 test("a change is said once, with the message it came with, and again only when it changes back", () => {
-  const first = notesFor(noteStates({ ...usual, autoApprove: true, context: "Drive: 1 of 6 runs used today." }), []);
+  const first = notesFor(noteStates({ ...usual, autoApprove: true, context: "Heartbeat: you are agent@node/project." }), []);
   expect(first.map((note) => note.kind)).toEqual(["approvals", "context"]);
   const history = [user("Start", first)];
   // Nothing changed: nothing is said again.
-  expect(notesFor(noteStates({ ...usual, autoApprove: true, context: "Drive: 1 of 6 runs used today." }), history)).toEqual([]);
-  // What Drive is doing changed: only that is said.
-  const second = notesFor(noteStates({ ...usual, autoApprove: true, context: "Drive: 2 of 6 runs used today." }), history);
-  expect(second).toEqual([{ kind: "context", text: "Drive: 2 of 6 runs used today." }]);
+  expect(notesFor(noteStates({ ...usual, autoApprove: true, context: "Heartbeat: you are agent@node/project." }), history)).toEqual([]);
+  // What other agents know changed: only that is said.
+  const second = notesFor(noteStates({ ...usual, autoApprove: true, context: "Heartbeat: you are agent@node/other." }), history);
+  expect(second).toEqual([{ kind: "context", text: "Heartbeat: you are agent@node/other." }]);
   // Back to usual is said once, then not again.
   const off = notesFor(noteStates(usual), [...history, user("More", second)]);
   expect(off.map((note) => note.kind)).toEqual(["approvals", "context"]);

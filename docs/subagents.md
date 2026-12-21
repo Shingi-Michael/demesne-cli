@@ -1,6 +1,6 @@
 # Subagents and concurrency
 
-[Documentation index](README.md) · [Configuration](configuration.md#multiple-providers-and-concurrency) · [Agent Drive](agent-drive.md)
+[Documentation index](README.md) · [Configuration](configuration.md#multiple-providers-and-concurrency) · [Threads](threads.md)
 
 ## What a subagent is
 
@@ -36,7 +36,7 @@ The chat's instructions say when to send sub-agents instead of reading everythin
 
 ## Hand-offs: agents that make changes
 
-Sub-agents only look. A hand-off (`hand_off`) gives a whole change to one of your agent tools instead: Claude Code, Codex or Gemini makes it in its own git worktree beside Drive's, under `.demesne-worktrees`, so your checkout and other agents are untouched. The worktree starts from your project as it is, including uncommitted changes to tracked files, and the project's `node_modules` folders are linked in so checks run at once.
+Sub-agents only look. A hand-off (`hand_off`) gives a whole change to one of your agent tools instead: Claude Code, Codex or Gemini makes it in its own git worktree beside a thread's, under `.demesne-worktrees`, so your checkout and other agents are untouched. The worktree starts from your project as it is, including uncommitted changes to tracked files, and the project's `node_modules` folders are linked in so checks run at once.
 
 - Claude Code runs in accept-edits mode. It may also run tests, type checks and linters (`HANDOFF_CHECKS` in `agent-cli.ts`) on top of what your own Claude Code settings allow. Codex runs in its workspace-write sandbox. Gemini runs with read and write access to its copy and only the commands your Antigravity settings allow.
 - When the agent finishes, a change card appears under the step. It shows the files with their +/− lines and the checks it ran, and you can open a file to see its diff. The chat gets the report and the diff, and reviews them for you in a few sentences.
@@ -44,7 +44,7 @@ Sub-agents only look. A hand-off (`hand_off`) gives a whole change to one of you
 - **Ask for changes** puts "Ask … to change hand-off <id>:" in the box. The chat sends your note back with `continue`, to the same agent, its own session and its own copy.
 - **Discard** deletes the worktree.
 
-Auto picks the agent for a change the way it picks sub-agents, with the job kind `fix`, and naming one wins. Hand-offs aren't offered in plan or orchestrate mode, in threads, in Drive's worktrees or outside a git project. An agent never commits, pushes or hands work on. Records live in `<data>/handoffs.json`, and each change's patch is in `<data>/handoffs/<id>.patch`. `GET /v1/handoffs/:id` returns one with its patch, and `POST {action: apply|undo|discard}` acts on it.
+Auto picks the agent for a change the way it picks sub-agents, with the job kind `fix`, and naming one wins. Hand-offs aren't offered in plan or orchestrate mode, in threads, in a thread's worktree or outside a git project. An agent never commits, pushes or hands work on. Records live in `<data>/handoffs.json`, and each change's patch is in `<data>/handoffs/<id>.patch`. `GET /v1/handoffs/:id` returns one with its patch, and `POST {action: apply|undo|discard}` acts on it.
 
 ## Choosing the default
 
@@ -70,7 +70,7 @@ flowchart LR
 
 Launching three tasks does not load three model copies. With one server/daemon slot, model requests take turns; filesystem reads can overlap. With three matching slots, requests can generate concurrently against one loaded model. Each active sequence needs context/cache capacity, and all share GPU compute and bandwidth.
 
-Schedulers are per provider ID. The main agent, subagents, and Drive reviews using the **same** provider share its capacity; separate providers have separate queues. A parent releases its model slot before executing delegated work. Adding slots only in Demesne cannot create capacity in the model server. [Scheduler](../apps/daemon/src/inference-scheduler.ts) · [model routing](../apps/daemon/src/multi-provider-processor.ts).
+Schedulers are per provider ID. The main agent and subagents using the **same** provider share its capacity; separate providers have separate queues. A parent releases its model slot before executing delegated work. Adding slots only in Demesne cannot create capacity in the model server. [Scheduler](../apps/daemon/src/inference-scheduler.ts) · [model routing](../apps/daemon/src/multi-provider-processor.ts).
 
 ## Limits
 

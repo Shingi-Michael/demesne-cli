@@ -12,7 +12,6 @@ const info: SettingsInfo = {
   trusted: ["/Users/mike/projects/demesne-cli"],
   subagent: { model: null, models: [{ id: "gpt-6.1-sol", provider: "ChatGPT" }] },
   agent: { maxModelRounds: 64, maxToolCalls: 256 },
-  drive: { maxActiveMinutes: 240, maxTokens: 2_000_000, maxTasks: 16 },
   images: null,
   heartbeat: true,
   mcp: [{ name: "github", command: "npx server-github", mine: true }],
@@ -22,11 +21,10 @@ const view = (patch: Partial<SettingsView> = {}): SettingsView => ({
   section: "general", query: "", mac: true, glass: true, desktop: true, home: info.home, info, error: "", fold: "",
   browser: { project: "slowpour", root: "/Users/mike/projects/slowpour", data: null, picked: [], busy: "", said: "" },
   general: { openOn: "home", awake: true },
-  notify: { wait: true, error: true, drive: true, done: false, social: true },
+  notify: { wait: true, error: true, done: false, social: true },
   appearance: { theme: "demesne", themes: [{ name: "demesne", label: "Demesne" }, { name: "demesne-light", label: "Demesne Light" }], canUndo: false, zoom: 1, glass: 25, ink: "neutral", homeSky: "flagship", activityBorder: true },
   archived: [], usage: [], modelWords: (model) => model.id,
   permissions: { mode: "ask", asks: { thisWeek: 12, lastWeek: 31 } },
-  drive: { project: "demesne-cli", auto: { on: true, quietMinutes: 20, perDay: 3, usedToday: 1 } },
   model: { words: "GPT-6.1 Sol", provider: "ChatGPT", reasoning: "low", chatgpt: "" },
   providers: { items: [], signingIn: null, message: null },
   connectors: { servers: [{ name: "github", state: "ready", tools: 26 }], heartbeat: true },
@@ -35,12 +33,12 @@ const view = (patch: Partial<SettingsView> = {}): SettingsView => ({
 });
 
 test("notifications carry over the old single choice", () => {
-  expect(notifyKinds(null, null)).toEqual({ wait: true, error: true, drive: true, done: true, social: true });
-  expect(notifyKinds('{"done":false}', null)).toEqual({ wait: true, error: true, drive: true, done: false, social: true });
-  expect(notifyKinds('{"wait":false}', null)).toEqual({ wait: false, error: true, drive: true, done: true, social: true });
-  expect(notifyKinds(null, "always")).toEqual({ wait: true, error: true, drive: true, done: true, social: true });
-  expect(notifyKinds(null, "never")).toEqual({ wait: false, error: false, drive: false, done: false, social: false });
-  expect(notifyKinds('{"done":true,"drive":false}', "never")).toEqual({ wait: true, error: true, drive: false, done: true, social: true });
+  expect(notifyKinds(null, null)).toEqual({ wait: true, error: true, done: true, social: true });
+  expect(notifyKinds('{"done":false}', null)).toEqual({ wait: true, error: true, done: false, social: true });
+  expect(notifyKinds('{"wait":false}', null)).toEqual({ wait: false, error: true, done: true, social: true });
+  expect(notifyKinds(null, "always")).toEqual({ wait: true, error: true, done: true, social: true });
+  expect(notifyKinds(null, "never")).toEqual({ wait: false, error: false, done: false, social: false });
+  expect(notifyKinds('{"done":true}', "never")).toEqual({ wait: true, error: true, done: true, social: true });
   expect(notifyKinds("not json", null).wait).toBe(true);
 });
 
@@ -83,7 +81,7 @@ test("numbers are typed as you would say them", () => {
 });
 
 test("every section draws, in four categories with Overview first, and Models joins Data and daemon", () => {
-  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "providers", "agents", "permissions", "drive", "connectors", "browser", "usage", "archived", "data"]);
+  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "providers", "agents", "permissions", "connectors", "browser", "usage", "archived", "data"]);
   for (const section of SETTINGS_ORDER) expect(settingsPage(view({ section }))).toContain('class="cp-title"');
   expect(settingsPage(view({ section: "providers" }))).toContain('<h1 class="cp-title">Accounts</h1>');
   expect(settingsPage(view({ section: "heartbeat" }))).toContain('<h1 class="cp-title">Connections</h1>');
@@ -150,8 +148,8 @@ test("a setting the daemon reads at start says so until it restarts", () => {
 });
 
 test("search looks through every section and marks the words", () => {
-  const { found } = settingsSearch(view({ query: "awake active time" }));
-  expect(found.map(({ page }) => page.id)).toEqual(["drive", "general"]);
+  const { found } = settingsSearch(view({ query: "awake" }));
+  expect(found.map(({ page }) => page.id)).toEqual(["general"]);
   const html = settingsPage(view({ query: "palette" }));
   expect(html).toContain("<mark>palette</mark>");
   expect(settingsPage(view({ query: "zzzz" }))).toContain("Nothing matches");
@@ -185,14 +183,6 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
   expect(settingsSearch(view({ query: "key", providers })).found.map(({ page }) => page.id)).toContain("keys");
 });
 
-test("Drive names the scope of each group: this project's start, every project's limits", () => {
-  const html = settingsPage(view({ section: "drive" }));
-  expect(html).toContain("This project · demesne-cli");
-  expect(html).toContain("All projects · limits for new missions");
-  expect(html).not.toContain("How far one mission may go");
-  expect(settingsPage(view({ section: "drive", drive: { project: "", auto: null } }))).toContain("<span>This project</span>");
-});
-
 test("themes are cards drawn in their own colours, with a live preview above", () => {
   const html = settingsPage(view({ section: "appearance", appearance: { ...view().appearance, themes: [{ name: "demesne", label: "Demesne", colors: { bg: "#111111", surface: "#222222", accent: "#3366ff", text: "#eeeeee" } }, { name: "demesne-light", label: "Demesne Light", light: true }] } }));
   expect(html).toContain("ap-preview");
@@ -204,12 +194,11 @@ test("themes are cards drawn in their own colours, with a live preview above", (
 
 test("the overview says how it's set up, what's worth a look and what the plan has left, without tiles", () => {
   const plan = { provider: "ChatGPT", plan: "plus", at: new Date().toISOString(), primary: { usedPercent: 82, windowMinutes: 300, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }, secondary: { usedPercent: 18, windowMinutes: 10_080, resetsAt: null } };
-  const usage = [{ provider: "ChatGPT", model: "gpt-6.1-sol", local: false, turns: 3, finished: 3, failed: 0, toolCalls: 0, toolErrors: 0, tokensPerSecond: 50, firstTokenMs: 800, checkedTurns: 0, passingTurns: 0, driveRuns: 1, driveLanded: 1, lastUsed: "", daily: [...Array(29).fill(0), 3] }];
+  const usage = [{ provider: "ChatGPT", model: "gpt-6.1-sol", local: false, turns: 3, finished: 3, failed: 0, toolCalls: 0, toolErrors: 0, tokensPerSecond: 50, firstTokenMs: 800, checkedTurns: 0, passingTurns: 0, lastUsed: "", daily: [...Array(29).fill(0), 3] }];
   const html = settingsPage(view({ section: "overview", plans: [plan], usage, info: { ...info, restart: ["app.update"] }, connectors: { servers: [{ name: "linear", state: "failed", tools: 0 }], heartbeat: false } }));
   expect(html).toContain("Answers come from");
   expect(html).toContain("on your ChatGPT Plus plan");
   expect(html).toContain("asks before edits and commands");
-  expect(html).toContain("Drive starts on its own after 20 quiet minutes");
   expect(html).not.toContain("ov-tile");
   expect(html).toContain("82%");
   expect(html).toContain("A newer daemon came with this app");
@@ -219,7 +208,7 @@ test("the overview says how it's set up, what's worth a look and what the plan h
 });
 
 test("usage draws each day stacked by model", () => {
-  const usage = [{ provider: "ChatGPT", model: "a", local: false, turns: 2, finished: 2, failed: 0, toolCalls: 0, toolErrors: 0, tokensPerSecond: null, firstTokenMs: null, checkedTurns: 0, passingTurns: 0, driveRuns: 0, driveLanded: 0, lastUsed: "", daily: [1, 0, 1] }];
+  const usage = [{ provider: "ChatGPT", model: "a", local: false, turns: 2, finished: 2, failed: 0, toolCalls: 0, toolErrors: 0, tokensPerSecond: null, firstTokenMs: null, checkedTurns: 0, passingTurns: 0, lastUsed: "", daily: [1, 0, 1] }];
   const html = settingsPage(view({ section: "usage", usage }));
   expect(html.match(/class="us-day"/g)).toHaveLength(3);
   expect(html).toContain("2 in 3 days");
@@ -297,11 +286,10 @@ test("composer shortcuts: Tab takes a suggestion, Shift+Tab moves focus back, Al
     expect(html).toContain("Shift+Tab moves focus backward");
     expect(html).toMatch(/Accept a suggestion.*?<kbd>Tab<\/kbd>/s);
     expect(html).not.toContain("⇧⇥");
-    expect(html).not.toContain("Take Drive&#39;s idea");
   }
   expect(settingsPage(view({ section: "permissions" }))).toContain("Alt+M in the composer changes it");
 });
-test("General labels the awake switch without assuming a Mac; Drive acknowledges intervention", () => {
+test("General labels the awake switch without assuming a Mac", () => {
   for (const mac of [true, false]) {
     const html = settingsPage(view({ section: "general", mac }));
     expect(html).toContain("Keep this computer awake while something runs");
@@ -309,10 +297,6 @@ test("General labels the awake switch without assuming a Mac; Drive acknowledges
     expect(html).not.toContain("Keep this Mac awake");
   }
   expect(settingsPage(view({ desktop: false }))).not.toContain("Keep this computer awake");
-  const drive = settingsPage(view({ section: "drive" }));
-  expect(drive).toContain("pauses when it needs your input");
-  expect(drive).toContain("leaves results for your review");
-  expect(drive).not.toContain("never needs you");
   expect(settingsPage(view({ section: "keys" }))).toContain("Enter or Space opens the focused chat");
 });
 test("Google API key setup stays separate from browser sign-in and never interpolates a key", () => {

@@ -10,7 +10,7 @@ they are part of the chat's cached start (see [Prompt caching](caching.md)).
 | `github_pr` | A pull request's state, mergeability, review decision, every check (passed, failed, pending), the review threads still open and recent comments. `waitForChecks` waits until no check is pending (up to 30 minutes), so the model can watch CI after it pushes. | No |
 | `github_check_log` | The last lines of a failed GitHub Actions job, with its failing steps. Checks from other apps return their link. | No |
 | `github_reply` | A comment on the pull request, or a reply in a review thread, optionally resolving it. | Yes, like a command (Auto posts it) |
-| `ship` | Carries finished work out the door: commit, push, open the pull request (or reuse the open one), wait for its checks, and with `merge`, merge, delete the branch and update the default branch. Writes release notes from the commits. | Always, even in Drive and Auto |
+| `ship` | Carries finished work out the door: commit, push, open the pull request (or reuse the open one), wait for its checks, and with `merge`, merge, delete the branch and update the default branch. Writes release notes from the commits. | Always, even in Auto |
 
 `pr` is a number, URL or branch; left out, it is the current branch's pull request.
 Plan and Orchestrate modes can use the two that only read.
@@ -42,7 +42,7 @@ where the work stands and goes as far as it can:
    conventional-commit type (Features, Fixes, Changes), in every result.
 
 It runs through the `git` and `gh` you are signed in to. Because it speaks on
-GitHub as you, it always asks first, even in Drive or a chat where everything else
+GitHub as you, it always asks first, even in a chat where everything else
 is allowed. Plan and Orchestrate modes don't have it.
 
 Read more:

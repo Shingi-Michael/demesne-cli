@@ -42,13 +42,13 @@ Keep the authenticated daemon client and credentials in the backend. Native dial
 
 | Location | Responsibility |
 | --- | --- |
-| `apps/daemon/` | HTTP API, coding turns, tools, approvals, scheduling, reviews, proposals and artifact ingestion |
+| `apps/daemon/` | HTTP API, coding turns, tools, approvals, scheduling, threads, breakage signals and artifact ingestion |
 | `apps/desktop/` | Electron window, restricted native bridge, Bun host sidecar, desktop integration checks |
-| `apps/desktop/workspace/` | The interface the window shows: renderer, authenticated host, state wire, Markdown, Drive control |
-| `packages/drive/` | Drive controller, memory, task ledger, checkpoints, protection, receipts, workflows |
+| `apps/desktop/workspace/` | The interface the window shows: renderer, authenticated host, state wire, Markdown |
 | `packages/workbench/` | Conversation entries, history, diffs, tool previews and allow rules |
 | `packages/setup/` | Host config, ChatGPT/Codex/OpenRouter sign-in, first-run setup state, provider probe, daemon control |
-| `packages/protocol/` | API/event types, validation and Drive contracts |
+| `packages/protocol/` | API/event types and validation |
+| `packages/skills/` | Task skills offered through `use_skill` |
 | `packages/client/` | Typed authenticated HTTP/SSE client |
 | `packages/config/` | TOML/environment loading, defaults and private config writes |
 | `packages/providers/` | Chat Completions, ChatGPT/Codex Responses and Anthropic adapters |
@@ -77,7 +77,7 @@ Run `bun run typecheck` and `bun test` before every code PR. CI (`.github/workfl
 | --- | --- |
 | Desktop UI/bridge/lifecycle | `bun run desktop:check`; Electron boundary tests and desktop bundle build |
 | Interface behavior/layout | `bun test apps/desktop/workspace/test`; `bun run desktop:check` |
-| Drive | `bun test packages/drive/test` and the daemon Drive tests; `bun run desktop:check` when its turn or ideas change |
+| Threads and breakage alerts | `bun test apps/daemon/test apps/desktop/workspace/test`; `bun run desktop:check` when their UI changes |
 | Packaging | `bun run build:desktop` and `bun scripts/check-desktop-backend.ts` against the packaged daemon |
 | Provider/auth/tool execution | Adapter, auth, engine and approval fixtures; never real credentials in test fixtures |
 | Documentation only | Validate relative links/anchors, source names, script commands and config examples; preview diagrams |

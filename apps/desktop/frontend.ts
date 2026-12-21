@@ -255,7 +255,7 @@ void start();
 
 const sidebarToggle = el<HTMLButtonElement>("desktop-toggle-sidebar");
 /// Folded, the sidebar is a slim strip (pass 129 A): its icons, the open
-/// chats as letter tiles, Drive and Settings. Nothing slides out on hover;
+/// chats as letter tiles and Settings. Nothing slides out on hover;
 /// the toolbar's toggle unfolds it, and Search unfolds it into the search.
 function setSidebarCollapsed(collapsed: boolean) {
   shell.classList.toggle("sidebar-collapsed", collapsed);

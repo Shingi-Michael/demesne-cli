@@ -10,7 +10,6 @@ import type {
   WorkspaceFingerprint,
   NearbyAgent,
 } from "@demesne/protocol";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -50,14 +49,11 @@ import {
   isPlaceholderTitle,
   titleFromRequest,
 } from "./session-title.ts";
-import { WorkspaceDrive } from "./drive-controller.ts";
 import { ProviderAccounts, type ProviderEntry } from "./providers.ts";
 import { GoogleAIConnection } from "./google-ai.ts";
 import { BreakageWatch } from "./breakage.ts";
 import { ThreadWatch } from "./thread-watch.ts";
-import { missionReceipt } from "@demesne/drive/drive-receipt.ts";
 import { expandCustomCommand, loadCustomCommands, mergeSlashCommands, type CustomCommand } from "./custom-commands.ts";
-import { loadWorkflows, workflowCommand } from "@demesne/drive/workflows.ts";
 import { customizeView, newCustomizable, readCustomizable, writeCustomizable } from "./customize.ts";
 import { WorkspaceSetup } from "./setup-controller.ts";
 import { pointSourceIn } from "./point-source.ts";
@@ -67,7 +63,6 @@ import { lastAsk, waitingAsk, type AwayAsk } from "./away.ts";
 import { glanceOf } from "./glance.ts";
 import { projectFace } from "./project-face.ts";
 import { backState } from "./back-later.ts";
-import { DEFAULT_DRIVE_LIMITS } from "@demesne/protocol";
 import { SETTINGS_KEYS, type SettingsInfo } from "./settings-page.ts";
 
 export interface WorkspaceHostOptions {
@@ -78,8 +73,6 @@ export interface WorkspaceHostOptions {
   client?: DemesneClient;
   providerAccounts?: Pick<ProviderAccounts, "signingIn" | "list" | "signIn" | "signOut" | "cancel">;
   googleAI?: Pick<GoogleAIConnection, "discover" | "test" | "save" | "cancel">;
-  /// Runs Drive in this host (the desktop window and headless missions).
-  drive?: boolean;
   /// Opens on Home: an empty chat, with no project ("plain") or in this
   /// one, using again one left empty, rather than the last chat.
   home?: "plain" | "project";
@@ -96,10 +89,6 @@ export interface WorkspaceHostOptions {
   /// Applied once, the first time the daemon is online: `demesne --model <id>`
   /// and `demesne "<message>"`.
   startup?: { model?: string; prompt?: string };
-  /// A host with no window, carrying on a Drive mission after the window
-  /// closed: it skips the work that only feeds the screen (model discovery,
-  /// Drive's Next queue).
-  headless?: boolean;
 }
 const string = (value: unknown, label: string, max = 128000) => {
   if (typeof value !== "string" || value.length > max)
@@ -189,19 +178,6 @@ const HISTORY_CHATS = 4, HISTORY_EVENTS = 80_000;
 export class WorkspaceHost {
   settings: CliSettings;
   setup: WorkspaceSetup | null = null;
-  drive: WorkspaceDrive | undefined;
-  driveState: import("@demesne/protocol").DriveState | null = null;
-  /// Drive's Next queue for this workspace.
-  nextQueue: {
-    proposals: import("@demesne/protocol").DriveProposal[];
-    signals: import("@demesne/protocol").DriveSignal[];
-    generatedAt: string | null;
-    model: string | null;
-    loading: boolean;
-    error: string | null;
-    /// How Drive's past proposals here turned out, once any have.
-    calibration?: import("@demesne/protocol").DriveCalibration | null;
-  } = { proposals: [], signals: [], generatedAt: null, model: null, loading: false, error: null };
   /// Settings › Providers: each provider's sign-in state, and the one being
   /// signed in while its browser flow is open.
   providers: { items: ProviderEntry[]; signingIn: string | null; message: string | null; loading: boolean } = { items: [], signingIn: null, message: null, loading: false };
@@ -213,19 +189,32 @@ export class WorkspaceHost {
   /// Settings › Clean up sessions: what's worth deleting, what you ticked,
   /// and whether Delete was pressed once (it asks twice).
   cleanup: { candidates: import("@demesne/protocol").SessionCleanupCandidate[]; selected: string[]; loading: boolean; armed: boolean; message: string | null; staleDays: number } = { candidates: [], selected: [], loading: false, armed: false, message: null, staleDays: 30 };
-  /// New breakages, and the worktree fix for them.
+  /// Alerts for things newly broken.
   readonly breakage = new BreakageWatch({
     client: () => this.client,
     workspace: () => this.workspace,
     publish: () => this.publish(),
     busy: () => this.busy,
-    vetoes: () => (this.drive?.memoryEntries ?? []).filter((entry) => entry.kind === "veto").map((entry) => entry.text),
-    veto: (text) => this.drive?.addMemory({ kind: "veto", text, source: "you" }),
-    open: (url) => this.open(url),
-    applied: () => { void this.refreshFiles().catch(() => {}); void this.refreshProcesses(); },
-    closed: (fix) => void this.leaveMission(fix),
-    copy: (text) => this.copy(text),
+    vetoes: () => this.breakageVetoes(),
+    veto: (text) => this.addBreakageVeto(text),
   });
+  private breakageVetoesCache: string[] | null = null;
+  private breakageVetoes(): string[] {
+    if (this.breakageVetoesCache) return this.breakageVetoesCache;
+    try {
+      const data: unknown = JSON.parse(readFileSync(join(this.settings.dataDirectory, "breakage-vetoes.json"), "utf8"));
+      return (this.breakageVetoesCache = Array.isArray(data) ? data.filter((item): item is string => typeof item === "string") : []);
+    } catch { return (this.breakageVetoesCache = []); }
+  }
+  private addBreakageVeto(text: string) {
+    const list = this.breakageVetoes();
+    if (list.includes(text)) return;
+    list.push(text);
+    try {
+      mkdirSync(this.settings.dataDirectory, { recursive: true, mode: 0o700 });
+      writeFileSync(join(this.settings.dataDirectory, "breakage-vetoes.json"), JSON.stringify(list), { mode: 0o600 });
+    } catch { /* the veto still applies for this session */ }
+  }
   /// Open questions from this chat's threads, each carrying its thread's
   /// name. Only the chat that started the thread shows them.
   private threadQuestions() {
@@ -245,19 +234,8 @@ export class WorkspaceHost {
     publish: () => this.publish(),
     merged: () => { void this.refreshFiles().catch(() => {}); void this.refreshProcesses(); },
   });
-  /// The session you were in when a mission opened its worktree session.
-  private missionReturn: string | null = null;
-  private missionFinishing = new Set<string>();
-  /// Why a mission stopped itself, for its report.
-  private missionBlockers = new Map<string, string>();
-  /// The commit of a settled worktree mission, while it is being made.
-  missionFinish: Promise<void> | null = null;
-  /// Breakage alerts and the open worktree (a mission's) have loaded.
+  /// Breakage alerts have loaded.
   breakageStarted: Promise<void> = Promise.resolve();
-  /// Proposals you hid: until a time (Not now, or while running) or for good.
-  private nextHidden: Record<string, number | "never"> = {};
-  private nextRequested = 0;
-  private nextForcePending = false;
   private autoStarted = false;
   readonly workspace: string;
   private client: DemesneClient;
@@ -359,7 +337,6 @@ export class WorkspaceHost {
       process.env.COLORFGBG,
     ).name;
     this.selectedSession = options.sessionId;
-    if (options.drive) this.drive = new WorkspaceDrive(this);
   }
   get api() {
     return this.client;
@@ -368,20 +345,18 @@ export class WorkspaceHost {
     return this.current?.active ?? null;
   }
   private commandCache: { at: number; root: string; commands: SlashCommand[]; customs: CustomCommand[] } | null = null;
-  /// Built-ins, then your workflow and custom command files (project ones
-  /// win), re-read every few seconds so a new file shows up without a restart.
+  /// Built-ins, then your custom command files (project ones win), re-read
+  /// every few seconds so a new file shows up without a restart.
   slashCommands() {
     const root = this.current?.session.workspace?.root ?? this.workspace;
     if (this.commandCache && this.commandCache.root === root && Date.now() - this.commandCache.at < 3000) return this.commandCache.commands;
-    let customs: CustomCommand[] = [], workflows: SlashCommand[] = [];
+    let customs: CustomCommand[] = [];
     try { customs = loadCustomCommands(root); } catch { /* unreadable folders add nothing */ }
-    try { workflows = loadWorkflows(root).map(workflowCommand); } catch { /* as above */ }
-    const commands = mergeSlashCommands(SLASH_COMMANDS, [...workflows.map((command) => ({ command, body: "", source: "" })), ...customs.filter((custom) => !workflows.some((command) => command.name === custom.command.name))]);
+    const commands = mergeSlashCommands(SLASH_COMMANDS, customs);
     this.commandCache = { at: Date.now(), root, commands, customs };
     return commands;
   }
   snapshot() {
-    const taken = this.breakage.taken();
     return {
       revision: this.revision,
       connection: this.connection,
@@ -459,21 +434,10 @@ export class WorkspaceHost {
       systemThemeSource: this.themeLibrary?.systemSource ?? null,
       commands: this.slashCommands(),
       workspace: this.current?.session.workspace?.root ?? (this.options.projectless ? "" : this.workspace),
-      drive: this.driveState,
-      // Drive's project memory for this workspace (shown in Session).
-      driveMemory: this.drive?.memoryEntries ?? [],
       providers: this.providers,
       cleanup: this.cleanup,
       breakage: this.breakage.state,
       threads: this.threads.view(),
-      driveNext: {
-        ...this.nextQueue,
-        proposals: this.nextQueue.proposals.filter((item) => {
-          if (taken.has(item.id)) return false;
-          const hidden = this.nextHidden[item.id];
-          return hidden === undefined || (hidden !== "never" && hidden < Date.now());
-        }),
-      },
       setup: this.setup?.snapshot() ?? null,
       processes: this.processes,
       agents: this.agents,
@@ -564,11 +528,7 @@ export class WorkspaceHost {
         }
       }
       // Discovery across providers takes seconds; do it before /model asks.
-      if (!this.options.headless) {
-        void this.models().catch(() => {});
-        this.loadNextHidden();
-        void this.refreshNext();
-      }
+      void this.models().catch(() => {});
       this.breakageStarted = this.breakage.start().catch(() => {});
       await this.applyStartup();
     } catch (error) {
@@ -617,8 +577,8 @@ export class WorkspaceHost {
   /// A daemon keeps running when the window closes, so after the app is
   /// updated the one listening can be an older build serving old code. The
   /// app restarts it from its bundled daemon once nothing is working (a turn
-  /// or Drive is never cut off); until then it checks again every half
-  /// minute and Settings shows the restart as waiting.
+  /// is never cut off); until then it checks again every half minute and
+  /// Settings shows the restart as waiting.
   private replacingDaemon = false;
   private olderDaemonTimer: ReturnType<typeof setTimeout> | null = null;
   private async replaceOlderDaemon(health: HealthResponse, waitForModel = true) {
@@ -628,10 +588,7 @@ export class WorkspaceHost {
     let control: ReturnType<WorkspaceHost["daemonControl"]>;
     try { control = this.daemonControl(); } catch { return false; }
     const status = await this.client.status().catch(() => null);
-    // A Drive mission parked as blocked waits on nothing the daemon is doing,
-    // so it doesn't hold the restart back the way a running one does.
-    const busy = !status || status.active.length > 0 || status.activeInferences > 0 || status.queuedInferences > 0
-      || (this.driveState && ["running", "waiting"].includes(this.driveState.status));
+    const busy = !status || status.active.length > 0 || status.activeInferences > 0 || status.queuedInferences > 0;
     if (busy) {
       if (!this.restartFor.has("app.update")) console.error(`Daemon is build ${health.build}, the app is ${APP_BUILD}; restarting it once nothing is working.`);
       this.restartFor.add("app.update");
@@ -684,7 +641,7 @@ export class WorkspaceHost {
     }
     await this.connect();
   }
-  /// A plain chat has no project or Drive; it works in your home folder. With
+  /// A plain chat has no project; it works in your home folder. With
   /// `reuse`, an empty chat already there is opened rather than piling up.
   async newSession(title?: string, options: { plain?: boolean; reuse?: boolean; waitForModel?: boolean } = {}) {
     if (this.options.projectless) options = { ...options, plain: true };
@@ -722,107 +679,6 @@ export class WorkspaceHost {
     await this.select(result.session.id, options.waitForModel);
     return result.session.id;
   }
-  /// Opens a worktree and session for a /drive mission. Drive works it in
-  /// the background, so you stay in your chat and your checkout stays as it
-  /// is; the mission's chat is in the sidebar if you want to watch.
-  async openMissionWorktree(mission: string) {
-    const previous = this.current?.session.id ?? null;
-    const fix = await this.breakage.openMission(mission, previous ?? undefined);
-    this.missionReturn = previous;
-    // With no window there's nothing to stay in: the host moves into it.
-    if (this.options.headless) await this.select(fix.sessionId!);
-    else await this.followDriveSession(fix.sessionId!);
-    void this.refreshSessions();
-  }
-
-  /// The mission's session when it isn't the one you're in: loaded and
-  /// followed in the background so Drive can watch and work it.
-  driveSession: WorkspaceSession | null = null;
-  /// Its commands, for the checks Drive reads.
-  driveProcesses: CommandRecord[] = [];
-  private driveWatch: AbortController | null = null;
-  async followDriveSession(id: string) {
-    if (this.driveSession?.session.id === id) return;
-    this.stopFollowingDrive();
-    const controller = (this.driveWatch = new AbortController());
-    const state = await this.client.getSessionState(id);
-    const events = await replaySession(
-      state,
-      (sessionId, after, signal) => this.client.streamEvents(sessionId, after, signal),
-      (sessionId, after, through, signal) => this.client.replayPage(sessionId, after, through, signal),
-    );
-    if (controller.signal.aborted || this.disposed) return;
-    const session = (this.driveSession = new WorkspaceSession(state, events));
-    const commands = () => void this.client.commands(id).then((result) => { if (this.driveSession === session) this.driveProcesses = result.commands; }).catch(() => {});
-    commands();
-    void (async () => {
-      try {
-        for await (const event of this.client.streamEvents(id, session.cursor, controller.signal)) {
-          if (controller.signal.aborted) break;
-          if (!session.apply(event)) continue;
-          this.drive?.agent.workerEvent(event);
-          if (event.type === "command.changed" || event.type === "tool.call_completed") commands();
-          // Only what changes the sidebar or the Drive line repaints; the
-          // mission's streaming text never touches the chat you're in.
-          // Drive never waits on you: the one thing its coder still asks
-          // for is publishing (a push or a PR), and that is yours to do
-          // from the review card, so Drive declines it.
-          if (event.type === "permission.requested") for (const approval of session.approvals.values())
-            void this.client.resolvePermission(approval.id, "deny").then(() => { session.approvals.delete(approval.id); this.publish(); }).catch(() => {});
-          if (/^turn\.|^permission\.|^question\./.test(event.type)) {
-            if (event.type.startsWith("turn.")) void this.refreshSessions();
-            this.publish();
-          }
-        }
-      } catch {
-        if (this.driveSession === session && !controller.signal.aborted) this.stopFollowingDrive();
-      }
-    })();
-  }
-  private stopFollowingDrive() {
-    this.driveWatch?.abort();
-    this.driveWatch = null;
-    this.driveSession = null;
-    this.driveProcesses = [];
-  }
-  /// Whether Drive's mission works in the chat you're in.
-  get inDriveHome() {
-    const home = this.driveState && ["running", "waiting", "blocked", "paused"].includes(this.driveState.status) ? this.driveState.homeSessionId : this.driveSession?.session.id;
-    return Boolean(home && home === this.current?.session.id);
-  }
-
-  /// Drive's state changed: when a worktree mission settles (completed, idle
-  /// or stopped), commit what it changed and show it for review.
-  missionChanged(state: import("@demesne/protocol").DriveState | null) {
-    if (!state) return;
-    const fix = this.breakage.missionFor(state.homeSessionId);
-    // Drive never waits on you: a mission that would block ends instead,
-    // with why, and its report lands in your chat.
-    if (state.status === "blocked" && fix) {
-      this.missionBlockers.set(state.id, state.activity);
-      queueMicrotask(() => { try { this.drive?.agent.control("stop"); } catch { /* already settled */ } });
-      return;
-    }
-    if (!["completed", "idle", "stopped"].includes(state.status)) return;
-    const key = `${state.id}:${state.status}:${state.step}`;
-    if (!fix || this.missionFinishing.has(key)) return;
-    this.missionFinishing.add(key);
-    const blocker = this.missionBlockers.get(state.id);
-    const summary = blocker ? `Couldn't finish: ${blocker}` : state.answer || state.completed.join("\n") || state.activity;
-    this.missionFinish = this.breakage.finishMission(fix.id, summary, missionReceipt(state, fix));
-  }
-
-  /// A mission's worktree is gone: go back to the session you started from.
-  private async leaveMission(fix: import("@demesne/protocol").DriveFix) {
-    if (this.driveSession?.session.id === fix.sessionId) this.stopFollowingDrive();
-    if (this.current?.session.id !== fix.sessionId) return;
-    const back = this.missionReturn && this.sessions.some((session) => session.id === this.missionReturn) ? this.missionReturn
-      : this.sessions.find((session) => session.id !== fix.sessionId && session.workspace?.root === this.workspace)?.id;
-    this.missionReturn = null;
-    try { if (back) await this.select(back); else await this.newSession(); }
-    catch { /* stay; the session list still has yours */ }
-  }
-
   async select(id: string, waitForModel = true) {
     if (this.busy)
       throw new Error("Wait for the current session action to finish.");
@@ -910,7 +766,6 @@ export class WorkspaceHost {
         // Threads this chat just started, or one reporting back, show at once.
         if ((event.type === "tool.call_completed" && event.payload.name === "start_threads") || event.type === "turn.created") void this.threads.refresh();
         this.onEvent?.(event);
-        this.drive?.agent.workerEvent(event);
         if (
           event.type === "turn.reverted" ||
           event.type === "session.rewound" ||
@@ -932,7 +787,6 @@ export class WorkspaceHost {
         if (
           /^turn\.(completed|failed|cancelled|interrupted)$/.test(event.type)
         ) {
-          if (!this.options.headless && Date.now() - this.nextRequested > 30 * 60_000) void this.refreshNext();
           // After the turn settles, look for anything it (or anyone) broke.
           setTimeout(() => void this.breakage.check(), 1500);
           // Words the turn ended before reading go out as the next message.
@@ -1083,12 +937,12 @@ export class WorkspaceHost {
     this.error = error instanceof Error ? error.message : String(error);
     this.publish();
   }
-  /// Finds sessions worth deleting. The open session (and Drive's) never are.
+  /// Finds sessions worth deleting. The open session never is.
   async scanCleanup(message: string | null = null) {
     this.cleanup = { ...this.cleanup, loading: true, armed: false, message };
     this.publish();
     try {
-      const keep = [this.current?.session.id, this.driveState && ["running", "waiting", "blocked"].includes(this.driveState.status) ? this.driveState.homeSessionId : undefined].filter((id): id is string => Boolean(id));
+      const keep = [this.current?.session.id].filter((id): id is string => Boolean(id));
       const { candidates, staleDays } = await this.client.sessionCleanup(keep);
       this.cleanup = { candidates, selected: candidates.filter((item) => item.suggested).map((item) => item.id), loading: false, armed: false, message, staleDays };
     } catch (error) {
@@ -1197,7 +1051,6 @@ export class WorkspaceHost {
       this.client.subagentModel().catch(() => null),
       Promise.resolve().then(() => this.client.agentChoice()).catch(() => null),
     ]);
-    const limits = config.drive ?? {};
     return {
       home: homedir(),
       configPath: this.settings.configPath,
@@ -1208,7 +1061,6 @@ export class WorkspaceHost {
       subagent: subagent ? { model: subagent.model, often: subagent.often ?? "usual", models: subagent.models } : { model: config.agent?.subagentModel ?? null, often: config.agent?.subagentOften ?? "usual", models: [] },
       agents,
       agent: { maxModelRounds: config.agent?.maxModelRounds ?? DEFAULT_AGENT_LIMITS.maxModelRounds, maxToolCalls: config.agent?.maxToolCalls ?? DEFAULT_AGENT_LIMITS.maxToolCalls },
-      drive: { maxActiveMinutes: limits.maxActiveMinutes ?? DEFAULT_DRIVE_LIMITS.maxActiveMinutes, maxTokens: limits.maxTokens ?? DEFAULT_DRIVE_LIMITS.maxTokens, maxTasks: limits.maxTasks ?? DEFAULT_DRIVE_LIMITS.maxTasks },
       images: config.images?.url ? { model: config.images.model ?? null } : null,
       heartbeat: config.heartbeat?.enabled !== false,
       mcp: Object.entries(config.mcp.servers).map(([name, server]) => ({ name, command: [server.command, ...(server.args ?? [])].join(" "), mine: name in userMcp })),
@@ -1226,8 +1078,8 @@ export class WorkspaceHost {
   /// While another chat of this project is still working, look in on it now
   /// and then, so the sidebar shows when it asks for you or settles.
   private async checkBackground() {
-    // This project's chats, and the ones Drive runs on their own branch.
-    const branched = new Set([this.breakage.state.fix, ...this.breakage.state.inbox].map((job) => job?.sessionId).filter(Boolean));
+    // This project's chats, and its thread chats running in their own worktrees.
+    const branched = new Set(this.threads.state.list.map((job) => job.sessionId).filter(Boolean));
     const busy = this.sessions.filter((session) => session.id !== this.current?.session.id && (session.workspace?.root === this.workspace || branched.has(session.id)) && ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
     const waiting = new Set<string>(), asks = new Map<string, AwayAsk>();
     await Promise.all(busy.map(async (session) => {
@@ -1272,12 +1124,12 @@ export class WorkspaceHost {
       if (JSON.stringify(asks) !== JSON.stringify(this.asks)) { this.asks = asks; this.publish(); }
     } catch { /* an older daemon; the line stays away */ }
   }
-  async submit(content: string, planOnly = this.planOnly, permissionMode: "ask" | "allow" = "ask", fromDrive = false, wait = false) {
+  async submit(content: string, planOnly = this.planOnly, permissionMode: "ask" | "allow" = "ask", wait = false) {
     if (!this.current || this.connection !== "online")
       throw new Error("Connect to the daemon first.");
     if (!content.trim() && this.attachments.length) content = "Take a look at the attached image.";
     if (!content.trim()) return;
-    if (this.active && !wait && !fromDrive && !this.attachments.length && this.active.kind !== "compaction" && this.active.kind !== "themefy") {
+    if (this.active && !wait && !this.attachments.length && this.active.kind !== "compaction" && this.active.kind !== "themefy") {
       // Enter while a turn runs steers it: the model reads the words after
       // its current step. If the turn has already ended, they queue.
       const steer = { id: crypto.randomUUID(), text: content.trim() };
@@ -1322,13 +1174,11 @@ export class WorkspaceHost {
         content,
         this.files.map((file) => file.path),
       );
-      // Drive's request never carries the images you were about to send.
-      const attached = fromDrive ? [] : this.attachments;
+      const attached = this.attachments;
       const result = await this.client.submitTurn(id, {
         content: expanded,
         permissionMode,
         planOnly,
-        ...(fromDrive ? { fromDrive } : {}),
         ...(attached.length ? { attachmentIds: attached.map((image) => image.id) } : {}),
       });
       if (this.current?.session.id === id) this.attachments = this.attachments.filter((image) => !attached.includes(image));
@@ -1336,7 +1186,6 @@ export class WorkspaceHost {
       if (attached.some((one) => one.kind === "file")) session.state.sources = (await this.client.listSources(id).catch(() => null))?.sources ?? session.state.sources;
       if (this.current?.session.id === id) {
         session.ensureTurn(result.turn);
-        this.drive?.agent.workerStarted(id, content, result.turn.id);
         this.draft = "";
         this.draftVersion++;
         this.restored = false;
@@ -1378,33 +1227,6 @@ export class WorkspaceHost {
     }
     await this.client.cancelTurn(turn.id);
     return true;
-  }
-  /// Asks the daemon for the Next queue: cached unless the workspace's
-  /// signals changed; `force` regenerates it.
-  async refreshNext(force = false) {
-    if (this.nextQueue.loading) {
-      this.nextForcePending ||= force;
-      return;
-    }
-    this.nextRequested = Date.now();
-    this.nextQueue = { ...this.nextQueue, loading: true, error: null };
-    this.publish();
-    try {
-      const result = await this.client.driveNext({
-        workspace: this.workspace,
-        memory: this.drive?.memory.forPlanner() ?? [],
-        ...(force ? { force: true } : {}),
-      });
-      this.nextQueue = { proposals: result.proposals, signals: result.signals, generatedAt: result.generatedAt, model: result.model, loading: false, error: null, calibration: result.calibration ?? null };
-    } catch (error) {
-      this.nextQueue = { ...this.nextQueue, loading: false, error: error instanceof Error ? error.message : String(error) };
-    }
-    this.publish();
-    // Drain after success or failure, never alongside the current planner call.
-    if (this.nextForcePending) {
-      this.nextForcePending = false;
-      await this.refreshNext(true);
-    }
   }
   private accounts() {
     return this.providerAccounts ??= this.options.providerAccounts ?? new ProviderAccounts({ configPath: this.settings.configPath, dataDirectory: this.settings.dataDirectory, accountDataDirectory: this.settings.accountDataDirectory, open: (url) => this.open(url) });
@@ -1505,24 +1327,6 @@ export class WorkspaceHost {
       return { message };
     }
   }
-  private nextHiddenPath() {
-    return join(this.settings.dataDirectory, "drive", `${createHash("sha256").update(this.workspace).digest("hex").slice(0, 32)}.next-hidden.json`);
-  }
-  private loadNextHidden() {
-    try {
-      this.nextHidden = JSON.parse(readFileSync(this.nextHiddenPath(), "utf8"));
-    } catch {
-      this.nextHidden = {};
-    }
-  }
-  private hideNext(id: string, until: number | "never") {
-    this.nextHidden[id] = until;
-    try {
-      mkdirSync(dirname(this.nextHiddenPath()), { recursive: true, mode: 0o700 });
-      writeFileSync(this.nextHiddenPath(), JSON.stringify(this.nextHidden), { mode: 0o600 });
-    } catch { /* hiding still applies for this session */ }
-    this.publish();
-  }
   async refreshProcesses() {
     if (this.polling) return this.polling;
     const id = this.current?.session.id;
@@ -1616,8 +1420,8 @@ export class WorkspaceHost {
       "reveal-project",
       "remove-project-chats",
     ]);
-    // A draft saved for a session that is no longer current (a workflow or
-    // mission that just switched sessions, a keystroke racing a switch) has
+    // A draft saved for a session that is no longer current (a keystroke
+    // racing a switch) has
     // nowhere to go; dropping it is not an error worth a notice.
     if (method === "draft" && args.sessionId !== this.current?.session.id) return;
     if (!globals.has(method) && args.sessionId !== this.current?.session.id)
@@ -1645,67 +1449,6 @@ export class WorkspaceHost {
         typeof args.command === "string" ? args.command : "none",
       );
       return;
-    }
-    // The Next queue: refresh, Run (a bounded Drive mission), Plan first
-    // (a read-only plan turn), Not now (a day), Never (a veto in memory).
-    if (method === "next-refresh") return this.refreshNext(true);
-    // Drive on its own: the one switch per project (off until turned on).
-    if (method === "drive-auto") {
-      if (!this.breakage.supported) throw new Error("Drive on its own needs a newer daemon.");
-      return this.breakage.setAuto(args.on === true);
-    }
-    if (["next-run", "next-plan", "next-snooze", "next-never"].includes(method)) {
-      // Drive may have just started this idea on its own: look before starting it twice.
-      if (method === "next-run" || method === "next-plan") await this.breakage.refreshAuto().catch(() => {});
-      const item = this.snapshot().driveNext.proposals.find((proposal) => proposal.id === args.id);
-      if (!item) {
-        this.publish();
-        throw new Error(this.breakage.taken().has(String(args.id)) ? "Drive is already working on that one." : "That proposal is no longer in the queue.");
-      }
-      if (method === "next-snooze") return this.hideNext(item.id, Date.now() + 24 * 3_600_000);
-      if (method === "next-never") {
-        this.drive?.addMemory({ kind: "veto", text: `${item.title}: ${item.why}`, source: "you" });
-        return this.hideNext(item.id, "never");
-      }
-      // Plan writes its read-only plan in a chat of its own: yours, your
-      // draft and its context stay as they are, and Drive keeps going. A
-      // question is answered the same way and never makes a branch.
-      const question = item.kind === "investigate";
-      if (method === "next-plan" || question) {
-        if (this.connection !== "online") throw new Error("Connect to the daemon first.");
-        const { session } = await this.client.createSession({
-          workspacePath: this.workspace,
-          title: titleFromRequest(item.title),
-          ...(this.trustWorkspace ? { trustWorkspace: true } : { autoTrust: true }),
-        });
-        const content = question
-          ? `Find out and answer this question about the project: ${item.title}\n\nWhy it matters: ${item.why}\n\nRead the code and any evidence you need, but don't change files. Answer plainly, cite the files you checked, and end with the one change you'd suggest, if any.`
-          : `${item.title}. ${item.why}`;
-        const { turn } = await this.client.submitTurn(session.id, { content, permissionMode: "ask", planOnly: true });
-        this.hideNext(item.id, Date.now() + 6 * 3_600_000);
-        void this.refreshSessions();
-        return { sessionId: session.id, turnId: turn.id };
-      }
-      // Run works in its own git worktree, so your checkout and this
-      // conversation stay as they are until you apply the result. Outside a
-      // git repository (or on an older daemon) it's a bounded mission here.
-      if (this.breakage.supported) {
-        const cited = this.nextQueue.signals.filter((signal) => item.evidence.includes(signal.id));
-        try {
-          const result = await this.breakage.runProposal({ id: item.id, kind: item.kind, title: item.title, why: item.why, minutes: item.minutes, confidence: item.confidence, ...(item.check ? { check: item.check } : {}) }, cited);
-          this.hideNext(item.id, Date.now() + 6 * 3_600_000);
-          return result;
-        }
-        catch (error) {
-          if (!/needs a git repository|no commits yet/.test(error instanceof Error ? error.message : "")) {
-            throw error;
-          }
-        }
-      }
-      if (!this.drive) throw new Error("Drive is unavailable here.");
-      const result = await this.drive.handle("drive", { text: `--bounded ${item.title}. ${item.why}` });
-      this.hideNext(item.id, Date.now() + 6 * 3_600_000);
-      return result;
     }
     if (method === "cleanup-scan") return this.scanCleanup();
     if (method === "cleanup-delete") return this.deleteCleanup();
@@ -1757,14 +1500,8 @@ export class WorkspaceHost {
       await this.refreshProcesses();
       return this.processes;
     }
-    // Only the person sending a message takes over from Drive ("manual" is
-    // kept for callers that take over explicitly; typing no longer sends it).
-    // Clicking, navigating, opening panels and reading leave it running.
-    // A mission in the background keeps going while you talk in your own chat.
-    if (method === "manual" || (["submit", "plan-submit", "themefy", "foundry-create"].includes(method) && (!this.driveSession || this.inDriveHome))) {
-      this.onManual?.();
-      this.drive?.agent.intervene();
-    }
+    // "manual" is kept for callers that take over explicitly.
+    if (method === "manual") this.onManual?.();
     if (method === "bootstrap") return this.snapshot();
     if (method === "connect") {
       await this.connect();
@@ -1885,7 +1622,7 @@ export class WorkspaceHost {
       await this.setup.action(args);
       return;
     }
-    if (method === "submit") return this.submit(string(args.text, "prompt"), this.planOnly, "ask", false, args.wait === true);
+    if (method === "submit") return this.submit(string(args.text, "prompt"), this.planOnly, "ask", args.wait === true);
     if (method === "custom-command") {
       this.commandCache = null;
       this.slashCommands();
@@ -2340,13 +2077,13 @@ export class WorkspaceHost {
       if (!text) throw new Error("Describe what to make");
       return this.submit(`Foundry: ${text}`);
     }
-    // Customize: this project's instructions, commands and workflows, read
-    // and written in place; a plain chat has only yours.
+    // Customize: this project's instructions, commands and skills, read and
+    // written in place; a plain chat has only yours.
     if (method === "customize" || method === "customize-read" || method === "customize-save" || method === "customize-new") {
       const root = this.current && !this.current.session.workspace ? null : this.current?.session.workspace?.root ?? this.workspace;
       if (method === "customize") return customizeView(root);
       if (method === "customize-read") return { text: readCustomizable(string(args.path, "path", 4096), root) };
-      if (method === "customize-new") return { path: newCustomizable(args.kind === "workflow" ? "workflow" : args.kind === "skill" ? "skill" : "command", string(args.name, "name", 80), root) };
+      if (method === "customize-new") return { path: newCustomizable(args.kind === "skill" ? "skill" : "command", string(args.name, "name", 80), root) };
       if (typeof args.text !== "string") throw new Error("Expected the file's text");
       writeCustomizable(string(args.path, "path", 4096), args.text, root);
       this.commandCache = null;
@@ -2533,10 +2270,9 @@ export class WorkspaceHost {
       return this.settingsInfo();
     }
     // Stops and starts the daemon so it reads config.toml again. Never while
-    // a turn or Drive is working: restarting would cut it off.
+    // a turn is working: restarting would cut it off.
     if (method === "restart-daemon") {
-      const busy = this.sessions.some((session) => ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""))
-        || (this.driveState && ["running", "waiting", "blocked"].includes(this.driveState.status));
+      const busy = this.sessions.some((session) => ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
       if (busy) throw new Error("Something is working. Restart the daemon when it is done.");
       const control = this.daemonControl();
       const stopped = await stopDaemon(control);
@@ -2588,13 +2324,6 @@ export class WorkspaceHost {
       await this.open(url.href);
       return;
     }
-    if (
-      this.drive &&
-      ["drive", "drive-control", "drive-tell", "manual"].includes(
-        method,
-      )
-    )
-      return this.drive.handle(method, args);
     if (this.onAction) return this.onAction(method, args);
     throw new Error(`Unsupported action: ${method}`);
   }
@@ -2643,8 +2372,6 @@ export class WorkspaceHost {
     if (this.panelWatchTimer) clearInterval(this.panelWatchTimer);
     this.breakage.stop();
     this.threads.stop();
-    this.drive?.dispose();
-    this.stopFollowingDrive();
     this.setup?.dispose();
     this.disposed = true;
     if (this.reconnectTimer) {

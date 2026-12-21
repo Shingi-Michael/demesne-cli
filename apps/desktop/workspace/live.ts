@@ -11,7 +11,6 @@ import { markdown, MarkdownView } from "./markdown.ts";
 import { ChatDOM, ComposerHeight, isWindowsDesktopChat } from "./windows-chat-redraw.ts";
 import { splitNextPrompt } from "../../../packages/protocol/src/next-prompt.ts";
 import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
-import { parseDriveReport } from "../../../packages/protocol/src/drive-report.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
 import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
@@ -23,7 +22,6 @@ import { isHomeSky, mountMilkyWay, type HomeSky, type MilkyWay } from "./milkywa
 import { awaySentences, lastPrompt, type AwayAsk, type AwayPart } from "./away.ts";
 import { StateReceiver, type StateUpdate } from "./state-wire.ts";
 import { codeDiff } from "@demesne/workbench/change-diff.ts";
-import { driveTaskList } from "@demesne/drive/drive-timeline.ts";
 import { subagentPhrase } from "@demesne/workbench/subagent-phrases.ts";
 import { editRetries, editFailed, foundryResult, type EditAttempts } from "./edit-retries.ts";
 import { fileName, readPaths, stretchWords, stretches } from "./steps-fold.ts";
@@ -77,7 +75,7 @@ import { glanceHTML, type Glance } from "./glance.ts";
 import { backChoices, backState } from "./back-later.ts";
 import { agoWords, prHandable, prHandText, prStanding } from "./pr-row.ts";
 import { pullRequestNews, type SessionPullRequest } from "../../../packages/protocol/src/pull-requests.ts";
-import { PLAN_LIMIT_AMBER, PLAN_LIMIT_DRIVE_PAUSE, planUsed, planWindows } from "@demesne/protocol";
+import { PLAN_LIMIT_AMBER, planUsed, planWindows } from "@demesne/protocol";
 import { markNear, timelineMarks, type Mark, type TurnFacts } from "./timeline.ts";
 import type { WorkspaceHost } from "./host.ts";
 import type { WorkspaceRun, WorkspaceApproval, WorkspaceQuestion } from "./session-model.ts";
@@ -158,15 +156,14 @@ const housedHere = (snapshot: Snapshot | null = state) => snapshot?.session ? sn
 const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" };
 /// "agent:claude" reads "Claude Code"; a model's id is left as it is.
 const agentWords = (model: string) => model.startsWith("agent:") ? AGENT_NAMES[model.slice(6)] ?? model.slice(6) : null;
-/// A session view, not the start screen: it has turns, or Drive is working
-/// it (Drive plans before its first turn).
+/// A session view, not the start screen: it has turns, or it is the assistant.
 const projectLabel = (path: string) => path.replace(/[\\/]$/, "").split(/[\\/]/).at(-1) || path;
-/// A chat that isn't in a project: no files, commands or Drive.
+/// A chat that isn't in a project: no files or commands.
 const isPlain = (snapshot: Snapshot | null = state) => Boolean(snapshot?.session && !snapshot.session.workspace);
 /// The always-on assistant's one chat is open.
 const inAssistant = (snapshot: Snapshot | null = state) => Boolean(snapshot?.assistant && snapshot.session?.id === snapshot.assistant.sessionId);
 const inSession = (snapshot: Snapshot | null = state) =>
-  Boolean(snapshot && (snapshot.runs.length || (snapshot.drive && snapshot.drive.homeSessionId === snapshot.session?.id) || inAssistant(snapshot)));
+  Boolean(snapshot && (snapshot.runs.length || inAssistant(snapshot)));
 /// The working line under a live turn: waiting on you or writing a command
 /// is said at once; otherwise the model's latest thought and its steps take
 /// turns (working-line.ts).
@@ -419,21 +416,10 @@ const expanded = new Set<string>(),
   >();
 /// What every turn's look shares, as of the last conversation draw.
 let conversationShared = "", conversationHoused: unknown = null, conversationProcesses: unknown = null;
-/// The briefing line's unfolded parts above the composer (on the start
-/// screen, Drive's ideas under it); turns whose steps are open.
-let driveShown = false,
-  ideasShown = false,
-  brokeShown = false;
-let driveActionPending = "";
-/// Drive's on-demand sheet is open (or waiting for a new mission to start).
-let driveSheetOpen = false, driveSheetAt = 0;
-/// Each mission chat and the chat it was started from.
-function missionLinks() {
-  const jobs = state ? [state.breakage.fix, ...state.breakage.inbox] : [];
-  return new Map(jobs.filter((job): job is NonNullable<typeof job> => Boolean(job?.sessionId && job.from)).map((job) => [job.sessionId!, job.from!] as const));
-}
+/// The briefing line's unfolded parts: whether what broke is shown open.
+let brokeShown = false;
 const chatTitle = (id: string) => state?.sessions.find((item) => item.id === id)?.title || "your chat";
-/// Drive's page fills the main column in place of the conversation.
+/// Steps of a chat whose steps are open.
 const stepsOpen = new Set<string>();
 /// Turns watched while they ran: the newest keeps its steps open after it
 /// ends, so the answer doesn't jump up; they fold when the next message goes.
@@ -576,11 +562,9 @@ type Chat = Snapshot["sessions"][number];
 /// for a reply you haven't seen.
 function chatTone(item: Chat) {
   const selected = item.id === state!.session?.id;
-  const waiting = Boolean(state!.approvals.length || state!.questions.length), pinned = pinnedMission();
+  const waiting = Boolean(state!.approvals.length || state!.questions.length);
   const asks = selected ? waiting : Boolean(item.waiting);
-  // A mission's chat keeps its mark while Drive plans between turns.
-  const driving = Boolean(pinned && pinned.homeSessionId === item.id && ["running", "waiting"].includes(pinned.status));
-  const working = selected ? (Boolean(state!.activeTurnId) || driving) && !waiting : !asks && (item.status === "running" || item.status === "queued" || driving);
+  const working = selected ? Boolean(state!.activeTurnId) && !waiting : !asks && (item.status === "running" || item.status === "queued");
   // Looking at a chat marks it seen; one that has moved on since, while
   // you were elsewhere, carries the blue dot until you open it.
   if (selected || !(item.id in seenChats)) markSeen(item.id, item.updatedAt);
@@ -849,9 +833,6 @@ function renderSidebar() {
   // While a title is being renamed, the list holds still under the cursor.
   if (renaming && list.parentElement?.querySelector(".sidebar-rename")) return;
   const query = (document.getElementById("sidebar-search") as HTMLInputElement | null)?.value.trim().toLowerCase() ?? "";
-  // A chat Drive runs on its own branch (a worktree) joins the list with a
-  // branch mark; its branch is in the tooltip.
-  const branches = new Map([state.breakage.fix, ...state.breakage.inbox].filter((job): job is NonNullable<typeof job> => Boolean(job?.sessionId)).map((job) => [job.sessionId!, job.branch] as const));
   // A live thread's chat has its row under its orchestrator, with its light: not a second row among the chats.
   const threadChats = new Set(state.threads.list.flatMap((fix) => fix.sessionId && fix.status !== "applied" && fix.status !== "discarded" ? [fix.sessionId] : []));
   const sessions = state.sessions.filter(item => !deletedSessions.has(item.id) && !threadChats.has(item.id));
@@ -860,12 +841,10 @@ function renderSidebar() {
   const projectWorkspace = list.dataset.workspace || state.workspace;
   const projectPaths = projectOrder.paths();
   void loadProjectFaces(projectPaths);
-  // Worktree chats stay with their parent project, alongside its review
-  // actions. A chat with no folder is under Just a chat (null).
-  const projectFor = (item: typeof sessions[number]) => !item.workspace ? null : branches.has(item.id) || item.id === state!.session?.id ? projectWorkspace : item.workspace;
+  // A chat in the open project stays under it; one in another folder switches
+  // the window to that folder.
+  const projectFor = (item: typeof sessions[number]) => !item.workspace ? null : item.id === state!.session?.id ? projectWorkspace : item.workspace;
   const plainNow = isPlain();
-  const review = reviewJobs(), pinned = pinnedMission(), run = worktreeRun(), word = driveWord();
-  const ideas = state.driveNext.proposals.length;
   const waiting = state.approvals.length ? "approval" : state.questions.length ? "answer" : "";
   // Switching to a project unfolds it.
   if (openProjectFor !== undefined && openProjectFor !== projectWorkspace && foldedGroups[`p:${projectWorkspace}`]) {
@@ -878,12 +857,10 @@ function renderSidebar() {
   // Agent tools Demesne runs itself: their chats show under Agents, not as chats.
   const housed = state.housed ?? [];
   const housedIds = new Set(housed.flatMap((agent) => agent.sessionId ? [agent.sessionId] : []));
-  // A mission's chat sits under the chat it was started from.
-  const parentOf = missionLinks();
   // The open chat's time moves with every streamed word; its row says it by
   // the minute, so that's all the list redraws for.
   const openId = state.session?.id;
-  const signature = JSON.stringify([[...parentOf], sessions.map((item) => item.id === openId ? { ...item, updatedAt: item.updatedAt?.slice(0, 16) } : item), projectPaths, sidebarView, foldedGroups, viewOpenAt, agents, housed, [...agentsShown], [...expandedProjectChats], [...deletedSessions], state.session?.id, state.session?.title, state.connection, archivedCount, state.activeTurnId, query, waiting, review.map((job) => [job.id, job.status, job.title, job.diff]), pinned && [pinned.status, pinned.mission, driveProgress(pinned)], run.fix?.status, run.away?.status, word, ideas, state.session?.workspace?.gitBranch, inSession(), [...branches], renaming, backOpenFor, prOpenFor, [...pullRequests].map(([id, pr]) => [id, pr.state, pr.activityAt, pr.number, prSeenAt(id, pr)]), pageOpen, plainNow, Math.floor(Date.now() / 60_000), newSince(socialsView, todaySeen()), todayDot.size, socialsView?.reel?.id, reelSeen(), [...helpingAgents()], state.threads.list.map((fix) => [fix.id, fix.from, fix.title, fix.status, fix.waiting, fix.review, fix.activity?.steps, fix.sessionId])]);
+  const signature = JSON.stringify([sessions.map((item) => item.id === openId ? { ...item, updatedAt: item.updatedAt?.slice(0, 16) } : item), projectPaths, sidebarView, foldedGroups, viewOpenAt, agents, housed, [...agentsShown], [...expandedProjectChats], [...deletedSessions], state.session?.id, state.session?.title, state.connection, archivedCount, state.activeTurnId, query, waiting, state.session?.workspace?.gitBranch, inSession(), renaming, backOpenFor, prOpenFor, [...pullRequests].map(([id, pr]) => [id, pr.state, pr.activityAt, pr.number, prSeenAt(id, pr)]), pageOpen, plainNow, Math.floor(Date.now() / 60_000), newSince(socialsView, todaySeen()), todayDot.size, socialsView?.reel?.id, reelSeen(), [...helpingAgents()], state.threads.list.map((fix) => [fix.id, fix.from, fix.title, fix.status, fix.waiting, fix.review, fix.activity?.steps, fix.sessionId])]);
   if (signature === sidebarSignature) return;
   sidebarSignature = signature;
   const current = state.session;
@@ -902,11 +879,9 @@ function renderSidebar() {
   rowTones = tones;
   clearTimeout(rowLitTimer);
   if (rowLit.size) rowLitTimer = setTimeout(() => { sidebarSignature = ""; renderSidebar(); }, Math.max(50, Math.min(...rowLit.values()) - Date.now() + 20));
-  // Drive's own chats stay off the list: its work unfolds from its line in
-  // your chat and lands as a branch to review. One you open shows while open.
   // An empty chat is the composer itself, and the New chat row above already
   // names it; it joins the list once it has a turn.
-  const listed = sessions.filter((item) => !housedIds.has(item.id) && (!branches.has(item.id) || item.id === current?.id) && (backOf(item) !== "away" || item.id === current?.id) && (titleOf(item) !== "New chat" || tones.get(item.id) === "working" || (item.id === current?.id && Boolean(waiting))));
+  const listed = sessions.filter((item) => !housedIds.has(item.id) && (backOf(item) !== "away" || item.id === current?.id) && (titleOf(item) !== "New chat" || tones.get(item.id) === "working" || (item.id === current?.id && Boolean(waiting))));
   const matches = (item: typeof sessions[number]) => !query || titleOf(item).toLowerCase().includes(query) || Boolean(item.workspace?.toLowerCase().includes(query));
   const sorted = (items: typeof sessions) => sidebarView.sort === "name" ? [...items].sort((a, b) => titleOf(a).localeCompare(titleOf(b))) : items;
   const whereWords = (item: typeof sessions[number]) => { const project = projectFor(item); return project ? projectLabel(project) : "Just a chat"; };
@@ -1023,7 +998,6 @@ function renderSidebar() {
     return `<section class="sidebar-group-block" data-group="${h(key)}"><div class="sidebar-group-row">${toggle}<span class="sidebar-group-count">${count || ""}</span>${viewButton(key)}</div>${viewLine(key)}<div class="sidebar-group-chats${key === unfoldingGroup && open ? " unfolding" : ""}"${open ? "" : " hidden"}>${rows.join("")}</div></section>`;
   };
 
-  const reviewLine = () => review.length ? btn("review-open", `Review ${review.length} ${review.length === 1 ? "branch" : "branches"} ›`, { show: true }, "sidebar-more sidebar-review") : "";
   // Agents are yours, not a project's: one list at the top of the sidebar,
   // the same whichever project is open. Each works in the open project.
   const housedList = document.getElementById("sidebar-housed");
@@ -1049,13 +1023,10 @@ function renderSidebar() {
       const projectMatches = Boolean(query) && path.toLowerCase().includes(query);
       const projectSessions = sessions.filter(item => projectFor(item) === path);
       const found = rest.filter(item => projectFor(item) === path && (projectMatches || titleOf(item).toLowerCase().includes(query)));
-      const nested = (item: typeof found[number]) => found.some(parent => parent.id === parentOf.get(item.id));
-      const matching = sorted(found.filter(item => !nested(item)));
-      for (const child of found.filter(nested)) matching.splice(matching.findIndex(parent => parent.id === parentOf.get(child.id)) + 1, 0, child);
+      const matching = sorted(found);
       if (query && !projectMatches && !matching.length) continue;
       const key = `p:${path}`, expanded = isOpen(key), active = path === projectWorkspace;
-      const rows = groupRows(key, matching, nested);
-      if (active && !query) rows.push(reviewLine());
+      const rows = groupRows(key, matching);
       // The whole line is the fold, its folder shut or open with it; + starts
       // a chat in the project.
       // The face's ring says what its chats' marks say: one asks you, or one works.
@@ -1065,8 +1036,8 @@ function renderSidebar() {
         .replace("<button ", `<button draggable="true" aria-expanded="${expanded}" aria-controls="project-chats-${index}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="${h(path)} · Drag to reorder (Alt+↑/↓)"${active ? ' aria-current="location"' : ""}${query ? " aria-disabled=\"true\"" : ""} `);
       const start = btn("project-new", ICON_PLUS_SMALL, { path }, "sidebar-project-new").replace("<button ", `<button title="${h(`New chat in ${name}`)}" aria-label="${h(`New chat in ${name}`)}" `);
       // Each project's line says its state on the right, so a closed project
-      // still shows what it needs: branches to review, a chat waiting on you,
-      // work in progress, or how many chats it holds.
+      // still shows what it needs: a chat waiting on you, work in progress,
+      // or how many chats it holds.
       const link = active && state.connection !== "online" ? state.connection === "connecting" ? "connecting…" : "offline" : "";
       // Other agents at work here (Heartbeat): their marks lead the state, and
       // clicking them unfolds who they are, with Message.
@@ -1075,7 +1046,6 @@ function renderSidebar() {
       const marks = here.length ? btn("agents-toggle", here.slice(0, 3).map(agentMark).join(""), { path }, "sidebar-agents")
         .replace("<button ", `<button title="${h(here.map(agent => `${agent.name} ${agentPlace(agent)}`).join(" · "))}" aria-label="${h(`${here.length} ${here.length === 1 ? "agent" : "agents"} working in ${name}`)}" aria-expanded="${showing}" `) : "";
       const status = link ? `<span class="sidebar-project-state">${link}</span>`
-        : active && review.length ? btn("review-open", `${ICON_BRANCH}${review.length}`, { show: true }, "sidebar-project-review").replace("<button ", `<button title="${review.length} ${review.length === 1 ? "branch" : "branches"} to review" `)
         // The face's ring shows the work; a folded project also says when one asks you.
         : asking && !expanded ? `<span class="sidebar-project-state sidebar-say-state warn">${asks > 1 ? `${asks} ask` : "asks"} you</span>`
         // An open project names its branch; a folded one, how many chats it holds.
@@ -1089,9 +1059,6 @@ function renderSidebar() {
     if (plainChats.length) plainGroup = group("plain", "Chats", groupRows("plain", plainChats), plainChats.length);
   } else {
     // By date or by state, every chat in one list, each naming its project.
-    // The open project's branches to review lead it.
-    const lead = query || plainNow ? "" : reviewLine();
-    if (lead) groups.push(`<div class="sidebar-lead">${lead}</div>`);
     const buckets = new Map<string, typeof sessions>();
     const STATE_GROUPS: Record<string, string> = { warn: "Needs you", working: "Working", bad: "Failed", acc: "New replies", "": "Done" };
     const order = sidebarView.group === "date" ? ["Today", "Yesterday", "This week", "This month", "Earlier"] : Object.values(STATE_GROUPS);
@@ -1120,15 +1087,12 @@ function renderSidebar() {
     (sameControl ?? (focused >= 0 ? buttons[Math.min(focused, buttons.length - 1)] : null) ?? document.getElementById("sidebar-search"))?.focus({ preventScroll: true });
   }
   renderTabs();
-  // The folded strip: Drive's dot while it works, and the branches waiting.
-  const branchButton = document.getElementById("rail-review");
   // Chats that need you count on the Dock icon.
   const needsYou = sessions.filter((item) => item.id === current?.id ? Boolean(waiting) : item.waiting).length;
   document.dispatchEvent(new CustomEvent("demesne:needs-you", { detail: needsYou }));
-  // And while anything works (a chat, a queued one, Drive), the Dock shows it working.
-  const busyNow = Boolean(state?.activeTurnId || sessions.some((item) => item.status === "running" || item.status === "queued") || (pinned && pinned.status === "running"));
+  // And while anything works (a chat or a queued one), the Dock shows it working.
+  const busyNow = Boolean(state?.activeTurnId || sessions.some((item) => item.status === "running" || item.status === "queued"));
   document.dispatchEvent(new CustomEvent("demesne:working", { detail: busyNow }));
-  if (branchButton) { branchButton.hidden = !review.length; branchButton.dataset.tip = `${review.length} branch${review.length === 1 ? "" : "es"} to review`; }
 }
 document.getElementById("sidebar-search")?.addEventListener("input", renderSidebar);
 // The list moves with the arrow keys, Home and End; Delete or Backspace
@@ -1515,8 +1479,7 @@ function contextCardHTML(c: ReturnType<typeof context>, limits: PlanLimits | und
   const compact = showContext && worthCompacting(c.percentage) ? btn("compact", state!.activeTurnId ? "Compact after this turn" : "Compact now", {}, "link context-compact") : "";
   const cache = showContext ? cacheHalfHTML(chatCache(), Date.now(), modelWords({ id: state!.model.id, displayName: state!.model.displayName }), Boolean(state!.activeTurnId)) : "";
   const halves = [showContext ? contextHalf(c) : "", cache, showPlan ? planHalf(limits!) : ""].filter(Boolean);
-  const drive = showPlan ? `<span>${planUsed(limits!)!.window.usedPercent >= PLAN_LIMIT_DRIVE_PAUSE ? "Drive has paused its own runs" : `Drive pauses its own runs at ${PLAN_LIMIT_DRIVE_PAUSE}%`}</span>` : "<span></span>";
-  return halves.join('<div class="context-divider"></div>') + (showPlan || compact ? `<div class="context-foot">${drive}${compact}</div>` : "");
+  return halves.join('<div class="context-divider"></div>') + (compact ? `<div class="context-foot">${compact}</div>` : "");
 }
 /// What is in the chat, in words first: how many more turns like the last
 /// few fit, then the parts. Compaction's own notes (Keep, the turn lane) and
@@ -2639,7 +2602,6 @@ function renderStatus() {
     state.session?.autoApprove,
     state.runs.length,
     inSession(),
-    driveWord(),
     pageOpen,
   ]);
   renderCards();
@@ -2775,8 +2737,8 @@ let tabOn: string | null = null, tabClosed: string | null = null, tabRenaming: s
 function chatTarget(id: string): [string, Record<string, unknown>] {
   const item = state?.sessions.find((chat) => chat.id === id), project = item?.workspace;
   const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state?.workspace;
-  const driveBranch = [state?.breakage.fix, ...(state?.breakage.inbox ?? [])].some((job) => job?.sessionId === id);
-  return !project || project === here || driveBranch ? ["select-session", { id }] : ["project-session", { id, path: project }];
+  const threadBranch = state?.threads.list.some((job) => job.sessionId === id);
+  return !project || project === here || threadBranch ? ["select-session", { id }] : ["project-session", { id, path: project }];
 }
 const goChat = (id: string): Promise<unknown> => { const [action, args] = chatTarget(id); return dispatch(action, args); };
 /// The chat that needs you, other than the one you're on.
@@ -3761,7 +3723,7 @@ function runHTML(run: WorkspaceRun, index: number) {
     ? `<div class="request-att">${run.attachments.map((image) => image.kind === "file" ? fileChipHTML(image, { small: true }) : attachmentPreviews.has(image.id)
       ? `<img src="${attachmentPreviews.get(image.id)}" alt="${h(image.filename)}" title="${h(image.filename)}">`
       : `<span class="att-name" title="${h(`${image.width}×${image.height}`)}">${h(image.filename)}</span>`).join("")}</div>` : "";
-  const request = answerAsked(run) ?? mailRequest(run) ?? driveReport(run) ?? threadReport(run) ?? threadNoted(run) ?? threadAsked(run) ?? driveAsked(run) ?? routineAsked(run) ?? `${attached}<div class="request"><span class="text">${requestText(run.content)}</span><span class="request-meta">${asks}<time>${clock(run.createdAt).slice(0, 5)}</time></span></div>`;
+  const request = answerAsked(run) ?? mailRequest(run) ?? threadReport(run) ?? threadNoted(run) ?? threadAsked(run) ?? routineAsked(run) ?? `${attached}<div class="request"><span class="text">${requestText(run.content)}</span><span class="request-meta">${asks}<time>${clock(run.createdAt).slice(0, 5)}</time></span></div>`;
   const review = reviewOpen.has(run.id) && !live ? reviewHTML(run.id) : "";
   const day = assistantDay(run, index);
   return `${day ? `<div class="day-line"><span>${h(day)}</span></div>` : ""}${request}<div class="response ${live ? "running" : run.status === "failed" ? "failed" : ""}">${body}${trail}${footer}${review}</div>${queued}`;
@@ -3871,23 +3833,6 @@ function mailRequest(run: WorkspaceRun): string | null {
   for (const pair of mail.pairRequests) lines.push(`<span class="mail-from">${ICON_MAIL}<code class="mail-address">${h(pair.requester)}</code><span class="mail-kind">pairing</span></span><span class="text">${h(pair.node)} asks to pair with this machine.</span>`);
   return `<div class="request mail" title="Heartbeat mail to ${h(mail.address)}">${lines.join("")}<span class="request-meta"><time>${clock(run.createdAt).slice(0, 5)}</time></span></div>`;
 }
-/// A finished Drive mission's report sits where an ask sits, as a receipt
-/// from Drive: what it did, what it changed, and the way to its branch and
-/// its chat. The words under it are your chat's model taking it in.
-function driveReport(run: WorkspaceRun): string | null {
-  const report = parseDriveReport(run.content);
-  if (!report) return null;
-  const open = [state!.breakage.fix, ...state!.breakage.inbox].find((job) => job?.id === report.fix && job.status === "ready");
-  const where = report.diff ? `<span class="add">+${report.diff.additions}</span> <span class="del">−${report.diff.deletions}</span> · ${report.diff.files} file${report.diff.files === 1 ? "" : "s"}` : "";
-  const actions = [
-    open ? btn("review-open", "Review", { show: true }, "link") : "",
-    state!.sessions.some((item) => item.id === report.chat) ? btn("select-session", "Open its chat", { id: report.chat }, "link") : "",
-  ].filter(Boolean).join('<span class="muted"> · </span>');
-  return `<div class="request drive-report${report.status === "failed" ? " failed" : ""}" title="${h(`Drive's report, on ${report.branch}`)}"><span class="dr-head">${ICON_SPARK}<span>Drive ${report.status === "failed" ? "stopped" : "finished"}</span><b>${h(report.title)}</b></span>`
-    + `${report.summary ? `<span class="text">${h(report.summary.length > 400 ? `${report.summary.slice(0, 399)}…` : report.summary)}</span>` : ""}`
-    + `<span class="dr-meta">${where ? `<span title="${h(report.diff!.paths.join("\n"))}">${where}</span>` : ""}${report.headline ? `<span>${h(report.headline)}</span>` : ""}${actions ? `<span class="dr-actions">${actions}</span>` : ""}</span>`
-    + `<span class="request-meta"><time>${clock(run.createdAt).slice(0, 5)}</time></span></div>`;
-}
 /// Words you sent mid-turn: one line on the guide where the model read them,
 /// faint with "on its way" until it does.
 function steerLine(text: string, pending = false): string {
@@ -3898,16 +3843,6 @@ function steerLine(text: string, pending = false): string {
   return `<div class="tool-row steer${pending ? " pending" : ""}"><span class="steer-mark">↳</span><span class="verb" title="${h(text)}">you: ${h(text)}</span>${pending ? '<small class="meta">on its way</small>' : ""}</div>`;
 }
 
-/// What Drive asked its coder is Drive's words, not yours: one quiet line on
-/// the guide with its first sentence, unfolding to the whole request.
-function driveAsked(run: WorkspaceRun): string | null {
-  if (!run.fromDrive) return null;
-  const said = run.content.trim(), key = `drive-asked:${run.id}`, open = detailsOpen.has(key);
-  const first = said.split(/(?<=[.!?])\s/)[0]!.replace(/[.!?]$/, "");
-  const line = `${run.planOnly ? "Drive asked the coder for a plan" : "Drive asked the coder"}: ${first.length > 96 ? `${first.slice(0, 95)}…` : first}`;
-  const fold = btn("drive-asked", `${h(line)}${CHEVRON}`, { key }, `ds-what ds-fold${open ? " open" : ""}`).replace("<button ", `<button aria-expanded="${open}" `);
-  return `<div class="drive-asked"><span class="ds-mark" aria-hidden="true">→</span>${fold}<time>${clock(run.createdAt).slice(0, 5)}</time></div>${open ? `<div class="ds-said">${h(said)}</div>` : ""}`;
-}
 /// What a routine asked in the assistant's chat is the routine's, not yours:
 /// one quiet line with its time and name, and "↗ phone" when its answer
 /// goes to your phone.
@@ -4274,7 +4209,6 @@ function renderChatTurns() {
       active(run) ? state.steers : [],
       state.activeTurnId,
       reviewOpen.has(run.id) ? reviewVersion : 0,
-      detailsOpen.has(`drive-asked:${run.id}`),
       assistantDay(run, index),
       Boolean(state.assistant?.phone),
       state.rewinds.filter((rewind) => rewind.turnId === run.id || rewind.hiddenTurnIds.includes(run.id)),
@@ -4411,11 +4345,6 @@ function renderCatchUp() {
 }
 window.addEventListener("blur", () => seenStore.write(seen));
 window.addEventListener("pagehide", () => seenStore.write(seen));
-/// Finished worktree branches waiting for a decision. On the start screen
-/// they are one line under the project name; their cards open from it.
-const reviewJobs = () =>
-  state ? [state.breakage.fix, ...state.breakage.inbox].filter((job): job is NonNullable<typeof job> => Boolean(job) && (job!.status === "ready" || job!.status === "failed")) : [];
-let reviewShown = false;
 /// Home's sky (the galaxy and the flagship) lives behind the start screen
 /// only, and is left alone while a chat or a page is showing.
 let homeSky: MilkyWay | null = null, homeSkyTried = false, homeSkyDark: boolean | null = null;
@@ -4515,16 +4444,11 @@ function renderHero() {
   const sentences = waiting.length || busy.length || ran.length ? awaySentences({
     now: Date.now(),
     leftAt,
-    // Drive isn't on Home: its state and ideas live at the sidebar's foot,
-    // its branches under Review.
-    branches: [],
-    running: null,
     waiting: waiting.map((session) => ({ sessionId: session.id, title: chatTitle(session.id), ask: session.ask })),
     busy: busy.map((session) => ({ sessionId: session.id, title: chatTitle(session.id) })),
     routines: ran,
-    ideas: 0,
     asks: state.asks,
-    shown: { branches: false, drive: false, ideas: false, ask: awayAskShown },
+    shown: { ask: awayAskShown },
   }) : [];
   // Back to the chat you were last in, with the last thing you asked there.
   const last = [...here].filter((session) => session.turns > 0).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
@@ -5026,7 +4950,6 @@ function settingsView(): SettingsView {
     usage: usageScores,
     modelWords,
     permissions: { mode, asks: s.asks },
-    drive: { project: isPlain() ? "" : projectLabel(here), auto: isPlain() ? null : s.breakage.auto },
     model: { words: modelWords(s.model), provider: s.model.provider ?? "", reasoning: s.reasoning ?? "", chatgpt: s.model.provider === "ChatGPT" ? s.chatgptAccount?.email ?? s.chatgptAccount?.label ?? "" : null },
     providers: s.providers,
     connectors: s.connectors,
@@ -5071,13 +4994,12 @@ function saveSettingsNumber(input: HTMLInputElement) {
   if (value === null || value <= 0) { input.value = was.toLocaleString("en-US"); settingsUi.error = "Type a whole number, like 400k or 2M."; renderPage(); return; }
   void settingsCall("settings-config", { key: input.dataset.key, value });
 }
-/// Keeps the Mac awake while a turn or Drive runs, when Settings says so.
+/// Keeps the Mac awake while a turn runs, when Settings says so.
 let awakeAsked: boolean | null = null;
 function renderAwake() {
   if (!state || window.demesne.mode !== "desktop") return;
   const working = keepAwake && state.connection === "online" && (Boolean(state.activeTurnId)
-    || state.sessions.some((item) => item.status === "running" || item.status === "queued")
-    || ["running", "waiting"].includes(state.drive?.status ?? "") || reviewJobs().some((job) => job.status === "running"));
+    || state.sessions.some((item) => item.status === "running" || item.status === "queued"));
   if (working === awakeAsked) return;
   awakeAsked = working;
   void api("desktop-awake", { on: working }).catch(() => {});
@@ -5401,7 +5323,7 @@ function renderPage() {
   if (pageOpen === "scheduled") {
     // Typing in the new routine keeps the field as it is.
     if (document.activeElement?.closest("#routine-new")) routineUi.draft = (document.activeElement as HTMLInputElement).value;
-    html = scheduledPage({ routines: routinesHere, auto: isPlain() || inAssistant() ? null : state.breakage.auto, here: isPlain() ? "" : here, assistant: inAssistant(), error: routineUi.error, draft: routineUi.draft });
+    html = scheduledPage({ routines: routinesHere, here: isPlain() ? "" : here, assistant: inAssistant(), error: routineUi.error, draft: routineUi.draft });
   } else if (pageOpen === "foundry") {
     const saves = foundrySaveCount();
     if (saves !== foundrySaves) { foundrySaves = saves; void loadFoundry(); }
@@ -5576,21 +5498,6 @@ document.getElementById("page")?.addEventListener("submit", (event) => {
   routineUi.draft = text;
   if (text) void loadRoutines("routine-add", { text });
 });
-/// Drive's proposals as rows: kind, title and estimate, with Run and Plan. The
-/// reason and the evidence it rests on show on hover. The start screen shows three; a session's briefing
-/// line unfolds them in place.
-function proposalRows(items: Snapshot["driveNext"]["proposals"]) {
-  const signal = new Map(state!.driveNext.signals.map((item) => [item.id, item]));
-  const minutes = (value: number) => (value < 60 ? `${value} min` : `${Math.round(value / 6) / 10} h`);
-  return `<div class="proposal-list">${items
-    .map((item) => {
-      const evidence = item.evidence.map((id) => signal.get(id)?.title).find(Boolean);
-      const why = [item.why, evidence && `Evidence: ${evidence}`].filter(Boolean).join("\n");
-      const question = item.kind === "investigate", why2 = item.check ? `${why}\nCheck: ${item.check}` : why;
-      return `<div class="proposal-row" title="${h(why2)}"><span class="next-kind kind-${item.kind}">${question ? "QUESTION" : item.kind.toUpperCase()}</span><b>${h(item.title)}</b><small>${question ? "answers in a chat" : `~${minutes(item.expectedMinutes ?? item.minutes)}${item.check ? ` · check <code>${h(item.check)}</code>` : ""}`}</small>${btn("next-run", question ? "Ask" : "Run", { id: item.id }, "primary", Boolean(driveActionPending))}${question ? "" : btn("next-plan", "Plan", { id: item.id }, "", Boolean(driveActionPending))}${btn("next-snooze", "Not now", { id: item.id }, "quiet proposal-snooze", Boolean(driveActionPending))}</div>`;
-    })
-    .join("")}</div>`;
-}
 let composerSignature = "",
   composerFiles: Snapshot["files"] | null = null,
   composerWidth = 0;
@@ -6071,49 +5978,6 @@ async function denyInstead(text: string) {
   await api("submit", { text });
   await api("queue-action", { action: "now" });
 }
-/// Drive's worktree branches as one line each, like its ideas: a mark, the
-/// title, what changed on the right, which gives way to Apply, PR, Discard
-/// and diff when you point at it. Clicking a title unfolds what Drive says it
-/// did and how its checks went, in words under the row.
-function branchRows(jobs: NonNullable<Snapshot["breakage"]["fix"]>[]) {
-  const busy = state!.breakage.busy, pending = Boolean(busy);
-  const doing = (action: string, label: string, idle: string) => (busy === action ? label : idle);
-  return `<div class="bf-rows">${jobs.map((job) => {
-    const key = `branch:${job.id}`, open = detailsOpen.has(key);
-    const kind = job.mission ? "Mission" : job.proposal ? "Proposal" : "Fix";
-    const title = btn("branch-more", h(job.title), { key }, `bf-title${open ? " open" : ""}`).replace("<button ", `<button aria-expanded="${open}" title="${h(`${kind} on ${job.branch}`)}" `);
-    if (job.status === "starting" || job.status === "running") {
-      const activity = job.activity ? `${job.activity.steps} step${job.activity.steps === 1 ? "" : "s"}` : "starting";
-      return `<div class="bf-row branch"><span class="bf-dot idea live" aria-hidden="true"></span>${title}<span class="bf-r">${activity}</span><span class="bf-act">${btn("breakage-discard", doing("discard", "Stopping…", "Stop"), { id: job.id }, "", pending)}</span></div>${open && job.activity?.last ? `<p class="bf-sum">${h(job.activity.last)}</p>` : ""}`;
-    }
-    if (job.status === "failed") {
-      const why = job.unchanged ? "no changes" : "couldn't finish";
-      return `<div class="bf-row branch"><span class="bf-dot ${job.unchanged ? "hollow" : "bad"}" aria-hidden="true"></span>${title}<span class="bf-r">${why}</span><span class="bf-act">${btn("breakage-discard", doing("discard", "Discarding…", "Discard"), { id: job.id }, "", pending)}</span></div>${open ? `<p class="bf-sum">${h([job.error, job.summary].filter(Boolean).join(" ") || "It failed.")}</p>` : ""}`;
-    }
-    const paths = job.diff?.paths ?? [];
-    const where = job.diff ? `<span class="add">+${job.diff.additions}</span> <span class="del">−${job.diff.deletions}</span>` : "";
-    // A workflow mission counts its steps, each with the check Drive ran for it.
-    const run = state!.drive?.workflow && state!.drive.homeSessionId === job.sessionId ? state!.drive.workflow : null;
-    const checks = run
-      ? run.steps.map((step, index) => ({ ok: index < run.current && (!step.check || Boolean(step.result?.ok)), text: `${step.title}${step.check ? ` · ${step.check.command}` : ""}` }))
-      : (job.checks ?? []).map((check) => ({ ok: check.passed, text: check.command }));
-    const passed = checks.filter((row) => row.ok).length;
-    const verdict = !checks.length ? "No checks ran."
-      : run ? `${passed} of ${checks.length} steps passed.`
-      : passed === checks.length ? `${checks.length === 1 ? "Its check" : `All ${checks.length} checks`} passed.` : `${checks.length - passed} of ${checks.length} checks failed.`;
-    const proof = `<span class="${!checks.length ? "muted" : passed === checks.length ? "pass" : "fail"}"${checks.length ? ` title="${h(checks.map((row) => `${row.ok ? "✓" : "✕"} ${row.text}`).join("\n"))}"` : ""}>${h(verdict)}</span>`;
-    const files = paths.length ? `<span class="muted"> ${h(paths.length === 1 ? paths[0]! : `${paths.length} files`)}</span>` : "";
-    const receipt = job.receipt ? ` ${btn("breakage-receipt", "copy receipt", { id: job.id }, "link")}` : "";
-    return `<div class="bf-row branch"><span class="bf-dot ok" aria-hidden="true"></span>${title}<span class="bf-r"${paths.length ? ` title="${h(paths.join("\n"))}"` : ""}>${where}</span><span class="bf-act">${btn("breakage-apply", doing("apply", "Applying…", "Apply"), { id: job.id }, "primary", pending).replace("<button ", '<button title="Apply to my branch" ')}${btn("breakage-pr", doing("pr", "Opening…", "PR"), { id: job.id }, "", pending).replace("<button ", '<button title="Open a pull request" ')}${btn("breakage-discard", doing("discard", "Discarding…", "Discard"), { id: job.id }, "", pending)}${job.sessionId ? btn("review-diff", "diff ›", { id: job.sessionId }, "") : ""}</span></div>${open ? `<p class="bf-sum">${job.summary ? `${h(job.summary)} ` : ""}${proof}${files}${receipt}</p>` : ""}`;
-  }).join("")}</div>`;
-}
-/// What the last Apply, PR or Discard did, as one quiet line where the
-/// branches were, with Open › for a PR and × to put it away.
-function branchNote() {
-  const message = state?.breakage.message;
-  if (!message) return "";
-  return `<p class="bf-msg ${message.tone}"><span class="bf-dot ${message.tone === "ok" ? "ok" : "bad"}" aria-hidden="true"></span><span>${h(message.text)}</span>${message.url ? btn("breakage-open", "Open ›", {}, "link") : ""}${btn("breakage-close", "×", {}, "bf-x").replace("<button ", '<button aria-label="Dismiss" ')}</p>`;
-}
 /// The agent's questions, each a card in the conversation at the step that
 /// asked it (pass 99). A card is drawn once per question and per answer, then
 /// only moved: the conversation redraws its runs often, and a redraw would
@@ -6225,175 +6089,49 @@ function renderQuestionBack() {
 el("stage").addEventListener("scroll", () => renderQuestionBack(), { passive: true });
 /// Stops the host polling command output that an unfolded check started.
 const unwatchOutput = () => void api("panel-watch", { panel: null }).catch(() => {});
-/// Drive has no panel. Its mission is a turn in the conversation it started
-/// from (or unfolds on the briefing line), and its ideas unfold under the
-/// composer, each a row with Run, Plan and Not now.
-const DRIVE_PINNED = ["running", "waiting", "paused", "blocked"];
-const missionTitle = (drive: NonNullable<Snapshot["drive"]>) => drive.mission.split("\n")[0]!.replace(/^--(bounded|continuous)\s+/, "");
-/// A mission still in play: running, waiting on its coder, paused or
-/// blocked (a mission stopped at a limit is finished unless it asks for you).
-function pinnedMission() {
-  const drive = state?.drive;
-  return drive && DRIVE_PINNED.includes(drive.status) && (!drive.protection?.trip || drive.status === "blocked") ? drive : null;
-}
-/// A worktree run that isn't a mission: a fix, one proposal, or the away list.
-function worktreeRun() {
-  const fix = state?.breakage.fix, away = state?.breakage.away;
-  return {
-    fix: fix && !fix.mission && (fix.status === "starting" || fix.status === "running") ? fix : null,
-    away: away?.status === "running" ? away : null,
-  };
-}
-const activeMinutes = (drive: NonNullable<Snapshot["drive"]>) => {
-  const ms = drive.protection?.used.activeMs;
-  return ms == null ? "" : ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`;
-};
-/// What waits on you from Drive, most pressing first: a blocked mission, its
-/// finished branches, and blockers it recorded in the last day.
-function needsYou() {
-  if (!state) return [];
-  const rows: { mark: string; tone: string; title: string; detail: string; action: string }[] = [];
-  const pinned = pinnedMission();
-  if (pinned?.status === "blocked")
-    rows.push({ mark: "◌", tone: "thinking", title: missionTitle(pinned), detail: (pinned.activity?.trim() || pinned.steps.at(-1)?.note || "").split("\n")[0]!, action: btn("drive-control", "resume", { control: "resume" }, "link") });
-  for (const job of reviewJobs())
-    rows.push(job.status === "ready"
-      ? { mark: "✓", tone: "citron", title: job.title, detail: job.diff ? `+${job.diff.additions} −${job.diff.deletions}` : "", action: btn("review-open", "review ›", { show: true }, "link") }
-      : { mark: "!", tone: "signal", title: job.title, detail: job.unchanged ? "no changes" : "couldn't finish", action: btn("review-open", "open ›", { show: true }, "link") });
-  const blocked = pinned ? missionTitle(pinned).toLowerCase() : "", day = Date.now() - 86_400_000;
-  for (const entry of [...state.driveMemory].reverse())
-    if (entry.source === "drive" && entry.kind === "blocker" && Date.parse(entry.at) > day && !(blocked && entry.text.toLowerCase().startsWith(blocked)) && rows.length < 5)
-      rows.push({ mark: "◌", tone: "thinking", title: entry.text, detail: age(entry.at), action: "" });
-  return rows;
-}
-/// The top bar's Drive word: a count of what needs you, or a dot while it works.
-function driveWord() {
-  const run = worktreeRun(), pinned = pinnedMission();
-  return { needs: needsYou().length, live: Boolean(run.fix || run.away || (pinned && pinned.status !== "paused" && pinned.status !== "blocked")) };
-}
-/// A quiet line where the conversation ends: branches waiting for review,
-/// and what Drive is doing or would do next. Its chevron turns the line into
-/// Drive's reply, unfolding the rows under it; closing folds them away again.
+/// A quiet line where the conversation ends: what broke in this project (CI
+/// on main, a failing check) and its fold, with Not now and Never for this.
+/// The line sits above the composer; its reply unfolds under it.
 let briefingSignature = "";
 function renderBriefing() {
   if (!state) return;
   const node = el("briefing");
-  const review = reviewJobs(), pinned = pinnedMission(), run = worktreeRun(), away = state.breakage.away, next = state.driveNext;
-  if (!review.length) reviewShown = false;
-  const signature = JSON.stringify([
-    inSession(), review.map((job) => [job.id, job.status, job.title, job.diff]), reviewShown, away?.status,
-    pinned && [pinned.status, pinned.mission, pinned.homeSessionId, activeMinutes(pinned), stoppedReason(pinned)], state.session?.id,
-    run.fix && [run.fix.title, run.fix.status], run.away && [run.away.auto, run.away.items.map((item) => item.state)], state.breakage.auto,
-    state.breakage.signals, state.breakage.busy, state.breakage.message, inSession(), run.fix?.activity, [...detailsOpen].filter((key) => key.startsWith("branch:")), brokeShown, driveShown, ideasShown, next.proposals, next.error, next.loading, next.generatedAt && age(next.generatedAt), driveActionPending, driveSheetOpen,
-  ]);
+  const signals = state.breakage.signals;
+  const signature = JSON.stringify([inSession(), isPlain(), inAssistant(), state.session?.workspace ?? null, signals, brokeShown]);
   if (signature === briefingSignature) return;
   briefingSignature = signature;
   const parts: string[] = [];
-  // Something broke (CI on main, a failing check): the line says so first,
-  // and unfolds with what failed and Drive's offer to fix it in a worktree.
-  const signals = state.breakage.signals, fixing = Boolean(state.breakage.fix && ["starting", "running"].includes(state.breakage.fix.status));
-  const broke = signals.length > 0 && !fixing;
+  const broke = signals.length > 0;
   if (!broke) brokeShown = false;
-  const mark = (kind: "spin" | "idea" | "amber" | "ok" | "bad" | "hollow") => kind === "spin" ? spinner() : `<span class="bf-dot ${kind}" aria-hidden="true"></span>`;
-  let fold = "", toggle: { action: string; open: boolean } | null = null, progress: number | null = null;
-  // Branches to review are the sidebar's Review line; Drive's place names
-  // them only while that line has unfolded them here.
-  if (review.length && !broke && reviewShown) {
-    const about = away && away.status !== "running" ? "Drive ran them while you were away" : "";
-    parts.push(`${mark("ok")}${btn("review-open", `${review.length} ${review.length === 1 ? "branch" : "branches"} to review`, {}, "bf-word")}${about ? `<span class="bf-about">${h(about)}</span>` : ""}`);
-  }
-  const label = (drive: NonNullable<Snapshot["drive"]>) => drive.status === "blocked" ? "Drive stopped" : drive.status === "paused" ? "Drive is paused" : "Drive is working";
+  let fold = "", toggle: { action: string; open: boolean } | null = null;
   if (broke) {
     const first = signals[0]!, ci = /CI failure on (\S+)/.exec(first.title);
     const word = signals.length > 1 ? `${signals.length} things broke` : ci ? `CI failed on ${ci[1]}` : first.source === "checks" ? "A check is failing" : first.title;
     const about = signals.length > 1 ? "" : first.detail.replace(/^Latest run exit (\S+) at \S+\.\s*/, "");
-    parts.push(`${mark("bad")}${btn("broke-show", word, {}, "bf-word bad")}${about && !brokeShown ? `<span class="bf-about">${h(about)}</span>` : ""}`);
+    parts.push(`<span class="bf-dot bad" aria-hidden="true"></span>${btn("broke-show", word, {}, "bf-word bad")}${about && !brokeShown ? `<span class="bf-about">${h(about)}</span>` : ""}`);
     toggle = { action: "broke-show", open: brokeShown };
     if (brokeShown) {
-      const busy = state.breakage.busy;
-      fold = `<div class="bf-rows">${signals.map((signal) => `<div class="bf-row broke"><span class="bf-dot bad" aria-hidden="true"></span><span class="bf-title">${h(signal.title)}</span><span class="bf-r">${h(signal.detail.replace(/^Latest run exit (\S+) at \S+\.\s*/, "exit $1 · "))}</span></div>`).join("")}</div><p class="bf-note">Drive can fix it in its own worktree. This chat and your files stay as they are until you apply it.</p><p class="bf-foot">${[
-        btn("breakage-fix", busy === "fix" ? "Starting…" : "Fix in a worktree", {}, "primary", Boolean(busy)),
+      fold = `<div class="bf-rows">${signals.map((signal) => `<div class="bf-row broke"><span class="bf-dot bad" aria-hidden="true"></span><span class="bf-title">${h(signal.title)}</span><span class="bf-r">${h(signal.detail.replace(/^Latest run exit (\S+) at \S+\.\s*/, "exit $1 · "))}</span></div>`).join("")}</div><p class="bf-foot">${[
         btn("breakage-dismiss", "Not now", {}, "link"),
         btn("breakage-never", "Never for this", {}, "link"),
       ].join('<span class="bf-sep">·</span>')}</p>`;
     }
-  } else if (pinned) {
-    // One line, one choice (pass 159 A): what Drive is doing and what you
-    // can do about it. Its notes and steps live in the mission's own chat.
-    const working = pinned.status === "running" || pinned.status === "waiting", stopped = pinned.status === "blocked";
-    const about = [missionTitle(pinned), driveProgress(pinned)].filter(Boolean).join(" · ");
-    const word = working ? shine("Drive is working") : label(pinned);
-    parts.push(`${driveRing(pinned)}<span class="bf-word${stopped ? " amber" : ""}"${stopped ? ` title="${h(stoppedReason(pinned))}"` : ""}>${word}</span><span class="bf-about" title="${h(missionTitle(pinned))}">${h(about)}</span>`);
-    const watch = pinned.homeSessionId !== state.session?.id ? btn("select-session", "Watch", { id: pinned.homeSessionId }, "bf-pill") : "";
-    const acts = stopped
-      ? [btn("drive-control", "Resume", { control: "resume" }, "bf-pill primary"), btn("drive-control", "Drop", { control: "stop" }, "bf-pill"), watch]
-      : [btn("drive-control", working ? "Pause" : "Resume", { control: working ? "pause" : "resume" }, "bf-pill primary"), watch, btn("drive-control", "Stop", { control: "stop" }, "bf-pill")];
-    parts.push(`<span class="bf-acts">${acts.filter(Boolean).join("")}</span>`);
-  } else if (run.fix || run.away) {
-    const about = run.fix ? run.fix.title : `Drive's list · ${run.away!.items.filter((item) => !["queued", "running"].includes(item.state)).length} of ${run.away!.items.length} done`;
-    parts.push(`${mark("spin")}${btn("drive-show", run.away?.auto ? "Drive is working on its own" : "Drive is working", {}, "bf-word")}<span class="bf-about">${h(about)}</span>`);
-    if (run.fix) {
-      toggle = { action: "drive-show", open: driveShown };
-      if (driveShown) fold = `${branchRows([run.fix])}${run.away ? `<p class="bf-foot">${btn("breakage-away-stop", "Stop after this one", {}, "link", Boolean(state.breakage.busy))}</p>` : ""}`;
-    }
-  } else if (next.error && !next.proposals.length) {
-    parts.push(`${mark("amber")}<span class="bf-word">Drive couldn't look for ideas</span>${btn("next-refresh", next.loading ? "looking…" : "look again", {}, "link", next.loading)}`);
-  } else if (next.proposals.length) {
-    const count = next.proposals.length, auto = state.breakage.auto;
-    const title = `${count === 1 ? "One thing" : `${["", "", "Two", "Three", "Four", "Five"][count] ?? count} things`} I could do next`;
-    const ideasWord = `${count} idea${count === 1 ? "" : "s"}`;
-    parts.push(`${mark("idea")}${btn("ideas-show", ideasShown ? title : `Drive has ${ideasWord}`, {}, "bf-word")}`);
-    if (auto && !auto.on) {
-      // Off until you turn it on: it only runs what you start, so it spends
-      // nothing of your plan while you're away.
-      parts.push(`<span class="bf-about">runs only what you start</span>`, btn("drive-auto", "Run on its own", { on: true }, "link"));
-    } else if (auto) {
-      // On: the line says what Drive will do before it does it.
-      const limits = `Up to ${auto.perDay} runs a day in this project, one at a time. Each run is in its own worktree; it never pushes or opens a PR. ${auto.usedToday} of ${auto.perDay} used today.`;
-      const when = auto.planPaused ? `waits while your plan is at ${auto.planPaused}%` : auto.usedToday >= auto.perDay ? "done for today" : `starts the first after ${auto.quietMinutes} quiet minutes`;
-      parts.push(`<span class="bf-about" title="${h(limits)}">${when}</span>`, btn("drive-auto", "Turn off", { on: false }, "link"));
-    }
-    toggle = { action: "ideas-show", open: ideasShown };
-    if (ideasShown) {
-      const first = next.proposals.find((item) => item.kind !== "investigate");
-      fold = `${ideaRows(next.proposals)}<p class="bf-foot">${[
-        first ? btn("next-run", "Run the first now", { id: first.id }, "link") : "",
-        btn("next-refresh", next.loading ? "looking…" : "look again", {}, "link", next.loading),
-        next.generatedAt ? `<span>looked ${age(next.generatedAt)}</span>` : "",
-      ].filter(Boolean).join('<span class="bf-sep">·</span>')}</p>`;
-    }
   }
-  // Finished branches unfold as rows under the line, whatever else it says.
-  if (review.length && !broke) {
-    toggle ??= { action: "review-open", open: reviewShown };
-    if (reviewShown) { fold = branchRows(review); toggle = { action: "review-open", open: true }; }
-  }
-  // What the last Apply, PR or Discard did is its own quiet line in the
-  // conversation, never part of Drive's line.
-  const done = el("branch-done"), outcome = inSession() && !inAssistant() ? branchNote() : "";
-  done.innerHTML = outcome;
-  done.hidden = !outcome;
-  // A chat with no project has no Drive, and neither has the assistant's.
+  // A chat with no project has no checks to watch, and neither has the assistant's.
   node.hidden = !inSession() || !parts.length || isPlain() || inAssistant();
-  const sheet = el("drive-sheet");
-  // A sheet just asked for (/drive starting a mission) waits a moment for Drive to have something to say.
-  if (node.hidden && Date.now() - driveSheetAt > 15_000) driveSheetOpen = false;
-  const sheetOpen = !node.hidden && (driveSheetOpen || Boolean(fold));
+  const sheet = el("briefing-sheet");
+  const sheetOpen = !node.hidden && Boolean(fold);
   sheet.hidden = !sheetOpen;
-  // The folded reply empties too, so no stale control (a Pause after Stop) waits in it.
-  if (node.hidden) { node.innerHTML = ""; el("drive-reply").hidden = true; el("drive-reply").innerHTML = ""; el("drive-reply").classList.remove("open"); return; }
+  // The folded reply empties too, so no stale control waits in it.
+  if (node.hidden) { node.innerHTML = ""; el("briefing-reply").hidden = true; el("briefing-reply").innerHTML = ""; el("briefing-reply").classList.remove("open"); return; }
   const chevron = toggle ? btn(toggle.action, CHEVRON, {}, "bf-chev").replace("<button ", `<button aria-label="${toggle.open ? "Hide" : "Show"}" aria-expanded="${toggle.open}" `) : "";
   // The first part's mark sits in the conversation's mark column, like an answer's d.
-  const lead = /^(?:<span class="bf-(?:spin|dot)[^>]*><\/span>|<span class="bf-ring[\s\S]*?<\/svg><\/span>)/.exec(parts[0]!)?.[0] ?? "";
-  const ringFrom = node.querySelector<HTMLElement>(".bf-ring")?.dataset.fill;
+  const lead = /^(?:<span class="bf-(?:spin|dot)[^>]*><\/span>)/.exec(parts[0]!)?.[0] ?? "";
   parts[0] = parts[0]!.slice(lead.length);
   const chip = `${parts.map((part) => `<span class="bf-part">${part}</span>`).join('<span class="bf-sep">·</span>')}${chevron}`;
-  node.innerHTML = `<span class="bf-lead${fold ? " open" : ""}${broke ? " bad" : ""}${lead.includes("bf-ring") && !fold ? " has-ring" : ""}">${fold && !broke ? ICON_SPARK : lead}</span><div class="bf-chip">${chip}</div>${progress !== null ? `<span class="bf-progress"><i style="width:${Math.round(progress * 100)}%"></i></span>` : ""}`;
-  easeRing(node, ringFrom);
+  node.innerHTML = `<span class="bf-lead${fold ? " open" : ""}${broke ? " bad" : ""}">${lead}</span><div class="bf-chip">${chip}</div>`;
   node.classList.toggle("open", Boolean(fold));
-  // Opening unfolds Drive's rows under its line at the sidebar's foot: its rows
-  // unfold under it and scroll with everything else, so nothing is covered.
-  const reply = el("drive-reply"), open = Boolean(fold), shown = reply.classList.contains("open");
+  const reply = el("briefing-reply"), open = Boolean(fold), shown = reply.classList.contains("open");
   if (!open && shown) {
     reply.classList.remove("open");
     setTimeout(() => { if (!reply.classList.contains("open")) { reply.hidden = true; reply.innerHTML = ""; } }, 320);
@@ -6404,47 +6142,18 @@ function renderBriefing() {
     reply.innerHTML = "";
     return;
   }
-  // A note half typed survives Drive's own updates redrawing the reply.
-  const typing = reply.querySelector<HTMLInputElement>("#drive-tell-form input"), kept = typing && { value: typing.value, focus: document.activeElement === typing };
-  reply.innerHTML = `<div class="dr-fold"><div><div class="dr-body">${fold}</div></div></div>`;
-  const note = reply.querySelector<HTMLInputElement>("#drive-tell-form input");
-  if (note && kept) { note.value = kept.value; if (kept.focus) note.focus({ preventScroll: true }); }
+  reply.innerHTML = `<div class="bf-fold"><div><div class="bf-body">${fold}</div></div></div>`;
   reply.hidden = false;
   if (shown) { reply.classList.add("open"); return; }
   void reply.offsetHeight;
   requestAnimationFrame(() => reply.classList.add("open"));
 }
-/// Folds Drive's reply away if it is open; true when it was.
+/// Folds the briefing card away if it is open; true when it was.
 function closeBriefingCard() {
-  if (!el("briefing").classList.contains("open") && !driveSheetOpen) return false;
-  driveSheetOpen = false;
-  reviewShown = false;
-  driveShown = false;
-  ideasShown = false;
+  if (!el("briefing").classList.contains("open")) return false;
   brokeShown = false;
   renderBriefing();
   return true;
-}
-/// Drive's ideas: changes first, each with the check that proves it, its
-/// time and how that kind of job has landed here; then questions, which are
-/// answered in a chat (Ask) and never make a branch. Run, Plan and Not now
-/// show when you point at a row.
-function ideaRows(items: Snapshot["driveNext"]["proposals"]) {
-  const signal = new Map(state!.driveNext.signals.map((item) => [item.id, item]));
-  const minutes = (value: number) => (value < 60 ? `${value} min` : `${Math.round(value / 6) / 10} h`);
-  const kinds = state!.driveNext.calibration?.kinds, pending = Boolean(driveActionPending);
-  const row = (item: Snapshot["driveNext"]["proposals"][number]) => {
-    const question = item.kind === "investigate", evidence = item.evidence.map((id) => signal.get(id)?.title).find(Boolean);
-    const why = [item.why, evidence && `Evidence: ${evidence}`].filter(Boolean).join("\n");
-    const kind = kinds?.[item.kind], lands = !question && kind?.total ? `<span class="bf-lands" title="${h(`${kind.landed} of the last ${kind.total} ${item.kind} runs here were kept`)}">${kind.landed} of ${kind.total}</span>` : "";
-    const meta = question ? "answers in a chat · no branch" : [item.check ? `check <code>${h(item.check)}</code>` : "", `~${minutes(item.expectedMinutes ?? item.minutes)}`].filter(Boolean).join(" · ");
-    const acts = question
-      ? `${btn("next-run", "Ask", { id: item.id }, "primary", pending)}${btn("next-snooze", "Not now", { id: item.id }, "", pending)}`
-      : `${btn("next-run", "Run", { id: item.id }, "primary", pending)}${btn("next-plan", "Plan", { id: item.id }, "", pending)}${btn("next-snooze", "Not now", { id: item.id }, "", pending)}`;
-    return `<div class="bf-row bf-idea" title="${h(why)}"><span class="bf-dot ${question ? "hollow" : "idea"}" aria-hidden="true"></span><span class="bf-two"><span class="bf-title">${h(item.title)}</span><small class="bf-meta">${meta}</small></span>${lands}<span class="bf-act">${acts}</span></div>`;
-  };
-  const changes = items.filter((item) => item.kind !== "investigate"), questions = items.filter((item) => item.kind === "investigate");
-  return `<div class="bf-rows">${changes.map(row).join("")}${questions.length ? `<p class="bf-group">Questions</p>${questions.map(row).join("")}` : ""}</div>`;
 }
 /// One model's scoreboard line in the model picker: how it has done on your
 /// own recorded work over the last 30 days.
@@ -6456,40 +6165,7 @@ function scoreLine(score: ModelScore) {
     score.tokensPerSecond !== null ? `${Math.round(score.tokensPerSecond)} tok/s` : "",
     score.firstTokenMs !== null ? `first token ${score.firstTokenMs < 1000 ? `${score.firstTokenMs} ms` : `${(score.firstTokenMs / 1000).toFixed(1)} s`}` : "",
     score.checkedTurns ? `checks ${score.passingTurns}/${score.checkedTurns}` : "",
-    score.driveRuns ? `Drive runs kept ${score.driveLanded}/${score.driveRuns}` : "",
   ].filter(Boolean).join(" · ");
-}
-/// Why a stopped mission stopped, in its own words: the line's tooltip.
-function stoppedReason(drive: NonNullable<Snapshot["drive"]>) {
-  return drive.protection?.trip?.reason ?? (drive.activity?.trim() || drive.steps.at(-1)?.note || "Drive stopped without recording a reason.");
-}
-/// Drive's own mark (pass 161 A): a ring that fills one slice per step of the
-/// mission. It breathes while Drive works, holds still when paused, turns
-/// amber when it stopped and needs you, and closes with a tick when done.
-/// Nothing else in the app draws it, so it always means Drive.
-function driveRing(drive: NonNullable<Snapshot["drive"]>) {
-  const tasks = driveTaskList(drive), done = tasks.filter((task) => task.mark === "✓").length;
-  const status = drive.status === "completed" ? "done" : drive.status === "blocked" ? "amber" : drive.status === "paused" ? "pause" : "work";
-  // A sliver shows before the first step lands, so the ring never reads as empty.
-  const fill = status === "done" ? 1 : Math.max(0.06, tasks.length ? done / tasks.length : 0);
-  const offset = (100 - fill * 100).toFixed(1);
-  const steps = tasks.length > 1 ? `, ${done} of ${tasks.length} steps done` : "";
-  return `<span class="bf-ring ${status}" data-fill="${offset}" role="img" aria-label="Drive${steps}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="tr" cx="10" cy="10" r="8"/><circle class="fl" cx="10" cy="10" r="8" transform="rotate(-90 10 10)" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${offset}"/><path class="ck" pathLength="10" d="M6.3 10.3l2.4 2.4 5-5"/></svg></span>`;
-}
-/// A redraw replaces the ring, so ease its fill from where the last one was.
-function easeRing(node: HTMLElement, from: string | undefined) {
-  const fill = node.querySelector<SVGCircleElement>(".bf-ring .fl"), to = fill?.getAttribute("stroke-dashoffset");
-  if (!fill || from === undefined || from === to || reducedMotion()) return;
-  fill.style.transition = "none";
-  fill.style.strokeDashoffset = from;
-  void fill.getBoundingClientRect();
-  requestAnimationFrame(() => { fill.style.transition = ""; fill.style.strokeDashoffset = to!; });
-}
-/// The mission homed in this session, which reads as its newest turn.
-/// How far the mission has got, for the briefing line: "step 2 of 3 · 1 min".
-function driveProgress(drive: NonNullable<Snapshot["drive"]>) {
-  const tasks = driveTaskList(drive), done = tasks.filter((task) => task.mark === "✓").length, time = activeMinutes(drive);
-  return [tasks.length > 1 ? `step ${Math.min(done + 1, tasks.length)} of ${tasks.length}` : "", time].filter(Boolean).join(" · ");
 }
 async function openOverlay(name: OverlayName, query = "") {
   overlay = name;
@@ -6676,9 +6352,8 @@ function hideModelCard() {
   document.getElementById("model-card")?.classList.remove("show");
 }
 /// Native notifications, each kind with its own switch in Settings › Notifications:
-/// a chat waits on you, stops with an error, Drive has a branch ready, a chat
-/// finishes. Nothing shows while the app is focused, and the first
-/// look after opening only takes stock.
+/// a chat waits on you, stops with an error, finishes. Nothing shows while
+/// the app is focused, and the first look after opening only takes stock.
 let notifyOn: Record<NotifyKind, boolean> = notifyKinds(null, null);
 try { notifyOn = notifyKinds(localStorage.getItem("demesne-notify-kinds"), localStorage.getItem("demesne-notify")); } catch {}
 function setNotifyKind(kind: NotifyKind, on: boolean) {
@@ -6729,7 +6404,6 @@ function renderNotifications() {
   // A chat you asked to bring back, once it's due (and it fell due while open).
   for (const item of state.sessions) if (backOf(item) === "back" && Date.parse(item.backAt === "merge" ? pullRequests.get(item.id)?.mergedAt ?? "" : item.backAt!) >= notifyFrom)
     alerts.set(`${item.id}:back:${item.backAt}`, { title: item.title, body: "Back, as you asked", kind: "wait", sessionId: item.id, path: item.workspace });
-  for (const job of reviewJobs()) if (job.status === "ready") alerts.set(`drive:${job.id}`, { title: "Drive", body: `${job.title} is ready to review${job.diff ? ` · +${job.diff.additions} −${job.diff.deletions}` : ""}`, kind: "drive", ...(job.sessionId ? { sessionId: job.sessionId } : {}) });
   const fresh = notified ? [...alerts].filter(([key]) => !notified!.has(key)) : [];
   notified = new Set([...(notified ?? []), ...alerts.keys()]);
   for (const [key, { kind, ask, ...alert }] of fresh) {
@@ -6764,30 +6438,6 @@ document.addEventListener("demesne:open-chat", (event) => {
   const here = !path || path === (document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace);
   void act(() => dispatch(here ? "select-session" : "project-session", here ? { id: sessionId } : { id: sessionId, path }));
 });
-let driveActionDone: Promise<unknown> = Promise.resolve();
-async function driveAction(method: string, args: Record<string, unknown> = {}): Promise<unknown> {
-  // Pause, resume and stop wait for the one on its way instead of being
-  // dropped: Stop clicked while Resume is still answering still stops.
-  if (driveActionPending) {
-    if (method !== "drive-control") return;
-    await driveActionDone.catch(() => {});
-    return driveAction(method, args);
-  }
-  driveActionPending = method;
-  renderBriefing();
-  const run = api(method, args);
-  driveActionDone = run;
-  try {
-    return await run;
-  } catch (error) {
-    fail(error);
-    throw error;
-  } finally {
-    driveActionPending = "";
-    renderBriefing();
-  }
-}
-
 function renderOverlay() {
   if (!state) return;
   // Keep the dragged element and its geometry stable through host updates.
@@ -7130,13 +6780,13 @@ function renderCompletion() {
       .map((item, at) => ({ item, at }))
       .sort((a, b) => sectionRank(a.item.section) - sectionRank(b.item.section) || a.at - b.at)
       .map(({ item }) => item);
-    // A bare "/" leads with your workflows and commands, then the ones you
-    // used lately; the rest wait behind "N more" or a letter typed.
-    const yours = value === "/" && !completionAll ? all.filter((item) => item.id.startsWith("workflow:") || item.id.startsWith("custom:")) : [];
+    // A bare "/" leads with your commands, then the ones you used lately;
+    // the rest wait behind "N more" or a letter typed.
+    const yours = value === "/" && !completionAll ? all.filter((item) => item.id.startsWith("custom:")) : [];
     const recent = value === "/" && !completionAll ? recentCommands().map((name) => all.find((item) => item.name === name)).filter((item): item is (typeof all)[number] => Boolean(item) && !yours.includes(item!)).slice(0, 4) : [];
     if (yours.length || recent.length) {
       completionItems = [
-        ...yours.map((item) => row(item, item.id.startsWith("workflow:") ? "YOUR WORKFLOWS" : "YOUR COMMANDS")),
+        ...yours.map((item) => row(item, "YOUR COMMANDS")),
         ...recent.map((item) => row(item, "RECENT")),
       ];
       completionMore = all.length - completionItems.length;
@@ -7201,8 +6851,8 @@ function changedDraft() {
       .catch(()=>{}),60);
     return;
   }
-  // Typing leaves Drive running (a "/" to look at commands is not a
-  // takeover); sending the message is what takes over, in the host.
+  // Typing leaves the turn running (a "/" to look at commands is not a
+  // takeover); sending the message is what steers it, in the host.
   completionDismissed = false;
   completionAll = false;
   completionIndex = 0;
@@ -7363,15 +7013,6 @@ async function submitText(value = editor.value, wait = false) {
     }
     const known = state.commands.find((command) => command.id === id);
     if (known) rememberCommand(known.name);
-    if (id.startsWith("workflow:")) {
-      // A workflow runs as a Drive mission and unfolds on the briefing line.
-      driveShown = true;
-      await api("drive", { text: argument, workflow: id.slice("workflow:".length) });
-      editor.value = "";
-      void api("draft", { text: "" });
-      renderComposer();
-      return;
-    }
     if (id.startsWith("custom:")) {
       followLatest();
       await api("custom-command", { name: id.slice("custom:".length), argument });
@@ -7468,18 +7109,6 @@ async function submitText(value = editor.value, wait = false) {
     if (id === "context" || id === "status") {
       const c = context();
       notice(`${c.estimated ? "~" : ""}${num(c.used)} of ${c.capacity ? tokensShort(c.capacity) : "—"} context used${c.percentage == null ? "" : ` · ${c.percentage}%`} · ${modelWords(state!.model)}`);
-      clear();
-      return;
-    }
-    if (id === "drive") {
-      // A new mission unfolds on the briefing line; /drive alone shows what
-      // Drive is doing, or its ideas.
-      if (argument) {
-        driveShown = true;
-        driveSheetOpen = true;
-        driveSheetAt = Date.now();
-        await api("drive", { text: argument });
-      } else await dispatch("drive-open", {});
       clear();
       return;
     }
@@ -7885,7 +7514,7 @@ async function dispatch(
   args: Record<string, any>,
   target?: HTMLElement,
 ) {
-  if (pageOpen && ["select-session", "new-session", "project-new", "project-session", "review-open", "drive-open", "assistant-open", "agent-open"].includes(action)) openPage("");
+  if (pageOpen && ["select-session", "new-session", "project-new", "project-session", "assistant-open", "agent-open"].includes(action)) openPage("");
   // The Assistant row opens its one chat; in its own folder, that folder
   // opens as the window's project, like any chat in another project.
   if (action === "agent-open") {
@@ -8290,7 +7919,6 @@ async function dispatch(
   if (action === "where-toggle") return toggleWhere(whereOpen === "home" ? null : "home");
   if (action === "where-pick") return pickWhere(args);
   if (action === "where-move") return toggleWhere(whereOpen === "move" ? null : "move");
-  if (["next-refresh", "next-run", "next-plan", "next-snooze", "next-never", "drive-auto", "drive-control"].includes(action)) return driveAction(action, args);
   if (action.startsWith("breakage-")) return act(() => api(action, args));
   if (action === "threads-fold") { threadsFolded = !threadsFolded; return renderThreads(); }
   if (action === "thread-file") { const path = String(args.path ?? ""); threadFileOpen = threadFileOpen === path ? null : path; return renderThreads(); }
@@ -8347,7 +7975,6 @@ async function dispatch(
   }
   if (["provider-signin", "provider-signout", "provider-cancel"].includes(action)) { clearGoogleAIForm(); return act(() => api(action, args)); }
   if (["cleanup-toggle", "cleanup-delete"].includes(action)) return act(() => api(action, args));
-  if (action === "drive-forget") return api("drive", { text: `forget ${args.id}` });
   // The opener toggles: a second click on the model chip closes its picker.
   if (action === "overlay" && overlay === args.name && !args.query) return dispatch("close-overlay", {});
   if (action === "overlay") return openOverlay(args.name, args.query ?? "");
@@ -8367,13 +7994,6 @@ async function dispatch(
     editor.focus({ preventScroll: true });
     return;
   }
-  if (action === "review-open") {
-    reviewShown = args.show ? true : !reviewShown;
-    heroSignature = briefingSignature = "";
-    if (inSession()) renderBriefing();
-    else renderHero();
-    return;
-  }
   // Home: a chat's phrase unfolds what it waits on; the row answers it there.
   if (action === "away-ask") {
     awayAskShown = awayAskShown === args.id ? null : String(args.id ?? "");
@@ -8388,49 +8008,12 @@ async function dispatch(
     renderHero();
     return;
   }
-  if (action === "branch-more") {
-    const key = String(args.key ?? "");
-    if (detailsOpen.has(key)) detailsOpen.delete(key); else detailsOpen.add(key);
-    heroSignature = briefingSignature = "";
-    if (inSession()) renderBriefing();
-    else renderHero();
-    return;
-  }
   if (action === "rewind" || action === "rewind-redo") {
     await act(() => api(action, args));
     return;
   }
-  if (action === "drive-asked") {
-    const key = String(args.key ?? "");
-    if (detailsOpen.has(key)) detailsOpen.delete(key); else detailsOpen.add(key);
-    renderConversation();
-    return;
-  }
-  if (action === "drive-show" || action === "ideas-show" || action === "broke-show") {
-    if (action === "drive-show") driveShown = !driveShown;
-    else if (action === "broke-show") brokeShown = !brokeShown;
-    else ideasShown = !ideasShown;
-    if (inSession()) renderBriefing();
-    else {
-      heroSignature = "";
-      renderHero();
-    }
-    return;
-  }
-  // /drive and Alt+J still reach Drive without a permanent toolbar button.
-  if (action === "drive-open") {
-    const run = worktreeRun(), busy = Boolean(pinnedMission() || run.fix || run.away);
-    if (inSession()) {
-      if (args.toggle && !el("drive-sheet").hidden) { closeBriefingCard(); return; }
-      driveSheetOpen = true;
-      driveSheetAt = Date.now();
-      // Show an existing briefing (including errors and failed checks) before
-      // asking Drive to look for new ideas. The shortcut opens the summary.
-      if (!el("briefing").hidden && (args.toggle || state?.driveNext.error || state?.breakage.signals.length)) { renderBriefing(); return; }
-    }
-    if (busy) driveShown = args.toggle ? !driveShown : true;
-    else if (state?.driveNext.proposals.length) ideasShown = args.toggle ? !ideasShown : true;
-    else return driveAction("next-refresh");
+  if (action === "broke-show") {
+    brokeShown = !brokeShown;
     if (inSession()) renderBriefing();
     else {
       heroSignature = "";
@@ -8797,7 +8380,6 @@ async function dispatch(
       "start-daemon",
       "trust-workspace",
       "quit",
-      "drive-control",
     ].includes(action)
   )
     return api(action, args);
@@ -9080,8 +8662,8 @@ function fillThreadLists() {
 /// to act; "Show" unfolds them.
 let brokeBefore: BrokeSeen | null = null;
 function sayBroke(next: Snapshot) {
-  const signals = next.breakage.signals, fixing = Boolean(next.breakage.fix && ["starting", "running"].includes(next.breakage.fix.status));
-  const words = fixing ? null : brokeNews(brokeBefore, next.workspace, signals);
+  const signals = next.breakage.signals;
+  const words = brokeNews(brokeBefore, next.workspace, signals);
   brokeBefore = brokeSeen(next.workspace, signals);
   if (!words) return;
   pills.show({ seat: "right", mark: "bang", need: true, words, seconds: 8, action: { label: "Show", run: () => {
@@ -9110,7 +8692,7 @@ function renderState(next: Snapshot) {
     if (pointing) { stopPointing(); pointing = null; pointingPage = ""; }
     follow = true;
     overlay = null;
-    driveShown = ideasShown = brokeShown = false;
+    brokeShown = false;
     unwatchOutput();
     expanded.clear();
     expandedCompactions.clear();
@@ -9146,8 +8728,6 @@ function renderState(next: Snapshot) {
   }
   composerSession=next.session?.id ?? null;
   applyPalette(next);
-  // Drive working this session is a session, even before its first turn:
-  // its mission is the conversation's turn.
   const start = !inSession(next) && !pageOpen;
   el("app").classList.toggle("start", start);
   el("app").classList.toggle("paging", Boolean(pageOpen));
@@ -9207,10 +8787,10 @@ function renderState(next: Snapshot) {
   }
 }
 new ResizeObserver(() => renderComposer()).observe(editor);
-// A press outside the sheet and the sidebar's Review line folds the sheet away.
+// A press outside the sheet folds it away.
 document.addEventListener("pointerdown", (event) => {
   const target = event.target as Element;
-  if (el("drive-sheet").hidden || target.closest?.('#drive-sheet, [data-action="review-open"]')) return;
+  if (el("briefing-sheet").hidden || target.closest?.("#briefing-sheet")) return;
   closeBriefingCard();
 }, true);
 document.addEventListener("click", (event) => {
@@ -9714,10 +9294,6 @@ document.addEventListener("keydown", (event) => {
     run(() => dispatch("follow", {}));
     return;
   }
-  if (event.altKey && (key === "j" || event.code === "KeyJ")) {
-    run(() => dispatch("drive-open", { toggle: true }));
-    return;
-  }
   // ⌥P unfolds Home's where word; in its row ←→ move, Esc folds.
   if (event.altKey && !ctrl && event.code === "KeyP" && !inSession()) {
     event.preventDefault();
@@ -9958,20 +9534,8 @@ window.demesneInspect = () => ({
   queue: state?.queue,
   overlay,
   setup: state?.setup,
-  drive: state?.drive?.status,
-  driveMode: state?.drive?.mode,
-  drivePhase: state?.drive?.autonomy?.phase,
-  driveMemory: state?.driveMemory,
-  driveNext: state?.driveNext,
   cleanup: state?.cleanup,
   breakage: state?.breakage,
-  driveTasks: state?.drive?.ledger?.tasks.map((task) => ({
-    id: task.id,
-    status: task.status,
-    criteria: task.criteria,
-    completions: task.completions.length,
-  })),
-  driveActivity: state?.drive?.activity,
   assets: [...document.images].map((img) => ({
     src: img.getAttribute("src")?.startsWith("data:")
       ? "inline-image"

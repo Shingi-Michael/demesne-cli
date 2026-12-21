@@ -204,7 +204,7 @@ export class Handoffs {
   }
 
   /// node_modules folders aren't in git: the project's are linked in, so
-  /// checks run at once (as Drive's worktrees do).
+  /// checks run at once (as thread worktrees do).
   private async link(repo: string, path: string) {
     const ignored = await this.run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], repo);
     const linked: string[] = [];

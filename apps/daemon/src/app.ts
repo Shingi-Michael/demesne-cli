@@ -1,9 +1,7 @@
 import { ComparisonProof } from "./foundry-compare.ts";
 import { loadProjectLook } from "./project-look.ts";
 import { previewFile, PreviewError } from "./file-preview.ts";
-import { collectDriveReview } from "./drive-review.ts";
 import { listSourceDocuments, sourceDocumentResponse } from "./source-documents.ts";
-import { collectDriveFacts, driveTrackedPaths } from "./drive-facts.ts";
 import { CommandMonitor } from "./command-monitor.ts";
 import { workspaceReview } from "./workspace-review.ts";
 import { parseMailTurn } from "@demesne/protocol";
@@ -47,12 +45,11 @@ import {
   parseSteerTurnRequest,
   parseUpdateSessionRequest,
   ProtocolValidationError,
-  parseDriveRequest, parseDriveNextRequest, parseDeleteSessionsRequest, parseDriveAlertsRequest, parseDriveFixRequest, parseDriveFixFinishRequest, parseDriveAwayRequest,
+  parseDeleteSessionsRequest, parseBreakageAlertsRequest,
   type DeleteSessionsResponse,
   type SessionCleanupResponse,
-  type DriveAlertsResponse,
-  type DriveFixAction,
-  type DriveFixesResponse, type SessionPullRequestsResponse, type DriveAwayResponse, type DriveAutoResponse, type PlanLimitsResponse, type ChatCacheResponse, planUsed,
+  type BreakageAlertsResponse,
+  type WorktreeJobAction, type WorktreeJobsResponse, type SessionPullRequestsResponse, type PlanLimitsResponse, type ChatCacheResponse, planUsed,
   type ApiErrorBody,
   type ArchiveSessionResponse,
   type CancelTurnResponse,
@@ -94,26 +91,20 @@ import { canonicalWorkspace, openHomeForChats, listWorkspaceFiles, readWorkspace
 import { detectGitBranch, detectGitSync } from "./git-branch.ts";
 import { formatSessionMarkdown } from "./session-export.ts";
 import { SessionReplay } from "./session-replay.ts";
-import { DRIVE_QUICK_TOKENS, DRIVE_THOUGHT_TOKENS, planDrive } from "./drive-planner.ts";
-import { collectDriveSignals } from "./drive-signals.ts";
+import { collectBreakageSignals } from "./breakage-signals.ts";
 import { SessionPullRequests } from "./session-prs.ts";
 import { SessionToolStore } from "./session-tools.ts";
-import { DriveNextCache, proposeNext } from "./drive-next.ts";
 import { STALE_DAYS, suggestCleanup } from "./session-cleanup.ts";
-import { DriveFixes } from "./drive-fixes.ts";
-import { DriveAutoRuns } from "./drive-auto.ts";
+import { WorktreeJobs } from "./worktree-jobs.ts";
 import { Routines } from "./routines.ts";
 import { AssistantChat, assistantNeedsCompaction, assistantNotesTool } from "./assistant.ts";
 import { personalFilesTool } from "./personal-files.ts";
 import { PersonalIndex, searchPersonalFilesTool } from "./personal-index.ts";
 import { notifyPhoneTool, routineMessage, type Phone } from "./notify-phone.ts";
-import { driveContext, driveRunTool } from "./drive-in-chat.ts";
 import { MESSAGE_THREAD_TOOL, START_THREADS_TOOL, messageThreadTool, startThreadsTool } from "./threads.ts";
 /// What a thread never sees: Heartbeat, and starting threads of its own.
 const THREAD_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["heartbeat", START_THREADS_TOOL, MESSAGE_THREAD_TOOL]);
-import { applyCalibration, CalibrationLog } from "./drive-calibration.ts";
 import { modelScoreboard } from "./model-scoreboard.ts";
-import { driveStream } from "./drive-stream.ts";
 import { buildTurnChanges } from "./turn-changes.ts";
 import { McpManager } from "./mcp.ts";
 import { RouteBook } from "./subagent-route.ts";
@@ -229,9 +220,9 @@ export function createDaemonApp(options: {
   compactAwayMs?: number;
   questionTimeoutMs?: number;
   theme?: string;
-  /// Allows fixture tests to keep repository signals real while isolating
-  /// external GitHub queries from the caller's account and CI environment.
-  driveSignals?: typeof collectDriveSignals;
+  /// Allows fixture tests to keep repository breakage signals real while
+  /// isolating external GitHub queries from the caller's account and CI environment.
+  breakageSignals?: typeof collectBreakageSignals;
   providerVision?: boolean;
   /// Tool search (tool-search.ts): tools that wait are called through use_tool.
   deferTools?: boolean;
@@ -276,14 +267,10 @@ export function createDaemonApp(options: {
   const hub = new EventHub();
   const store = new DemesneStore(options.databasePath, (event) => hub.publish(event));
   const themes = new ThemeStore(join(dirname(options.databasePath), "themes.json"), options.theme);
-  const driveNextCache = new DriveNextCache(join(dirname(options.databasePath), "drive-next"));
-  const collectSignals = options.driveSignals ?? collectDriveSignals;
+  const collectSignals = options.breakageSignals ?? collectBreakageSignals;
   const workspaceTrust = new WorkspaceTrust(join(dirname(options.databasePath), "trusted-workspaces.json"));
-  const driveNextRuns = new Map<string, Promise<unknown>>();
-  // How Drive's proposals turned out here, which calibrates the Next ranking.
-  const calibrationLog = new CalibrationLog(join(dirname(options.databasePath), "drive-calibration.jsonl"));
-  // Breakage fixes: a coding turn in its own worktree, applied only on request.
-  const driveFixes = new DriveFixes(join(dirname(options.databasePath), "drive-fixes.json"), options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees"), {
+  // Threads: a coding turn in its own worktree and branch, merged only on request.
+  const worktreeJobs = new WorktreeJobs(join(dirname(options.databasePath), "worktree-jobs.json"), options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees"), {
     startSession: (title, workspace, like) => {
       const root = canonicalWorkspace(workspace);
       // A worktree of a trusted project is the same project's files.
@@ -314,7 +301,7 @@ export function createDaemonApp(options: {
         try {
           const { turn } = store.createTurn(sessionId, content, "deny", false, false);
           void queueTurn(turn, inferenceIn(sessionId, false));
-        } catch (error) { console.warn(`Couldn't report the Drive mission: ${error instanceof Error ? error.message : error}`); }
+        } catch (error) { console.warn(`Couldn't report the thread: ${error instanceof Error ? error.message : error}`); }
       });
     },
     turn: (turnId) => store.getTurn(turnId),
@@ -341,9 +328,6 @@ export function createDaemonApp(options: {
       } catch { /* a partial call */ }
       return { steps: rows.length, last };
     },
-    settled: (fix, before) => calibrationLog.settle(fix, before, fix.turnId
-      ? store.database.query("SELECT provider, model FROM provider_calls WHERE turn_id = ? ORDER BY rowid LIMIT 1").get(fix.turnId) as { provider: string; model: string } | null
-      : null),
   });
   const replay = new SessionReplay(store);
   const pullRequests = new SessionPullRequests();
@@ -522,7 +506,7 @@ export function createDaemonApp(options: {
   }, options.selfUrl) : null;
   const agentCli = new AgentCli(dirname(options.databasePath), { ...options.agentCli, ...(bridge ? { bridge: (chatId: string) => bridge.forChat(chatId) } : {}) });
   // Hand-offs (handoff.ts): a change one of your agent tools makes in its
-  // own worktree, beside Drive's, until you bring it in or discard it.
+  // own worktree, beside threads', until you bring it in or discard it.
   const subagentBook = new RouteBook(join(dirname(options.databasePath), "subagent-route.json"));
   const handoffs = new Handoffs(join(dirname(options.databasePath), "handoffs.json"), options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees"),
     (agent, prompt, cwd, resume, signal, step) => agentCli.edit(agent, prompt, cwd, resume, signal, step));
@@ -542,8 +526,8 @@ export function createDaemonApp(options: {
   const heartbeat = heartbeatEnabled(options.heartbeat, heartbeatClient) ? new HeartbeatBridge({
     client: heartbeatClient,
     startTurn: (sessionId, content) => {
-      // Mail runs on Auto, like a Drive mission: nobody is at the window to
-      // approve, and a turn that waits never answers the sender.
+      // Mail runs on Auto: nobody is at the window to approve, and a turn
+      // that waits never answers the sender.
       const { turn } = store.createTurn(sessionId, content, "allow");
       // Who sent it, when it came from another agent (for "a helping hand").
       const senders = (parseMailTurn(content)?.messages ?? []).map((message) => heartbeat?.sessionOf(message.from) ?? null);
@@ -575,7 +559,7 @@ export function createDaemonApp(options: {
     }
     const tool = heartbeatTool(heartbeat);
     tools.register({ ...tool, execute: (input, context) => {
-      if (context.sessionId && driveFixes.isThread(context.sessionId)) throw new Error("Threads aren't on Heartbeat; report to the orchestrator instead.");
+      if (context.sessionId && worktreeJobs.isThread(context.sessionId)) throw new Error("Threads aren't on Heartbeat; report to the orchestrator instead.");
       return tool.execute(input, context);
     } });
   }
@@ -614,17 +598,17 @@ export function createDaemonApp(options: {
       } : undefined,
       handoffs: cliSubagentsOn ? {
         available: (root) => agentChoice.filter(agentCli.agents().map((agent) => agent.id), root),
-        offer: (root) => !root.split(/[\\/]/).includes(".demesne-worktrees") && !inDriveWorktree(root),
+        offer: (root) => !inWorktree(root),
         book: subagentBook,
         store: handoffs,
       } : undefined,
       sessionTools: new SessionToolStore(join(dirname(options.databasePath), "session-tools")),
       keepEdits,
       sources,
-      sessionContext: (sessionId: string) => [driveInChat(sessionId), heartbeat?.context(sessionId)].filter(Boolean).join("\n") || null,
+      sessionContext: (sessionId: string) => heartbeat?.context(sessionId) || null,
       assistantChat: (sessionId: string) => sessionId === assistantChat.existing(),
-      hiddenTools: (sessionId: string) => driveFixes.isThread(sessionId) ? THREAD_HIDDEN_TOOLS : null,
-      mayAsk: (sessionId: string) => driveFixes.isThread(sessionId),
+      hiddenTools: (sessionId: string) => worktreeJobs.isThread(sessionId) ? THREAD_HIDDEN_TOOLS : null,
+      mayAsk: (sessionId: string) => worktreeJobs.isThread(sessionId),
       lateAnswers: (sessionId: string, turnId: string, texts: string[]) => void answerTurn(sessionId, turnId, texts.join("\n"), undefined),
       ...(heartbeat ? { agentsIn: (workspaceRoot: string) => heartbeat.agentsIn(workspaceRoot) } : {}),
       ...options.agent,
@@ -641,11 +625,11 @@ export function createDaemonApp(options: {
     // A screenshot you share keeps enough width to read.
     shrink: (data) => feedPicture(data, 1280),
     // Your chats for the good morning and good night posts: named ones you
-    // were at, not the assistant, threads or Drive's worktrees.
+    // were at, not the assistant or threads.
     dayFacts: () => {
       const now = Date.now(), midnight = new Date(); midnight.setHours(0, 0, 0, 0);
       const chats = store.listSessions(200).filter((session) => session.title && session.title !== "New chat" && session.id !== assistantChat.existing()
-        && !driveFixes.isThread(session.id) && !(session.workspace && inDriveWorktree(session.workspace.root)));
+        && !worktreeJobs.isThread(session.id) && !(session.workspace && inWorktree(session.workspace.root)));
       const where = (session: { title: string; workspace: { root: string } | null }) => session.workspace ? `${session.title} (${session.workspace.root.split(/[\\/]/).at(-1)})` : session.title;
       return {
         recent: chats.filter((session) => now - Date.parse(session.updatedAt) < 36 * 3_600_000).slice(0, 12).map(where),
@@ -660,14 +644,14 @@ export function createDaemonApp(options: {
     },
   }) : null;
   /// A finished turn the feed hears about: an agent's turn is its post, and
-  /// a chat of yours (one you were at, not Drive, a routine or a thread) is a moment.
+  /// a chat of yours (one you were at, not a routine or a thread) is a moment.
   function noteSocial(turnId: string) {
     const turn = store.getTurn(turnId);
     const session = turn && store.getSession(turn.sessionId);
     const mail = mailTurns.has(turnId), from = mailTurns.get(turnId) ?? null;
     mailTurns.delete(turnId);
     if (!socials || !turn || !session || turn.status !== "completed" || turn.kind || turn.fromDrive || turn.fromRoutine) return;
-    if (session.id === assistantChat.existing() || driveFixes.isThread(session.id)) return;
+    if (session.id === assistantChat.existing() || worktreeJobs.isThread(session.id)) return;
     const workspace = session.workspace?.root ?? null;
     const agent = agentIdOf(session.preferredModel);
     if (agent) {
@@ -675,7 +659,7 @@ export function createDaemonApp(options: {
         .map((message) => typeof message.content === "string" ? message.content : "").filter(Boolean).at(-1) ?? "";
       socials.noteStory(agent, mail ? "mail" : "done", { title: mail ? mailWords(turn.content) : askedOf(turn.content), sessionId: session.id, workspace, happy: /\bmerged\b/i.test(answered), from, files: editedFiles(store.turnReasoning(turnId)) });
       void socials.noteAgentTurn(agent, { kind: mail ? "mail" : "work", label: session.title, sessionId: session.id, workspace }, turn.content, answered).catch(() => {});
-    } else if (turn.permissionMode === "ask" && workspace && !inDriveWorktree(workspace)) {
+    } else if (turn.permissionMode === "ask" && workspace && !inWorktree(workspace)) {
       // Named a beat later (chat-name.ts), so the moment reads the chat's name.
       setTimeout(() => { const title = store.getSession(session.id)?.title ?? session.title; void socials.noteMoment(session.id, title, workspace).catch(() => {}); }, 25_000).unref?.();
     }
@@ -697,29 +681,6 @@ export function createDaemonApp(options: {
   const compactor = new SessionCompactor(store, scheduler, tools, options, (sessionId) => sessionId !== assistantChat.existing(), keepEdits);
   const activeControllers = new Map<string, AbortController>();
   const activeStreamClosers = new Set<() => void>();
-  const driveLifecycle = new AbortController();
-  // Drive on its own, once turned on: a quiet project's top idea runs in a worktree.
-  const driveAuto = new DriveAutoRuns(join(dirname(options.databasePath), "drive-auto.json"), {
-    workspaces: () => (store.database.query("SELECT root FROM workspaces").all() as { root: string }[]).map((row) => row.root),
-    trusted: (workspace) => workspaceTrust.isTrusted(workspace),
-    lastActivity: (workspace) => {
-      const row = store.database.query(`SELECT SUM(t.status IN ('queued', 'running')) AS active, MAX(COALESCE(t.completed_at, t.created_at)) AS last
-        FROM turns t JOIN sessions s ON s.id = t.session_id JOIN workspaces w ON w.id = s.workspace_id WHERE w.root = ?`).get(workspace) as { active: number | null; last: string | null } | null;
-      return !row?.last || row.active ? null : Date.parse(row.last);
-    },
-    busy: (workspace) => driveFixes.working(workspace),
-    ideas: (workspace) => {
-      const cached = driveNextCache.read(workspace);
-      return cached && { ...cached, proposals: applyCalibration(cached.proposals, calibrationLog.calibration(workspace)) };
-    },
-    start: (request) => { driveFixes.startAway(request); },
-    planUsed: () => {
-      const limits = processor.planLimits?.().find((item) => item.provider === processor.providerId);
-      return limits ? planUsed(limits)?.window.usedPercent ?? null : null;
-    },
-  });
-  const driveAutoTimer = setInterval(() => { try { driveAuto.tick(); } catch { /* the next minute tries again */ } }, 60_000);
-  driveAutoTimer.unref?.();
   // The assistant's one chat, in its own folder once you trust that folder.
   const assistantChat = new AssistantChat(join(dirname(options.databasePath), "assistant.json"), store, () => {
     if (!options.assistantHome) return undefined;
@@ -737,7 +698,7 @@ export function createDaemonApp(options: {
       const workspace = assistantId ? store.getSession(assistantId)?.workspace?.root : routine.workspace ? canonicalWorkspace(routine.workspace) : undefined;
       const sessionId = assistantId ?? store.createSession(title, workspace).session.id;
       // Nobody is at the window to approve, so a project's routine runs on
-      // Auto, like a Drive mission; a plain chat has no tools to approve.
+      // Auto; a plain chat has no tools to approve.
       const { turn } = store.createTurn(sessionId, routine.prompt, workspace ? "allow" : "deny", false, false, "chat", [], false, assistantId ? title : undefined);
       const run = queueTurn(turn, inferenceIn(sessionId, false));
       // With a phone set up, the answer goes there: a routine runs because
@@ -758,41 +719,23 @@ export function createDaemonApp(options: {
   const socialsTimer = socials ? setInterval(() => { socials.tellArc(); void socials.tick().catch(() => {}); void socials.weekReel().catch(() => {}); void socials.sleep().catch(() => {}); void socials.checkup().catch(() => {}); }, 60_000) : undefined;
   socialsTimer?.unref?.();
   routinesTimer.unref?.();
-  // Every chat in a project is told what Drive has and is doing; Drive's
-  // own sessions in its worktrees are not.
-  const driveWorktrees = options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees");
+  // Breakage worktrees (wherever they were made) stay out of the trusted
+  // folders Settings lists.
+  const worktrees = options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees");
+  const inWorktree = (root: string) => root === worktrees || root.startsWith(`${worktrees}/`) || root.split(/[\\/]/).includes(".demesne-worktrees");
   // The folders you said you trust, as Settings lists them: real projects
-  // only. Drive's worktrees (wherever they were made), folders that are gone,
-  // and throwaway temp folders stay trusted but unlisted. A daemon whose own
-  // data lives in temp (a test copy) lists its temp folders too.
+  // only. Worktrees, folders that are gone, and throwaway temp folders stay
+  // trusted but unlisted. A daemon whose own data lives in temp (a test copy)
+  // lists its temp folders too.
   const trustedRoots = () => {
     const data = dirname(options.databasePath), temp = canonicalTemp();
     const listTemp = within(data, temp);
-    return workspaceTrust.list().filter((root) => !inDriveWorktree(root) && !root.split(/[\\/]/).includes(".demesne-worktrees")
+    return workspaceTrust.list().filter((root) => !inWorktree(root)
       && root !== data && !root.startsWith(`${data}/`) && (listTemp || !within(root, temp)) && existsSync(root));
   };
-  const inDriveWorktree = (root: string) => root === driveWorktrees || root.startsWith(`${driveWorktrees}/`);
-  // The ideas a chat sees and can run: the window's order, less ones Drive has in hand.
-  function chatIdeas(root: string) {
-    const cached = driveNextCache.read(root);
-    if (!cached) return { proposals: [], signals: [] };
-    const taken = new Set(driveFixes.list(root).flatMap((fix) => (fix.proposal && !["failed", "discarded"].includes(fix.status) ? [fix.proposal.id] : [])));
-    for (const item of driveFixes.away(root)?.items ?? []) if (!["skipped", "failed"].includes(item.state)) taken.add(item.proposal.id);
-    return { proposals: applyCalibration(cached.proposals, calibrationLog.calibration(root)).filter((proposal) => !taken.has(proposal.id)), signals: cached.signals };
-  }
-  function driveInChat(sessionId: string): string | null {
-    const row = store.database.query("SELECT w.root FROM sessions s JOIN workspaces w ON w.id = s.workspace_id WHERE s.id = ?").get(sessionId) as { root: string } | null;
-    // The assistant's chat is told nothing of Drive, even in its own folder.
-    if (!row || inDriveWorktree(row.root) || sessionId === assistantChat.existing()) return null;
-    return driveContext({ auto: driveAuto.state(row.root), ideas: chatIdeas(row.root).proposals, fixes: driveFixes.list(row.root).filter((fix) => !fix.thread), away: driveFixes.away(row.root) });
-  }
-  tools.register(driveRunTool({
-    ideas: (root) => inDriveWorktree(root) || !workspaceTrust.isTrusted(root) ? null : chatIdeas(root),
-    run: (root, proposal, signals) => driveFixes.start(root, signals, proposal),
-  }));
   tools.register(messageThreadTool({
     message: (from, name, text) => {
-      const list = driveFixes.threads(from).filter((fix) => fix.sessionId && fix.status !== "applied" && fix.status !== "discarded");
+      const list = worktreeJobs.threads(from).filter((fix) => fix.sessionId && fix.status !== "applied" && fix.status !== "discarded");
       const wanted = name.toLowerCase();
       const fix = list.find((item) => item.id === name) ?? list.find((item) => item.title.toLowerCase() === wanted) ?? list.find((item) => item.title.toLowerCase().includes(wanted));
       if (!fix) throw new Error(list.length ? `No open thread called "${name}". Open threads: ${list.map((item) => `"${item.title}"`).join(", ")}` : "This chat has no open threads.");
@@ -800,20 +743,19 @@ export function createDaemonApp(options: {
       const running = store.getSession(sessionId)?.turns.find((item) => item.status === "running");
       if (running && engine.steer(running.id, { id: randomUUID(), text })) return { title: fix.title, how: "steered" };
       // A thread that's back goes back to work: it's checked and reports again.
-      if (fix.status === "ready") { driveFixes.sendBack(fix.id, text, "orchestrator"); return { title: fix.title, how: "sent" }; }
+      if (fix.status === "ready") { worktreeJobs.sendBack(fix.id, text, "orchestrator"); return { title: fix.title, how: "sent" }; }
       const { turn } = store.createTurn(sessionId, text, "allow", true, false);
       void queueTurn(turn, inferenceIn(sessionId, true));
       return { title: fix.title, how: "sent" };
     },
   }));
   tools.register(startThreadsTool({
-    refuse: (root, sessionId) => inDriveWorktree(root) || root.split(/[\\/]/).includes(".demesne-worktrees") ? "A thread can't start threads of its own."
+    refuse: (root, sessionId) => inWorktree(root) ? "A thread can't start threads of its own."
       : sessionId === assistantChat.existing() ? "Threads only work inside a project."
       : !workspaceTrust.isTrusted(root) ? "Threads only work inside a project you trust." : null,
-    start: (root, from, job, propose) => driveFixes.startThread(root, from, job, propose),
-    replaceProposed: (from, titles) => driveFixes.dropProposed(from, titles),
+    start: (root, from, job, propose) => worktreeJobs.startThread(root, from, job, propose),
+    replaceProposed: (from, titles) => worktreeJobs.dropProposed(from, titles),
   }));
-  const activeDriveDecisions = new Set<Promise<unknown>>();
   const requestDrainWaiters = new Set<() => void>();
   let activeRequests = 0;
   let closing = false;
@@ -869,7 +811,7 @@ export function createDaemonApp(options: {
       // The chat's Heartbeat address, claimed before its first model request
       // so the model is told it; a slow daemon never holds the turn.
       // Threads stay off Heartbeat: they answer only to their orchestrator and you.
-      const workspace = heartbeat && turn.kind !== "compaction" && !driveFixes.isThread(turn.sessionId) ? store.getSession(turn.sessionId)?.workspace?.root : undefined;
+      const workspace = heartbeat && turn.kind !== "compaction" && !worktreeJobs.isThread(turn.sessionId) ? store.getSession(turn.sessionId)?.workspace?.root : undefined;
       if (workspace) await Promise.race([heartbeat!.attach(turn.sessionId, workspace), new Promise((resolve) => setTimeout(resolve, 2_000))]);
       if (turn.kind !== "compaction") storyOf(turn, "start");
       if (turn.kind === "compaction") await compactor.run(turn.id, inference, signal);
@@ -1241,109 +1183,23 @@ export function createDaemonApp(options: {
         const days = Number(url.searchParams.get("days") ?? 30);
         if (!Number.isInteger(days) || days < 1 || days > 365) return apiError("invalid_request", "days must be 1-365", 400);
         const workspace = url.searchParams.get("workspace") || null;
-        return json({ days, workspace, models: modelScoreboard(store.database, { days, workspace, drive: calibrationLog.records(workspace), localProviders: options.localProviders }) });
-      }
-
-      if (request.method === "POST" && path.length === 5 && path[0] === "v1" && path[1] === "sessions" && path[3] === "drive" && path[4] === "facts") {
-        const input = await readJson(request);
-        if (!isRecord(input) || input.turnId !== undefined && typeof input.turnId !== "string" || !Array.isArray(input.paths) || input.paths.length > 128 || input.paths.some(p => typeof p !== "string" || p.length > 4096)) return apiError("invalid_request", "Expected a turn ID and up to 128 workspace paths", 400);
-        return json(collectDriveFacts(store,commands,path[2]!,input.turnId as string | undefined,input.paths as string[]));
-      }
-
-      if (request.method === "POST" && url.pathname === "/v1/drive/check-in/cancel") {
-        const body=await readJson(request);
-        if(!isRecord(body)||typeof body.sessionId!=="string"||typeof body.turnId!=="string"||typeof body.revision!=="string"||!/^[a-f0-9]{64}$/.test(body.revision)) return apiError("invalid_request","Expected session, worker turn, and review revision",400);
-        const current=store.getTurn(body.turnId);
-        if(!current||current.sessionId!==body.sessionId)return apiError("not_found","Drive worker not found in session",404);
-        const controller=activeControllers.get(current.id);
-        if(!controller||current.status!=="running")return json({cancelled:false,reason:"Worker has already settled."});
-        const {review}=collectDriveReview(store,commands,body.sessionId,body.turnId);
-        if(review.waitingForHuman||review.revision!==body.revision)return json({cancelled:false,reason:"Recorded evidence changed or the worker is waiting for human input."});
-        // No await between this comparison and cancellation: tools cannot
-        // publish a new outcome in between the guard and the stop.
-        store.cancelTurn(current.id); controller.abort(new DOMException("Drive checkpoint correction","AbortError"));
-        permissions.cancelTurn(current.id,controller.signal.reason); questions.cancelTurn(current.id,controller.signal.reason);
-        return json({cancelled:true});
-      }
-
-      // Drive's Next queue: ranked proposals from the workspace's signals,
-      // answered from cache unless the signals changed (or force).
-      if (request.method === "POST" && url.pathname === "/v1/drive/next") {
-        const body = parseDriveNextRequest(await readJson(request));
-        // git and gh run only in a workspace this daemon already knows.
-        const known = store.database.query("SELECT 1 FROM workspaces WHERE root = ?").get(body.workspace);
-        if (!known) return apiError("not_found", "Unknown workspace", 404);
-        const inference = snapshotTurnInference(processor, true, { maxOutputTokens: DRIVE_THOUGHT_TOKENS, light: true });
-        const contextKey = JSON.stringify([body.workspace, body.memory ?? [], inference.providerId, inference.modelId]);
-        const pendingKey = `${contextKey}:${Boolean(body.force)}`;
-        const pending = driveNextRuns.get(pendingKey);
-        if (pending) return json(await pending);
-        const run = (async () => {
-          const collected = await collectSignals(store.database, body.workspace);
-          const signals = collected.signals;
-          const fingerprint = createHash("sha256").update(collected.fingerprint + contextKey).digest("hex").slice(0, 16);
-          const cached = driveNextCache.read(body.workspace);
-          const fresh = cached && cached.fingerprint === fingerprint && Date.now() - Date.parse(cached.generatedAt) < 12 * 3_600_000;
-          const calibration = calibrationLog.calibration(body.workspace);
-          if (cached && fresh && !body.force) return { workspace: body.workspace, ...cached, proposals: applyCalibration(cached.proposals, calibration), signals, cached: true, calibration };
-          const vetoes = (body.memory ?? []).filter((item) => item.kind === "veto").map((item) => item.text.toLowerCase());
-          const leaseId = `drive-next:${randomUUID()}`, slots = scheduler.for(inference.providerId);
-          const lease = await slots.acquire(leaseId, AbortSignal.any([request.signal, driveLifecycle.signal]), {});
-          try {
-            const proposals = (await proposeNext(signals, body.memory ?? [], inference, AbortSignal.any([request.signal, driveLifecycle.signal])))
-              // A vetoed proposal never returns, whatever the model says.
-              .filter((item) => !vetoes.some((veto) => veto.includes(item.title.toLowerCase())));
-            const value = { fingerprint, generatedAt: new Date().toISOString(), model: `${inference.providerId} / ${inference.modelId}`, proposals, signals };
-            driveNextCache.write(body.workspace, value);
-            return { workspace: body.workspace, ...value, proposals: applyCalibration(proposals, calibration), cached: false, calibration };
-          } finally { lease.release(); }
-        })();
-        driveNextRuns.set(pendingKey, run);
-        try { return json(await run); }
-        catch (error) { return apiError("provider_error", error instanceof Error ? error.message : "Could not propose next work", 502); }
-        finally { driveNextRuns.delete(pendingKey); }
+        return json({ days, workspace, models: modelScoreboard(store.database, { days, workspace, localProviders: options.localProviders }) });
       }
 
       // Breakage alerts: urgent signals only, no model call, cheap to poll.
-      if (request.method === "POST" && url.pathname === "/v1/drive/alerts") {
-        const body = parseDriveAlertsRequest(await readJson(request));
+      if (request.method === "POST" && url.pathname === "/v1/breakage/alerts") {
+        const body = parseBreakageAlertsRequest(await readJson(request));
         if (!store.database.query("SELECT 1 FROM workspaces WHERE root = ?").get(body.workspace)) return apiError("not_found", "Unknown workspace", 404);
         const { signals } = await collectSignals(store.database, body.workspace, { gh: body.gh === true, urgentOnly: true });
-        const response: DriveAlertsResponse = { workspace: body.workspace, signals: signals.filter((signal) => signal.urgent), checkedAt: new Date().toISOString() };
+        const response: BreakageAlertsResponse = { workspace: body.workspace, signals: signals.filter((signal) => signal.urgent), checkedAt: new Date().toISOString() };
         return json(response);
       }
 
-      // Worktree work (breakage fixes and Next proposals): list, start, and apply / open a PR / discard.
-      if (request.method === "GET" && url.pathname === "/v1/drive/fixes") {
-        // Threads belong to their orchestrator chat, not to Drive.
-        const response: DriveFixesResponse = { fixes: driveFixes.list(url.searchParams.get("workspace") ?? "").filter((fix) => !fix.thread) };
-        return json(response);
-      }
-      // An orchestrator chat's threads; each merges (applies) or discards like any worktree job.
+      // An orchestrator chat's threads; each merges (applies) or is discarded.
       if (request.method === "GET" && url.pathname === "/v1/threads") {
-        const response: DriveFixesResponse = { fixes: driveFixes.threads(url.searchParams.get("from") ?? "") };
+        const response: WorktreeJobsResponse = { jobs: worktreeJobs.threads(url.searchParams.get("from") ?? "") };
         return json(response);
       }
-      if (request.method === "POST" && url.pathname === "/v1/drive/fixes") {
-        const body = parseDriveFixRequest(await readJson(request));
-        if (!store.database.query("SELECT 1 FROM workspaces WHERE root = ?").get(body.workspace)) return apiError("not_found", "Unknown workspace", 404);
-        if (!workspaceTrust.isTrusted(body.workspace)) return apiError("workspace_untrusted", `Do you trust the files in ${body.workspace}?`, 403);
-        try { return json({ fix: await driveFixes.start(body.workspace, body.signals, body.proposal, body.mission, body.from) }, 201); }
-        catch (error) { return apiError("invalid_state", error instanceof Error ? error.message : "Could not start the fix", 409); }
-      }
-      // Away mode: Next proposals run one after another while you're away.
-      if (request.method === "GET" && url.pathname === "/v1/drive/away") {
-        const response: DriveAwayResponse = { away: driveFixes.away(url.searchParams.get("workspace") ?? "") };
-        return json(response);
-      }
-      if (request.method === "POST" && url.pathname === "/v1/drive/away") {
-        const body = parseDriveAwayRequest(await readJson(request));
-        if (!store.database.query("SELECT 1 FROM workspaces WHERE root = ?").get(body.workspace)) return apiError("not_found", "Unknown workspace", 404);
-        if (!workspaceTrust.isTrusted(body.workspace)) return apiError("workspace_untrusted", `Do you trust the files in ${body.workspace}?`, 403);
-        try { return json({ away: driveFixes.startAway(body) } satisfies DriveAwayResponse, 201); }
-        catch (error) { return apiError("invalid_state", error instanceof Error ? error.message : "Could not start", 409); }
-      }
-      // The folders you trust, for Settings; Drive's own worktrees stay out of it.
       // Sign-ins from your other browsers, for one project's browser (pass 261 A).
       if (url.pathname === "/v1/browser/signins" || url.pathname === "/v1/browser/signins/remove") {
         const body = request.method === "POST" ? await readJson(request) : null;
@@ -1396,17 +1252,6 @@ export function createDaemonApp(options: {
       if (request.method === "GET" && url.pathname === "/v1/limits") {
         return json({ limits: processor.planLimits?.() ?? [] } satisfies PlanLimitsResponse);
       }
-      // Drive on its own, and the one switch per project that turns it on.
-      if (request.method === "GET" && url.pathname === "/v1/drive/auto") {
-        return json({ auto: driveAuto.state(url.searchParams.get("workspace") ?? "") } satisfies DriveAutoResponse);
-      }
-      if (request.method === "POST" && url.pathname === "/v1/drive/auto") {
-        const body = await readJson(request) as { workspace?: unknown; on?: unknown };
-        if (typeof body?.workspace !== "string" || typeof body.on !== "boolean") return apiError("invalid_request", "Expected a workspace and on", 400);
-        // Turning it off also stops a run it started on its own, after the current one.
-        if (!body.on && driveFixes.away(body.workspace)?.auto) driveFixes.stopAway(body.workspace);
-        return json({ auto: driveAuto.set(body.workspace, body.on) } satisfies DriveAutoResponse);
-      }
       // Reading it changes nothing; opening it (POST) makes its chat once.
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/v1/assistant") {
         const sessionId = request.method === "POST" ? assistantChat.id() : assistantChat.existing();
@@ -1433,76 +1278,13 @@ export function createDaemonApp(options: {
         }
         return json({ routines: routines.list() } satisfies RoutinesResponse);
       }
-      if (request.method === "POST" && url.pathname === "/v1/drive/away/stop") {
-        const body = await readJson(request) as { workspace?: unknown };
-        if (typeof body?.workspace !== "string") return apiError("invalid_request", "Expected a workspace", 400);
-        return json({ away: driveFixes.stopAway(body.workspace) } satisfies DriveAwayResponse);
-      }
-      if (request.method === "POST" && path.length === 5 && path[0] === "v1" && path[1] === "drive" && path[2] === "fixes" && path[4] === "finish") {
-        const body = parseDriveFixFinishRequest(await readJson(request));
-        try { return json({ fix: await driveFixes.finishMission(path[3]!, body.summary, body.receipt, body.headline) }); }
-        catch (error) { return apiError("invalid_state", error instanceof Error ? error.message : "Could not finish the mission", 409); }
-      }
-      if (request.method === "GET" && path.length === 5 && path[0] === "v1" && path[1] === "drive" && path[2] === "fixes" && path[4] === "changes") {
-        try { return json(await driveFixes.changes(path[3]!)); }
+      if (request.method === "GET" && path.length === 4 && path[0] === "v1" && path[1] === "jobs" && path[3] === "changes") {
+        try { return json(await worktreeJobs.changes(path[2]!)); }
         catch (error) { return apiError("not_found", error instanceof Error ? error.message : "Unknown job", 404); }
       }
-      if (request.method === "POST" && path.length === 5 && path[0] === "v1" && path[1] === "drive" && path[2] === "fixes" && ["apply", "pr", "discard", "start", "retry"].includes(path[4]!)) {
-        try { return json({ fix: await driveFixes.act(path[3]!, path[4] as DriveFixAction) }); }
-        catch (error) { return apiError("invalid_state", error instanceof Error ? error.message : "Could not finish the fix", 409); }
-      }
-
-      if (request.method === "POST" && url.pathname === "/v1/drive/decide") {
-        const body = parseDriveRequest(await readJson(request));
-        delete body.review; // Only the daemon may author handoff evidence.
-        const home = store.getSession(body.homeSessionId), viewed = store.getSession(body.observation.sessionId);
-        if (!home || !viewed) return apiError("not_found", "Drive session not found", 404);
-        if (!home.workspace || home.workspace.root !== viewed.workspace?.root || home.workspace.root !== body.observation.workspace)
-          return apiError("invalid_state", "Drive observations must belong to the mission's workspace", 409);
-        if (body.checkIn) {
-          const worker=store.getTurn(body.checkIn.turnId);
-          if(!worker || worker.sessionId!==body.homeSessionId) return apiError("invalid_request","Drive check-in must reference a worker in the home session",400);
-        }
-        const signal = AbortSignal.any([request.signal, driveLifecycle.signal]);
-        // Each attempt's model call: thinking on or off, under Drive's cap.
-        const inferenceFor = (thinking: boolean | undefined) => snapshotTurnInference(processor, thinking,
-          { maxOutputTokens: thinking === false ? DRIVE_QUICK_TOKENS : DRIVE_THOUGHT_TOKENS });
-        const decide = (signal: AbortSignal, progress?: Parameters<typeof planDrive>[5]) => {
-          const planned = (async () => {
-            const leaseId = `drive:${randomUUID()}`;
-            const slots = scheduler.for(processor.providerId);
-            const lease = await slots.acquire(leaseId, signal, body.checkIn ? {reviewFor:body.checkIn.turnId} : {});
-            try {
-              if(body.checkIn?.freshEvidence) {
-                const packet=collectDriveReview(store,commands,body.homeSessionId,body.checkIn.turnId,body.checkIn.reason,lease.queueDurationMs);
-                body.review=packet.review; body.facts=packet.facts;
-                const skipped=packet.review.status!=="running" ? "Worker settled before the review acquired a model slot." : packet.review.waitingForHuman ? "Worker is waiting for human input; check-in skipped." : !packet.review.rows.length ? "No recorded tool activity is available for this check-in." : undefined;
-                if(skipped){const inference=inferenceFor(false);return {review:packet.review,skipped,provider:inference.providerId,model:inference.modelId,imageInspected:false,decision:{action:{kind:"keep_working" as const},note:skipped,notes:body.memory.notes,completed:body.memory.completed,remaining:body.memory.remaining,evidence:[]}};}
-                await progress?.({type:"review.ready",review:packet.review});
-              }
-              let image: { id: string; url: string } | undefined;
-              if (!body.checkIn && options.providerVision && body.observation.surface === "preview" && body.observation.artifactId) {
-                const artifact = store.getImageArtifact(viewed.id, body.observation.artifactId);
-                if (artifact) { const bytes = await readArtifact(store, artifact, true); image = { id: artifact.id, url: `data:image/png;base64,${bytes.toString("base64")}` }; }
-              }
-              // Refresh after acquiring the model slot; never trust caller-supplied results.
-              if (!body.checkIn && body.ledger && body.facts) body.facts = collectDriveFacts(store,commands,body.homeSessionId,(body.observation.sessionId !== body.homeSessionId || ["0","start"].includes(body.observation.navigation?.turn ?? "") ? undefined : body.observation.navigation?.turn) || undefined,driveTrackedPaths(body.ledger));
-              const reviewStarted=performance.now();
-              const result=await planDrive(body, inferenceFor, signal, options, image, progress);
-              if(body.review)body.review.modelMs=Math.round(performance.now()-reviewStarted);
-              return {...result,...(body.review?{review:body.review}:{})};
-            } finally { lease.release(); }
-          })();
-          activeDriveDecisions.add(planned);
-          void planned.then(() => activeDriveDecisions.delete(planned), () => activeDriveDecisions.delete(planned));
-          return planned;
-        };
-        if (request.headers.get("accept")?.includes("text/event-stream")) return driveStream(signal, decide);
-        try {
-          return json(await decide(signal));
-        } catch (error) {
-          return apiError("provider_error", error instanceof Error ? error.message : "Drive planning failed", 502);
-        }
+      if (request.method === "POST" && path.length === 4 && path[0] === "v1" && path[1] === "jobs" && ["apply", "pr", "discard", "start", "retry"].includes(path[3]!)) {
+        try { return json({ job: await worktreeJobs.act(path[2]!, path[3] as WorktreeJobAction) }); }
+        catch (error) { return apiError("invalid_state", error instanceof Error ? error.message : "Could not finish the thread", 409); }
       }
 
       // Agent socials: the day's posts, likes and comments (socials.ts).
@@ -2357,7 +2139,6 @@ export function createDaemonApp(options: {
           body.planOnly ?? false,
           "chat",
           attachments,
-          body.fromDrive ?? false,
         );
         for (const upload of held) {
           uploads.delete(upload.attachment.id);
@@ -2620,8 +2401,6 @@ export function createDaemonApp(options: {
       outsideSignins?.close();
       browserHistory.flush();
       for (const timer of awayTimers.values()) clearTimeout(timer);
-      driveLifecycle.abort(new DOMException("Daemon shutting down", "AbortError"));
-      clearInterval(driveAutoTimer);
       clearInterval(routinesTimer);
       clearInterval(socialsTimer);
       clearInterval(personalIndexTimer);
@@ -2643,7 +2422,6 @@ export function createDaemonApp(options: {
       }
       await scheduler.close(new DOMException("Daemon shutting down", "AbortError"));
       await Promise.allSettled(activeTurns);
-      await Promise.allSettled(activeDriveDecisions);
       await mcpReady.catch(() => undefined);
       mcp.stop();
       heartbeat?.stop();

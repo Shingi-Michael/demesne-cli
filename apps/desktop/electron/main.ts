@@ -510,7 +510,7 @@ if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
       const image = await contents.capturePage({ x: left, y: top, width: right - left, height: bottom - top });
       return image.isEmpty() ? null : { data: image.toPNG().toString("base64") };
     }
-    // Settings › General: keeps the Mac from sleeping while a chat or Drive
+    // Settings › General: keeps the Mac from sleeping while a chat or thread
     // works. The display may still sleep.
     if (method === "desktop-awake") {
       const on = (args as Record<string, unknown>).on === true;

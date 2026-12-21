@@ -75,12 +75,6 @@ import {
   type UndoTurnResponse,
   type UpdateSessionRequest,
   type UpdateSessionResponse,
-  type DriveRequest,
-  type DriveResponse,
-  type DriveProgress,
-  parseDriveStreamEvent,
-  parseDriveFacts,
-  DrivePlanningError,
 } from "@demesne/protocol";
 
 /// Typed client for the Demesne daemon.
@@ -133,49 +127,25 @@ export interface HealthResponse {
 
 export class DemesneClient {
   readonly server: string;
-  async driveFacts(sessionId: string, turnId: string | undefined, paths: string[], signal?: AbortSignal): Promise<import("@demesne/protocol").DriveFacts> {
-    try { return parseDriveFacts(await this.request(`/v1/sessions/${sessionId}/drive/facts`, { method: "POST", body: JSON.stringify({turnId,paths}), signal })); }
-    catch(error) { if (error instanceof ApiRequestError && error.status === 404) throw new Error("Drive needs the updated daemon for recorded task facts. Restart the rebuilt daemon after current work finishes."); throw error; }
-  }
   /// How each model has done on this daemon's recorded work.
   async modelScoreboard(options: { days?: number; workspace?: string } = {}): Promise<import("@demesne/protocol").ModelScoreboardResponse> {
     const query = new URLSearchParams({ ...(options.days ? { days: String(options.days) } : {}), ...(options.workspace ? { workspace: options.workspace } : {}) });
     return this.request(`/v1/models/scoreboard${query.size ? `?${query}` : ""}`);
   }
-  /// Drive's Next queue for a workspace: cached unless its signals changed.
-  async driveNext(request: import("@demesne/protocol").DriveNextRequest, signal?: AbortSignal): Promise<import("@demesne/protocol").DriveNextResponse> {
-    try { return await this.request("/v1/drive/next", { method: "POST", body: JSON.stringify(request), signal }); }
-    catch (error) { if (error instanceof ApiRequestError && error.status === 404 && /route|not found/i.test(error.message) && !/workspace/i.test(error.message)) throw new Error("Drive's Next queue needs the updated daemon. Restart it after current work finishes."); throw error; }
-  }
   /// What's broken right now (urgent signals only, no model call).
-  async driveAlerts(request: import("@demesne/protocol").DriveAlertsRequest, signal?: AbortSignal): Promise<import("@demesne/protocol").DriveAlertsResponse> {
-    return this.request("/v1/drive/alerts", { method: "POST", body: JSON.stringify(request), signal });
+  async breakageAlerts(request: import("@demesne/protocol").BreakageAlertsRequest, signal?: AbortSignal): Promise<import("@demesne/protocol").BreakageAlertsResponse> {
+    return this.request("/v1/breakage/alerts", { method: "POST", body: JSON.stringify(request), signal });
   }
-  /// Worktree work for a workspace (breakage fixes, proposals, missions), each in its own git worktree.
-  async driveFixes(workspace: string, signal?: AbortSignal): Promise<import("@demesne/protocol").DriveFixesResponse> {
-    return this.request(`/v1/drive/fixes?workspace=${encodeURIComponent(workspace)}`, { signal });
-  }
-  /// The threads an orchestrator chat started; each merges or discards with driveFixAction.
-  async threads(from: string, signal?: AbortSignal): Promise<import("@demesne/protocol").DriveFixesResponse> {
+  /// The threads an orchestrator chat started; each merges or discards with jobAction.
+  async threads(from: string, signal?: AbortSignal): Promise<import("@demesne/protocol").WorktreeJobsResponse> {
     return this.request(`/v1/threads?from=${encodeURIComponent(from)}`, { signal });
   }
-  async startDriveFix(request: import("@demesne/protocol").DriveFixRequest): Promise<{ fix: import("@demesne/protocol").DriveFix }> {
-    return this.request("/v1/drive/fixes", { method: "POST", body: JSON.stringify(request) });
-  }
   /// What a worktree job changed, file by file, to read before it is merged.
-  async driveFixChanges(id: string, signal?: AbortSignal): Promise<import("@demesne/protocol").DriveFixChangesResponse> {
-    return this.request(`/v1/drive/fixes/${encodeURIComponent(id)}/changes`, { signal });
+  async jobChanges(id: string, signal?: AbortSignal): Promise<import("@demesne/protocol").WorktreeJobChangesResponse> {
+    return this.request(`/v1/jobs/${encodeURIComponent(id)}/changes`, { signal });
   }
-  async driveFixAction(id: string, action: import("@demesne/protocol").DriveFixAction): Promise<{ fix: import("@demesne/protocol").DriveFix }> {
-    return this.request(`/v1/drive/fixes/${encodeURIComponent(id)}/${action}`, { method: "POST" });
-  }
-  /// Away mode: run these proposals one after another, each in its own worktree.
-  async startDriveAway(request: import("@demesne/protocol").DriveAwayRequest): Promise<import("@demesne/protocol").DriveAwayResponse> {
-    return this.request("/v1/drive/away", { method: "POST", body: JSON.stringify(request) });
-  }
-  /// The workspace's latest away run, if any.
-  async driveAway(workspace: string, signal?: AbortSignal): Promise<import("@demesne/protocol").DriveAwayResponse> {
-    return this.request(`/v1/drive/away?workspace=${encodeURIComponent(workspace)}`, { signal });
+  async jobAction(id: string, action: import("@demesne/protocol").WorktreeJobAction): Promise<{ job: import("@demesne/protocol").WorktreeJob }> {
+    return this.request(`/v1/jobs/${encodeURIComponent(id)}/${action}`, { method: "POST" });
   }
   /// How often this project asked for approval this week and the week before.
   async permissionAsks(workspace: string): Promise<import("@demesne/protocol").PermissionAsksResponse> {
@@ -219,13 +189,6 @@ export class DemesneClient {
   /// Your plan's usage windows, for the word under the composer.
   async planLimits(): Promise<import("@demesne/protocol").PlanLimitsResponse> {
     return this.request("/v1/limits");
-  }
-  /// Drive on its own: whether it starts on its own in this project.
-  async driveAuto(workspace: string): Promise<import("@demesne/protocol").DriveAutoResponse> {
-    return this.request(`/v1/drive/auto?workspace=${encodeURIComponent(workspace)}`);
-  }
-  async setDriveAuto(workspace: string, on: boolean): Promise<import("@demesne/protocol").DriveAutoResponse> {
-    return this.request("/v1/drive/auto", { method: "POST", body: JSON.stringify({ workspace, on }) });
   }
   /// Routines: chats that start on their own at their time.
   async routines(): Promise<import("@demesne/protocol").RoutinesResponse> {
@@ -298,33 +261,6 @@ export class DemesneClient {
   }
   async foundryDelete(id: string): Promise<{ deleted: boolean }> {
     return this.request(`/v1/foundry/${encodeURIComponent(id)}`, { method: "DELETE" });
-  }
-  /// Starts nothing more; a run already working finishes.
-  async stopDriveAway(workspace: string): Promise<import("@demesne/protocol").DriveAwayResponse> {
-    return this.request("/v1/drive/away/stop", { method: "POST", body: JSON.stringify({ workspace }) });
-  }
-  /// A Drive mission in a worktree settled: commit what it changed for review.
-  async finishDriveMission(id: string, request: import("@demesne/protocol").DriveFixFinishRequest = {}): Promise<{ fix: import("@demesne/protocol").DriveFix }> {
-    return this.request(`/v1/drive/fixes/${encodeURIComponent(id)}/finish`, { method: "POST", body: JSON.stringify(request) });
-  }
-  async decideDrive(request: DriveRequest, signal?: AbortSignal, progress?: (event: DriveProgress) => void): Promise<DriveResponse> {
-    if (!progress) return this.request("/v1/drive/decide", { method: "POST", body: JSON.stringify(request), signal });
-    const response = await this.fetchImpl(new URL("/v1/drive/decide", this.server), { method: "POST", body: JSON.stringify(request), signal,
-      headers: { ...this.authHeaders(), "Content-Type": "application/json", Accept: "text/event-stream" } });
-    if (!response.ok) {
-      const body: unknown = await response.json();
-      throw new ApiRequestError(parseApiError(body) ?? `Drive request failed with HTTP ${response.status}`, response.status, parseApiErrorCode(body));
-    }
-    // Older daemons return a final JSON response on the same route.
-    if (!response.headers.get("content-type")?.includes("text/event-stream")) return (parseDriveStreamEvent({ type: "result", response: await response.json() }) as { type: "result"; response: DriveResponse }).response;
-    for await (const raw of readServerSentEvents<unknown>(response)) {
-      signal?.throwIfAborted();
-      const event = parseDriveStreamEvent(raw);
-      if (event.type === "error") throw new DrivePlanningError(event.message, event.recovery);
-      if (event.type === "result") return event.response;
-      progress(event);
-    }
-    throw new DrivePlanningError("Drive planning stream ended before a validated decision arrived.", "transient");
   }
   private readonly token?: string;
   private readonly fetchImpl: typeof fetch;
@@ -617,10 +553,6 @@ export class DemesneClient {
     });
   }
 
-  async cancelDriveReview(review: import("@demesne/protocol").DriveReview, signal?: AbortSignal): Promise<boolean> {
-    const result=await this.request<{cancelled:boolean}>("/v1/drive/check-in/cancel",{method:"POST",body:JSON.stringify({sessionId:review.sessionId,turnId:review.turnId,revision:review.revision}),signal});
-    return result.cancelled;
-  }
   async cancelTurn(turnId: string): Promise<CancelTurnResponse> {
     return this.request<CancelTurnResponse>(`/v1/turns/${turnId}/cancel`, {
       method: "POST",

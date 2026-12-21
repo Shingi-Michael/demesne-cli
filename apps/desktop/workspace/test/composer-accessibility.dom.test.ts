@@ -36,7 +36,7 @@ const plainName = x => x.replace(/^\\//, '');
 const act = fn => fn(), cycleMode = () => { modeChanges++; };
 const api = (method, args) => { calls.push([method, args]); };
 const openPage = page => { pageOpen = page; calls.push(['page', page]); };
-const nextSuggestion = () => suggestion, driveSuggestion = () => null;
+const nextSuggestion = () => suggestion;
 const lastPrompt = () => null, inSession = () => true;
 const closeBriefingCard = () => false;
 const habitual = () => false;

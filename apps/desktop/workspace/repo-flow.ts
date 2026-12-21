@@ -4,7 +4,7 @@ import type { RepoFlow, RepoLane, RepoCommit, RepoFile } from "@demesne/protocol
 
 const LEFT = 8, MAIN_Y = 58, STEP = 50, LANE_GAP = 68, LANE_STEP = 36, BEND = 34;
 
-export type FlowTone = "main" | "you" | "drive" | "other";
+export type FlowTone = "main" | "you" | "other";
 export interface FlowPath { d: string; tone: FlowTone; part: "main" | "main-new" | "lane" | "lane-new" | "join"; lane: number }
 export interface FlowNode { x: number; y: number; tone: FlowTone; merge: boolean; fresh: boolean; lane: number; sha: string; subject: string }
 export interface FlowRow { y: number; text: string; after: string | null; tone: FlowTone; lane: number }
@@ -22,7 +22,7 @@ export interface FlowScene {
   commit: RepoCommit | null;
 }
 
-const laneTone = (name: string, you: boolean): FlowTone => you ? "you" : name.startsWith("drive/") ? "drive" : "other";
+const laneTone = (you: boolean): FlowTone => you ? "you" : "other";
 export const laneText = (name: string) => name;
 /// "Foundry assembles a page (#339)" reads "#339 Foundry assembles a page".
 export function commitWords(subject: string) {
@@ -106,7 +106,7 @@ function layout(flow: RepoFlow, settled: boolean, { step, laneStep, bend, laneGa
   for (const commit of after.commits) nodes.push({ x: xOf.get(commit.sha)!, y: MAIN_Y, tone: freshMain.includes(commit) && flow.command === "merge" ? "you" : "main", merge: commit.merge, fresh: !known.has(commit.sha), lane: -1, sha: commit.sha, subject: commit.subject });
   let merged: number | null = null, target: FlowScene["target"] = null;
   lanes.forEach((item, index) => {
-    const ly = rowY.get(index)!, fx = forkX(item.lane), tone = laneTone(item.lane.name, item.lane.name === head || item.merged);
+    const ly = rowY.get(index)!, fx = forkX(item.lane), tone = laneTone(item.lane.name === head || item.merged);
     const firstFresh = item.fresh.indexOf(true);
     const stable = item.isNew ? -1 : firstFresh === -1 ? laneX[index]!.length - 1 : firstFresh - 1;
     const end = stable >= 0 ? laneX[index]![stable]! : fx + bend + 6;
@@ -125,7 +125,7 @@ function layout(flow: RepoFlow, settled: boolean, { step, laneStep, bend, laneGa
   const rows: FlowRow[] = [{ y: MAIN_Y, text: after.main, tone: "main", lane: -1,
     after: freshMain.length ? newest(-1)!.subject : null }];
   order.forEach((index) => {
-    const item = lanes[index]!, tone = laneTone(item.lane.name, item.lane.name === head || item.merged);
+    const item = lanes[index]!, tone = laneTone(item.lane.name === head || item.merged);
     rows.push({ y: rowY.get(index)!, text: laneText(item.lane.name), tone, lane: index,
       after: item.lane.name === head && item.fresh.includes(true) ? newest(index)!.subject : null });
   });

@@ -7,7 +7,7 @@ import { nextSlot, parseRoutine, Routines, whenWords } from "../src/routines.ts"
 
 test("reads when, then what, from one sentence", () => {
   expect(parseRoutine("Every Monday at 9, list the PRs waiting on me")).toEqual({ days: [1], at: "09:00", prompt: "List the PRs waiting on me" });
-  expect(parseRoutine("Weekdays at 8:30 summarize what Drive finished overnight")).toEqual({ days: [1, 2, 3, 4, 5], at: "08:30", prompt: "Summarize what Drive finished overnight" });
+  expect(parseRoutine("Weekdays at 8:30 summarize what finished overnight")).toEqual({ days: [1, 2, 3, 4, 5], at: "08:30", prompt: "Summarize what finished overnight" });
   expect(parseRoutine("Every Monday and Thursday at 5pm, tidy merged branches")).toEqual({ days: [1, 4], at: "17:00", prompt: "Tidy merged branches" });
   expect(parseRoutine("Every morning, read the failing checks")).toEqual({ days: [0, 1, 2, 3, 4, 5, 6], at: "09:00", prompt: "Read the failing checks" });
   expect(parseRoutine("At noon, check the release")).toEqual({ days: [0, 1, 2, 3, 4, 5, 6], at: "12:00", prompt: "Check the release" });

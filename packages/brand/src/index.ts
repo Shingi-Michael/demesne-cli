@@ -28,8 +28,8 @@ export function themeByName(theme: string | Theme | undefined): Theme {
 
 export type SlashCommandId =
   | "new" | "sessions" | "resume" | "rename" | "delete" | "cleanup" | "foundry" | "model" | "subagent" | "export" | "plan"
-  | "status" | "context" | "diff" | "undo" | "compact" | "drive" | "clear" | "help" | "theme" | "themefy" | "providers" | "exit"
-  | `custom:${string}` | `workflow:${string}`;
+  | "status" | "context" | "diff" | "undo" | "compact" | "clear" | "help" | "theme" | "themefy" | "providers" | "exit"
+  | `custom:${string}`;
 export type SlashCommandArgument = "none" | "optional" | "required";
 /// What a command acts on (pass 84): your chat, the last turn, getting work
 /// done, the model, the look, or Demesne itself. The menu draws one heading
@@ -51,7 +51,7 @@ export interface SlashCommand {
   argument: SlashCommandArgument;
   argumentLabel?: string;
   description: string;
-  /// A short tag shown beside the command in menus, e.g. "workflow · 4 steps".
+  /// A short tag shown beside the command in menus.
   detail?: string;
   /// One line about what running it does, shown while it is selected.
   preview?: string;
@@ -72,7 +72,6 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { id: "compact", name: "/compact", aliases: [], argument: "optional", argumentLabel: "instructions", description: "Summarize older context, keeping recent turns", section: "turn" },
   { id: "context", name: "/context", aliases: [], argument: "none", description: "What the context holds", section: "turn" },
   { id: "plan", name: "/plan", aliases: [], argument: "required", argumentLabel: "prompt", description: "Draft a read-only plan before changing anything", section: "work" },
-  { id: "drive", name: "/drive", aliases: [], argument: "optional", argumentLabel: "mission|pause|resume|stop", description: "Give Agent Drive a mission or open its panel", section: "work" },
   { id: "model", name: "/model", aliases: [], argument: "optional", argumentLabel: "id", description: "Switch the active model", section: "model" },
   { id: "subagent", name: "/subagent", aliases: [], argument: "optional", argumentLabel: "model", description: "Choose the model sub-agents run on", section: "model" },
   { id: "providers", name: "/providers", aliases: ["/login", "/logout"], argument: "none", description: "Sign in to or out of model providers", section: "model" },

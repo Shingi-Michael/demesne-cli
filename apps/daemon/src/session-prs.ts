@@ -1,6 +1,6 @@
 import { type SessionPullRequest, pullRequestFromGh } from "@demesne/protocol";
 import { homedir } from "node:os";
-import { run } from "./drive-signals.ts";
+import { run } from "./breakage-signals.ts";
 
 /// Its pull request on the row (pass 76 D): the daemon asks gh about the
 /// pull requests chats opened, now and then. An open one is looked at again

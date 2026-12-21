@@ -10,7 +10,6 @@ The [config loader](../packages/config/src/index.ts) merges defaults, user TOML,
 | --- | --- |
 | Desktop host | User + project + environment |
 | Production daemon | User + environment (`includeProject: false`) |
-| Drive controller | Client-loaded `[drive]` limits when starting a new mission |
 | Workspace instructions | `DEMESNE.md` or `AGENTS.md`, read for the coding turn |
 
 The user file is `~/.demesne/config.toml`, or `DEMESNE_CONFIG_FILE`. The project file is `<workspace>/.demesne/config.toml`. The loader can parse provider fields in project config, but the daemon does **not** apply them to its machine-wide runtime. Put provider, MCP, image, agent-execution and daemon settings in the user file. The daemon's `/v1/status` is authoritative for active model capacity.
@@ -47,7 +46,7 @@ allow = []
 
 A configured model needs a context capacity and output allowance, either explicitly or through a supported runtime profile. The output allowance must be smaller than the context. These are operational limits, not a claim about the model's theoretical maximum.
 
-`daemon.auto_start` is `prompt`, `always`, or `never`. The desktop app starts its bundled daemon when it can't reach one, unless this is `never` (`prompt` and `always` both start it); if the daemon stops later, the app starts it once more. The daemon outlives the window (so Drive and chats keep going), so after an update the one still listening can be an older build: each build carries an id (commit and build time, in `/healthz` as `build`, shown to requests that carry the daemon token), and when the app finds a daemon from a different build it restarts it from its bundled daemon as soon as nothing is working, never cutting off a turn or Drive (Settings says a newer daemon is waiting meanwhile). A daemon run from source, or managed by a scheduled task, is left alone. With `never`, the window offers **Start daemon** when offline. A `daemon.managed` file in the data directory (the assistant's Windows installer writes one naming its scheduled task) overrides all three: the window waits for that daemon and says who runs it, and **Start daemon** points there too. The daemon binds only to loopback. A client `server` override does not make the daemon a remotely exposed service. To use a daemon on another computer, publish it over a private network (Tailscale Serve) and give the window its `https://` address as `server`, with that daemon's token in `<data_dir>/remote-daemons/<host>_<port>.token`; see [use it from anywhere](assistant.md#step-5-use-it-from-anywhere).
+`daemon.auto_start` is `prompt`, `always`, or `never`. The desktop app starts its bundled daemon when it can't reach one, unless this is `never` (`prompt` and `always` both start it); if the daemon stops later, the app starts it once more. The daemon outlives the window (so chats and threads keep going), so after an update the one still listening can be an older build: each build carries an id (commit and build time, in `/healthz` as `build`, shown to requests that carry the daemon token), and when the app finds a daemon from a different build it restarts it from its bundled daemon as soon as nothing is working, never cutting off a turn (Settings says a newer daemon is waiting meanwhile). A daemon run from source, or managed by a scheduled task, is left alone. With `never`, the window offers **Start daemon** when offline. A `daemon.managed` file in the data directory (the assistant's Windows installer writes one naming its scheduled task) overrides all three: the window waits for that daemon and says who runs it, and **Start daemon** points there too. The daemon binds only to loopback. A client `server` override does not make the daemon a remotely exposed service. To use a daemon on another computer, publish it over a private network (Tailscale Serve) and give the window its `https://` address as `server`, with that daemon's token in `<data_dir>/remote-daemons/<host>_<port>.token`; see [use it from anywhere](assistant.md#step-5-use-it-from-anywhere).
 
 ## Connect an OpenAI API key from the desktop
 
@@ -161,15 +160,12 @@ Benchmarks say little about how a model does on your projects, so demesne keeps 
 - **Tool calls ok:** its tool calls that didn't end in an error.
 - **Speed:** median tokens per second after the first token, and median wait for the first token. Replies under 16 tokens aren't timed.
 - **Checks passing:** of the turns that ran a check (tests, typecheck, lint), how many ended on a passing one.
-- **Drive runs kept:** of the Drive proposals it ran, how many you applied or opened as a PR.
 
 A turn belongs to the model that answered its first request. Models on providers at loopback, private or Tailscale addresses are marked local. Everything comes from the daemon's own records; nothing is sent anywhere.
 
-## Agent and Drive limits
+## Agent limits
 
-`[agent] max_model_rounds` and `max_tool_calls` default to 64 and 256. A final status round reports incomplete work when the allowance is spent. Subagents have separate fixed research limits documented in [subagents](subagents.md#limits).
-
-`[drive]` controls new missions. See [Drive limits](agent-drive.md#mission-limits) for all fields and defaults. Existing saved missions keep their original limits. A provider output limit, a Drive token budget, and a server reasoning budget are separate controls.
+`[agent] max_model_rounds` and `max_tool_calls` default to 64 and 256. A final status round reports incomplete work when the allowance is spent. Subagents have separate fixed research limits documented in [subagents](subagents.md#limits). A provider output limit and a server reasoning budget are separate controls. A legacy `[drive]` table in an old config is accepted and ignored.
 
 ## Assistant folders
 

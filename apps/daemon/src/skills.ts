@@ -1,8 +1,8 @@
 /// Skills for the model (pass 118): the one-liners in the system prompt and
 /// the use_skill tool. Loading skills is shared with the desktop's Customize
-/// page (@demesne/drive/skills.ts).
+/// page (@demesne/skills/skills.ts).
 import { homedir } from "node:os";
-import { loadSkills, missingPaths, noteSkillUse, type Skill } from "@demesne/drive/skills.ts";
+import { loadSkills, missingPaths, noteSkillUse, type Skill } from "@demesne/skills/skills.ts";
 import type { AgentTool, ToolContext } from "./tools.ts";
 
 export { loadSkills };

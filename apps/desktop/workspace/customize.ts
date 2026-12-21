@@ -1,14 +1,13 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { loadWorkflows } from "@demesne/drive/workflows.ts";
-import { loadSkills, missingPaths, skillUses } from "@demesne/drive/skills.ts";
+import { loadSkills, missingPaths, skillUses } from "@demesne/skills/skills.ts";
 import { loadCustomCommands } from "./custom-commands.ts";
 
 /// Customize: everything that shapes how Demesne works in a project, in one
 /// page. The files stay where they are (the project's instructions file and
-/// its `.demesne/commands` and `.demesne/workflows`, and yours under
-/// `~/.demesne`); the page lists them and edits them in place.
+/// its `.demesne/commands`, and yours under `~/.demesne`); the page lists
+/// them and edits them in place.
 
 export const INSTRUCTION_NAMES = ["DEMESNE.md", "AGENTS.md"] as const;
 
@@ -21,7 +20,6 @@ export interface CustomizeView {
   /// The instructions file the model reads, or where a new one would go.
   instructions: { path: string; name: string; exists: boolean; lines: number; first: string } | null;
   commands: CustomizeFile[];
-  workflows: CustomizeFile[];
   skills: CustomizeSkill[];
 }
 
@@ -37,20 +35,19 @@ export function customizeView(root: string | null, home = homedir()): CustomizeV
     try { if (found) text = readFileSync(found, "utf8"); } catch { /* unreadable reads as empty */ }
     instructions = { path, name: basename(path), exists: Boolean(found), lines: text ? text.split("\n").length : 0, first: firstLine(text) };
   }
-  let commands: CustomizeFile[] = [], workflows: CustomizeFile[] = [];
+  let commands: CustomizeFile[] = [];
   try { commands = loadCustomCommands(root ?? undefined, home).map((custom) => ({ name: custom.command.name.replace(/^\//, ""), description: custom.command.description, path: custom.source, mine: mine(custom.source) })); } catch { /* none */ }
-  try { workflows = loadWorkflows(root ?? undefined, home).map((workflow) => ({ name: workflow.name, description: workflow.description, path: workflow.source, mine: mine(workflow.source), steps: workflow.steps.length, checks: workflow.steps.filter((step) => step.check).length })); } catch { /* none */ }
   let skills: CustomizeSkill[] = [];
   try {
     const uses = skillUses(home);
     skills = loadSkills(root, home).map((skill) => ({ name: skill.name, description: skill.description, path: skill.path, mine: skill.mine,
       uses: uses[skill.path]?.count ?? 0, last: uses[skill.path]?.last ?? null, missing: missingPaths(skill, root) }));
   } catch { /* none */ }
-  return { root, instructions, commands, workflows, skills };
+  return { root, instructions, commands, skills };
 }
 
 /// Only these files can be read or written from the page: the project's
-/// instructions, and command and workflow files, the project's or yours.
+/// instructions, and command files, the project's or yours.
 export function customizable(path: string, root: string | null, home = homedir()): boolean {
   const absolute = resolve(path);
   if (!absolute.endsWith(".md")) return false;
@@ -69,7 +66,7 @@ export function customizable(path: string, root: string | null, home = homedir()
     try { if (lstatSync(folder).isSymbolicLink()) return false; } catch { /* a new skill */ }
     return skills.some((parent) => [parent, real(parent)].some((base) => { const rel = relative(base, folder); return Boolean(rel) && !rel.startsWith("..") && !rel.includes(sep) && !isAbsolute(rel); }));
   }
-  const folders = [join(home, ".demesne", "commands"), join(home, ".demesne", "workflows"), ...(root ? [join(root, ".demesne", "commands"), join(root, ".demesne", "workflows")] : [])];
+  const folders = [join(home, ".demesne", "commands"), ...(root ? [join(root, ".demesne", "commands")] : [])];
   return folders.some((folder) => inside(folder) || inside(real(folder)));
 }
 
@@ -85,9 +82,9 @@ export function writeCustomizable(path: string, text: string, root: string | nul
   writeFileSync(path, text.endsWith("\n") ? text : `${text}\n`);
 }
 
-/// A new command or workflow file in the project (or yours, without one),
+/// A new command file in the project (or yours, without one),
 /// started with a line saying what goes where.
-export function newCustomizable(kind: "command" | "workflow" | "skill", name: string, root: string | null, home = homedir()) {
+export function newCustomizable(kind: "command" | "skill", name: string, root: string | null, home = homedir()) {
   const slug = name.trim().replace(/^\//, "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("Name it with letters, numbers and dashes, like ship-it");
   if (kind === "skill") {
@@ -96,10 +93,8 @@ export function newCustomizable(kind: "command" | "workflow" | "skill", name: st
     writeCustomizable(path, `---\nname: ${slug}\ndescription: Use when …, in one line\n---\n1. The first step.\n2. The next one.\n`, root, home);
     return path;
   }
-  const path = join(root ?? home, ".demesne", kind === "command" ? "commands" : "workflows", `${slug}.md`);
+  const path = join(root ?? home, ".demesne", "commands", `${slug}.md`);
   if (existsSync(path)) throw new Error(`/${slug} already exists`);
-  writeCustomizable(path, kind === "command"
-    ? "---\ndescription: What /" + slug + " does, in a few words\n---\nWhat to ask, as if you typed it. $ARGUMENTS is what follows the command.\n"
-    : "---\ndescription: What /" + slug + " does, in a few words\n---\n## First step\nWhat the coder does in this step.\ncheck: bun test\n\n## Second step\nWhat comes next.\n", root, home);
+  writeCustomizable(path, "---\ndescription: What /" + slug + " does, in a few words\n---\nWhat to ask, as if you typed it. $ARGUMENTS is what follows the command.\n", root, home);
   return path;
 }

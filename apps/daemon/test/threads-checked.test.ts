@@ -3,9 +3,9 @@ import { withoutNotes } from "../src/chat-notes.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseThreadReport, type DriveFix } from "@demesne/protocol";
+import { parseThreadReport, type WorktreeJob } from "@demesne/protocol";
 import { createDaemonApp } from "../src/app.ts";
-import { parseChanges, threadIssues } from "../src/drive-fixes.ts";
+import { parseChanges, threadIssues } from "../src/worktree-jobs.ts";
 import { overlappingClaims } from "../src/threads.ts";
 import type { TurnProcessor } from "../src/processor.ts";
 
@@ -87,7 +87,7 @@ test("a thread that strays outside its files is sent back once, then reports wha
     await until(async () => reports.length === 1);
     expect(sentBack).toHaveLength(1);
     expect(sentBack[0]).toContain("outside its claim (src/b.ts)");
-    const [fix] = (await call(`/v1/threads?from=${session.id}`)).body.fixes as DriveFix[];
+    const [fix] = (await call(`/v1/threads?from=${session.id}`)).body.jobs as WorktreeJob[];
     expect(fix!.status).toBe("ready");
     // It put b back, so nothing is off, but it ran no checks: not "checked".
     expect(fix!.review).toEqual({ sentBack: 1, note: "no checks ran" });
@@ -123,23 +123,23 @@ test("a thread can wait for another: it starts on that branch, and merges after 
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "split it", permissionMode: "ask" }) });
-    let threads: DriveFix[] = [];
-    await until(async () => (threads = (await call(`/v1/threads?from=${session.id}`)).body.fixes).length === 2);
+    let threads: WorktreeJob[] = [];
+    await until(async () => (threads = (await call(`/v1/threads?from=${session.id}`)).body.jobs).length === 2);
     // The second waits: no chat, no worktree yet.
     expect(threads[1]!.status).toBe("starting");
     expect(threads[1]!.sessionId).toBeNull();
     expect(threads[1]!.thread?.after).toBe(threads[0]!.id);
     release();
-    await until(async () => (threads = (await call(`/v1/threads?from=${session.id}`)).body.fixes).every((fix: DriveFix) => fix.status === "ready") && reports.length === 2);
+    await until(async () => (threads = (await call(`/v1/threads?from=${session.id}`)).body.jobs).every((fix: WorktreeJob) => fix.status === "ready") && reports.length === 2);
     const wired = readFileSync(join(threads[1]!.path, "src", "a.ts"), "utf8");
     expect(wired).toContain("wired");
     expect(parseThreadReport(reports[1]!)!.after).toBe("Add the endpoint");
     // It merges after the one it was built on, and carries only its own work.
-    const early = await call(`/v1/drive/fixes/${threads[1]!.id}/apply`, { method: "POST" });
+    const early = await call(`/v1/jobs/${threads[1]!.id}/apply`, { method: "POST" });
     expect(early.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(early.body)).toContain("Merge \\\"Add the endpoint\\\" first");
-    expect((await call(`/v1/drive/fixes/${threads[0]!.id}/apply`, { method: "POST" })).body.fix.status).toBe("applied");
-    expect((await call(`/v1/drive/fixes/${threads[1]!.id}/apply`, { method: "POST" })).body.fix.status).toBe("applied");
+    expect((await call(`/v1/jobs/${threads[0]!.id}/apply`, { method: "POST" })).body.job.status).toBe("applied");
+    expect((await call(`/v1/jobs/${threads[1]!.id}/apply`, { method: "POST" })).body.job.status).toBe("applied");
     expect(readFileSync(join(workspace, "src", "a.ts"), "utf8")).toBe("export const a = 2;\nexport const wired = true;\n");
   } finally { await close(); }
 }, 30_000);
@@ -161,23 +161,23 @@ test("a thread that no longer merges settles the conflict itself, then merges", 
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "split it", permissionMode: "ask" }) });
-    let fix: DriveFix | undefined;
-    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.fixes[0])?.status === "ready");
+    let fix: WorktreeJob | undefined;
+    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.jobs[0])?.status === "ready");
     // What it changed, for the open line in the threads ribbon (pass 232).
-    const changes = (await call(`/v1/drive/fixes/${fix!.id}/changes`)).body;
+    const changes = (await call(`/v1/jobs/${fix!.id}/changes`)).body;
     expect(changes.more).toBe(0);
     expect(changes.files.map((file: { path: string; additions: number; deletions: number }) => [file.path, file.additions, file.deletions])).toEqual([["src/a.ts", 1, 1]]);
     expect(changes.files[0].patch).toContain("-export const a = 1;\n+export const a = 2;");
-    expect((await call("/v1/drive/fixes/nope/changes")).status).toBe(404);
+    expect((await call("/v1/jobs/nope/changes")).status).toBe(404);
     // Meanwhile your branch changed the same line.
     writeFileSync(join(workspace, "src", "a.ts"), "export const a = 1;\nexport const yours = true;\n");
     git(workspace, "commit", "-qam", "yours");
-    const merging = await call(`/v1/drive/fixes/${fix!.id}/apply`, { method: "POST" });
-    expect(merging.body.fix.status).toBe("running");
-    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.fixes[0])?.status === "ready");
+    const merging = await call(`/v1/jobs/${fix!.id}/apply`, { method: "POST" });
+    expect(merging.body.job.status).toBe("running");
+    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.jobs[0])?.status === "ready");
     expect(fixing[0]).toContain("conflict markers");
     expect(fixing[0]).toContain("src/a.ts");
-    expect((await call(`/v1/drive/fixes/${fix!.id}/apply`, { method: "POST" })).body.fix.status).toBe("applied");
+    expect((await call(`/v1/jobs/${fix!.id}/apply`, { method: "POST" })).body.job.status).toBe("applied");
     expect(readFileSync(join(workspace, "src", "a.ts"), "utf8")).toBe("export const a = 2;\nexport const yours = true;\n");
   } finally { await close(); }
 }, 30_000);
@@ -227,15 +227,15 @@ test("pass 232: a thread may ask the person; it waits, and goes on with the answ
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "split it", permissionMode: "ask" }) });
-    let fix: DriveFix | undefined;
+    let fix: WorktreeJob | undefined;
     // The ribbon's line turns amber: the thread waits on you.
-    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.fixes[0])?.waiting === true);
+    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.jobs[0])?.waiting === true);
     expect(offered).toBe(true);
     expect(fix!.status).toBe("running");
     const [question] = (await call(`/v1/sessions/${fix!.sessionId}`)).body.pendingQuestions;
     expect(question.questions[0].question).toBe("Two or three?");
     expect((await call(`/v1/questions/${question.id}`, { method: "POST", body: JSON.stringify({ answers: [{ answer: "Two", source: "suggestion" }] }) })).status).toBe(202);
-    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.fixes[0])?.status === "ready");
+    await until(async () => (fix = (await call(`/v1/threads?from=${session.id}`)).body.jobs[0])?.status === "ready");
     expect(answer).toContain("Two");
     expect(fix!.waiting).toBeUndefined();
   } finally { await close(); }

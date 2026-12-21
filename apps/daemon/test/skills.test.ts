@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSkills, skillsGuidance, useSkillTool } from "../src/skills.ts";
-import { parseSkill } from "@demesne/drive/skills.ts";
+import { parseSkill } from "@demesne/skills/skills.ts";
 import { agentSystemPrompt } from "../src/engine.ts";
 
 function setup() {

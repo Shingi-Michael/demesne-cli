@@ -3,7 +3,7 @@ import { withoutNotes } from "../src/chat-notes.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseThreadReport, type DriveFix } from "@demesne/protocol";
+import { parseThreadReport, type WorktreeJob } from "@demesne/protocol";
 import { createDaemonApp } from "../src/app.ts";
 import { overlappingClaims } from "../src/threads.ts";
 import type { TurnProcessor } from "../src/processor.ts";
@@ -71,9 +71,9 @@ test("an orchestrator chat splits work into threads that run side by side, repor
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "split it", permissionMode: "ask" }) });
-    let threads: DriveFix[] = [];
+    let threads: WorktreeJob[] = [];
     for (let i = 0; i < 400 && (threads.length < 2 || threads.some((fix) => fix.status !== "ready") || reports.length < 2); i++) {
-      threads = (await call(`/v1/threads?from=${session.id}`)).body.fixes;
+      threads = (await call(`/v1/threads?from=${session.id}`)).body.jobs;
       await Bun.sleep(25);
     }
     expect(threads.map((fix) => [fix.title, fix.status, fix.thread?.files])).toEqual([["Bump a", "ready", ["src/a.ts"]], ["Bump b", "ready", ["src/b.ts"]]]);
@@ -81,8 +81,6 @@ test("an orchestrator chat splits work into threads that run side by side, repor
     // A thread doesn't start threads of its own (nor see Heartbeat).
     expect(threadTools.length).toBe(2);
     for (const names of threadTools) { expect(names).toContain("write_file"); expect(names).not.toContain("start_threads"); }
-    // Drive's own list doesn't show them.
-    expect((await call(`/v1/drive/fixes?workspace=${encodeURIComponent(workspace)}`)).body.fixes).toEqual([]);
     // Each reported back to the orchestrator; the last one says none are left.
     const parsed = reports.map((report) => parseThreadReport(report)!);
     expect(parsed.map((report) => report.status)).toEqual(["ready", "ready"]);
@@ -105,12 +103,12 @@ test("an orchestrator chat splits work into threads that run side by side, repor
     // Nothing reached the checkout until the person merges.
     expect(readFileSync(join(workspace, "src", "a.ts"), "utf8")).toBe("export const a = 1;\n");
     // A thread that was back went back to work, and is checked and back again.
-    for (let i = 0; i < 400 && (await call(`/v1/threads?from=${session.id}`)).body.fixes.some((fix: DriveFix) => fix.status !== "ready"); i++) await Bun.sleep(25);
-    for (const fix of threads) expect((await call(`/v1/drive/fixes/${fix.id}/apply`, { method: "POST" })).body.fix.status).toBe("applied");
+    for (let i = 0; i < 400 && (await call(`/v1/threads?from=${session.id}`)).body.jobs.some((fix: WorktreeJob) => fix.status !== "ready"); i++) await Bun.sleep(25);
+    for (const fix of threads) expect((await call(`/v1/jobs/${fix.id}/apply`, { method: "POST" })).body.job.status).toBe("applied");
     expect(readFileSync(join(workspace, "src", "a.ts"), "utf8")).toBe("export const a = 3;\n");
     expect(readFileSync(join(workspace, "src", "b.ts"), "utf8")).toBe("export const b = 2;\n");
     // A merged thread can be deleted: it leaves the list, its merge stays.
-    expect((await call(`/v1/drive/fixes/${threads[0]!.id}/discard`, { method: "POST" })).body.fix.status).toBe("discarded");
+    expect((await call(`/v1/jobs/${threads[0]!.id}/discard`, { method: "POST" })).body.job.status).toBe("discarded");
     expect(readFileSync(join(workspace, "src", "a.ts"), "utf8")).toBe("export const a = 3;\n");
   } finally {
     server.stop(true);

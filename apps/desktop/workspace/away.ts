@@ -1,6 +1,5 @@
 import type { PendingPermissionSnapshot, QuestionState, Turn } from "@demesne/protocol";
 import { isMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
-import { isDriveReport } from "../../../packages/protocol/src/drive-report.ts";
 
 /// Home's paragraph: what happened while you were away, written from the
 /// app's own state (no model), at most three sentences, what needs you first.
@@ -40,7 +39,7 @@ export function waitingAsk(pending: PendingPermissionSnapshot[], questions: Ques
 export function lastPrompt(turns: readonly { content: string; fromDrive?: boolean; kind?: string }[]): string {
   for (let index = turns.length - 1; index >= 0; index--) {
     const turn = turns[index]!;
-    if (turn.fromDrive || turn.kind || isMailTurn(turn.content) || isDriveReport(turn.content)) continue;
+    if (turn.fromDrive || turn.kind || isMailTurn(turn.content)) continue;
     if (turn.content.trim()) return turn.content;
   }
   return "";
@@ -75,22 +74,16 @@ export interface AwayInput {
   now: number;
   /// When the window was last in front of you; null the first time.
   leftAt: number | null;
-  /// Drive's finished branches waiting for a decision.
-  branches: { title: string; status: "ready" | "failed"; finishedAt: string | null; failedCheck?: string; unchanged?: boolean }[];
-  /// Drive working now, on its own branch.
-  running: { title: string; steps: number } | null;
   /// This project's other chats that wait on you.
   waiting: { sessionId: string; title: string; ask: AwayAsk | null }[];
   /// This project's other chats still working.
   busy: { sessionId: string; title: string }[];
   /// Routines that ran since you left.
   routines: { title: string; at: string; sessionId: string }[];
-  /// Drive's ideas, when nothing else fills the paragraph.
-  ideas: number;
   /// How often it asked you, this week and last.
   asks: { thisWeek: number; lastWeek: number } | null;
   /// What is unfolded under the paragraph.
-  shown: { branches: boolean; drive: boolean; ideas: boolean; ask: string | null };
+  shown: { ask: string | null };
 }
 
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
@@ -119,26 +112,7 @@ export function awaySentences(input: AwayInput): AwayPart[][] {
     } else if (input.waiting.length === 2) sentences.push([link(first), " and ", link(input.waiting[1]!), " are waiting on you."]);
     else sentences.push([link(first), ` and ${count(input.waiting.length - 1, "other chat")} are waiting on you.`]);
   }
-  // Drive's finished branches: what passed, what failed.
-  if (input.branches.length) {
-    const fresh = since && input.branches.some((branch) => branch.finishedAt && Date.parse(branch.finishedAt) > input.leftAt!);
-    const toggle = (text: string, tone?: AwayLink["tone"]): AwayLink => ({ text, action: "review-open", ...(tone ? { tone } : {}), open: input.shown.branches });
-    const outcome = (branch: AwayInput["branches"][number]): AwayPart[] => branch.status === "failed"
-      ? [{ name: branch.title }, " ", toggle(branch.unchanged ? "changed nothing" : "couldn't finish", branch.unchanged ? undefined : "bad")]
-      : branch.failedCheck ? [{ name: branch.title }, " ", toggle("failed a check", "bad"), " (", { code: branch.failedCheck }, ")"]
-      : [{ name: branch.title }, " passed its checks"];
-    const head: AwayPart[] = [fresh ? `Since you left ${since}, ` : "", toggle(`Drive finished ${count(input.branches.length, "branch", "branches")}`)];
-    if (input.branches.length <= 2) {
-      const [a, b] = input.branches;
-      sentences.push(capital([...head, ": ", ...outcome(a!), ...(b ? [", ", ...outcome(b)] : []), "."].filter((part) => part !== "")));
-    } else {
-      const bad = input.branches.filter((branch) => (branch.status === "failed" && !branch.unchanged) || branch.failedCheck).length;
-      sentences.push(capital([...head, ...(bad ? ["; ", toggle(`${NUMBERS[bad] ?? bad} didn't pass`, "bad")] : []), "."].filter((part) => part !== "")));
-    }
-  }
   // Going on now.
-  if (input.running)
-    sentences.push([{ text: "Drive is working", action: "drive-show", tone: "live", open: input.shown.drive }, " on ", { name: input.running.title }, input.running.steps ? `, ${count(input.running.steps, "step")} in.` : "."]);
   if (input.busy.length && !input.waiting.length) {
     const [a, b] = input.busy;
     const open = (chat: { sessionId: string; title: string }): AwayLink => ({ text: chat.title, action: "select-session", args: { id: chat.sessionId } });
@@ -151,13 +125,11 @@ export function awaySentences(input: AwayInput): AwayPart[][] {
     sentences.push(["Your ", { text: routine.title, action: "select-session", args: { id: routine.sessionId } }, ` ran ${sinceWords(Date.parse(routine.at), input.now)}.`]);
   const urgent = sentences.length;
   // Nothing waits on you, said when work is going on.
-  if (!input.waiting.length && (input.running || input.busy.length)) sentences.push(["Nothing waits on you."]);
+  if (!input.waiting.length && input.busy.length) sentences.push(["Nothing waits on you."]);
   if (!urgent) {
     sentences.push([since ? `Nothing has moved since you left ${since}.` : "Nothing waits on you."]);
-    if (input.ideas) sentences.push(["Drive has ", { text: count(input.ideas, "idea"), action: "ideas-show", open: input.shown.ideas }, " for this project."]);
     return sentences.slice(0, 3);
   }
-  if (input.ideas) sentences.push(["Drive has ", { text: count(input.ideas, "idea"), action: "ideas-show", open: input.shown.ideas }, "."]);
   if (input.asks && input.asks.lastWeek > 0) {
     const { thisWeek, lastWeek } = input.asks;
     sentences.push([`It asked you ${thisWeek === 1 ? "once" : thisWeek === 2 ? "twice" : `${thisWeek} times`} this week, ${thisWeek === lastWeek ? "the same as last week" : `${thisWeek < lastWeek ? "down" : "up"} from ${lastWeek}`}.`]);

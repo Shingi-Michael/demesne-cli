@@ -26,9 +26,9 @@ describe("built-in tools", () => {
       .toContain("use one initial tool round");
     expect(turnToolGuidance("summarize this project and count its lines")).toBeNull();
     expect(turnToolGuidance("summarize this repository and fix the failing tests")).toBeNull();
-    // Drive's real request: asking for sub-agents keeps every tool, subagent included.
-    const drive = "Use subagents to read files in the current workspace. First identify available project files, then delegate distinct files or small groups to subagents for read-only inspection. Have them report the paths actually read and concise findings; summarize those results.";
-    expect(turnToolGuidance(drive)).toBeNull();
+    // A real request: asking for sub-agents keeps every tool, subagent included.
+    const asked = "Use subagents to read files in the current workspace. First identify available project files, then delegate distinct files or small groups to subagents for read-only inspection. Have them report the paths actually read and concise findings; summarize those results.";
+    expect(turnToolGuidance(asked)).toBeNull();
     expect(turnToolGuidance("send a sub-agent to give me an overview of this project")).toBeNull();
   });
 

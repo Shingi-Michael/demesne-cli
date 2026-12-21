@@ -1,5 +1,5 @@
 import type { DemesneClient } from "@demesne/client";
-import type { DriveFix, DriveFixChange, EventEnvelope, SessionStateResponse } from "@demesne/protocol";
+import type { WorktreeJob, WorktreeJobChange, EventEnvelope, SessionStateResponse } from "@demesne/protocol";
 import { replaySession } from "@demesne/workbench/history.ts";
 import { WorkspaceSession } from "./session-model.ts";
 
@@ -12,7 +12,7 @@ import { WorkspaceSession } from "./session-model.ts";
 export interface ThreadsState {
   /// The orchestrator chat these belong to.
   from: string | null;
-  list: DriveFix[];
+  list: WorktreeJob[];
   /// The thread whose line is open in the ribbon, by its job id.
   open: string | null;
   /// "merge" while Merge all works through the list, or a thread's id.
@@ -56,7 +56,7 @@ export class ThreadWatch {
   /// The followed threads' chats, by chat id: the open line's, and the first thread that waits on you.
   private readonly follows = new Map<string, Follow>();
   /// What the open line's thread changed, once it is back.
-  private changes: { id: string; at: string | null; files: DriveFixChange[]; more: number } | null = null;
+  private changes: { id: string; at: string | null; files: WorktreeJobChange[]; more: number } | null = null;
   private changesFor = "";
   private timer: ReturnType<typeof setTimeout> | null = null;
   private unsupported = false;
@@ -85,7 +85,7 @@ export class ThreadWatch {
     const from = this.state.from;
     if (!from || this.unsupported) return;
     try {
-      const { fixes } = await this.options.client().threads(from);
+      const { jobs: fixes } = await this.options.client().threads(from);
       if (this.state.from !== from) return;
       const list = fixes.filter((fix) => OPEN.has(fix.status) || fix.status === "applied");
       if (JSON.stringify(list) !== JSON.stringify(this.state.list)) { this.state.list = list; this.options.publish(); }
@@ -139,7 +139,7 @@ export class ThreadWatch {
     if (this.changesFor === key) return;
     this.changesFor = key;
     try {
-      const { files, more } = await this.options.client().driveFixChanges(fix.id);
+      const { files, more } = await this.options.client().jobChanges(fix.id);
       if (this.changesFor !== key) return;
       this.changes = { id: fix.id, at: fix.finishedAt, files, more };
       this.options.publish();
@@ -228,7 +228,7 @@ export class ThreadWatch {
     const fix = this.fix(id);
     if (fix?.status !== "ready") throw new Error("That thread isn't ready to merge.");
     await this.act(id, async () => {
-      await this.options.client().driveFixAction(fix.id, "apply");
+      await this.options.client().jobAction(fix.id, "apply");
       this.state.message = { text: `Merged ${fix.title} onto your branch.`, tone: "ok" };
       this.options.merged();
     });
@@ -240,7 +240,7 @@ export class ThreadWatch {
     const fix = this.fix(id);
     if (!fix) return;
     await this.act(id, async () => {
-      await this.options.client().driveFixAction(fix.id, "discard");
+      await this.options.client().jobAction(fix.id, "discard");
       this.state.message = { text: fix.status === "applied" ? `Deleted ${fix.title}. Its merge stays on your branch.` : fix.thread?.proposed ? `Deleted ${fix.title}. It had not started.` : `Deleted ${fix.title}: its worktree and branch are gone.`, tone: "ok" };
       this.state.list = this.state.list.filter((item) => item.id !== id);
       if (this.state.open === id) this.state.open = null;
@@ -251,7 +251,7 @@ export class ThreadWatch {
   async startThread(id: string) {
     const fix = this.fix(id);
     if (!fix?.thread?.proposed) throw new Error("That thread has already started.");
-    await this.act(id, async () => { await this.options.client().driveFixAction(fix.id, "start"); });
+    await this.act(id, async () => { await this.options.client().jobAction(fix.id, "start"); });
   }
 
   /// Start all: every proposed thread in the order it was listed, so one
@@ -259,7 +259,7 @@ export class ThreadWatch {
   async startAll() {
     const proposed = this.state.list.filter((fix) => fix.thread?.proposed && fix.status === "starting");
     if (!proposed.length) throw new Error("No thread waits for Start.");
-    await this.act("start", async () => { for (const fix of proposed) await this.options.client().driveFixAction(fix.id, "start"); });
+    await this.act("start", async () => { for (const fix of proposed) await this.options.client().jobAction(fix.id, "start"); });
   }
 
   /// Try again: a stopped thread goes back to work, in its own chat and
@@ -267,7 +267,7 @@ export class ThreadWatch {
   async retryThread(id: string) {
     const fix = this.fix(id);
     if (fix?.status !== "failed") throw new Error("Only a thread that stopped can be tried again.");
-    await this.act(id, async () => { await this.options.client().driveFixAction(fix.id, "retry"); });
+    await this.act(id, async () => { await this.options.client().jobAction(fix.id, "retry"); });
   }
 
   /// Merge all: each ready thread onto your branch, oldest first, stopping
@@ -278,7 +278,7 @@ export class ThreadWatch {
     await this.act("merge", async () => {
       const merged: string[] = [];
       try {
-        for (const fix of ready) { await this.options.client().driveFixAction(fix.id, "apply"); merged.push(fix.title); }
+        for (const fix of ready) { await this.options.client().jobAction(fix.id, "apply"); merged.push(fix.title); }
         this.state.message = { text: `Merged ${merged.length === 1 ? merged[0] : `all ${merged.length}`} onto your branch.`, tone: "ok" };
       } finally { if (merged.length) this.options.merged(); }
     });

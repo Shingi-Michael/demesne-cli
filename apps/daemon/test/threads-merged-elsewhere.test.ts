@@ -3,9 +3,9 @@ import { withoutNotes } from "../src/chat-notes.ts";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DriveFix } from "@demesne/protocol";
+import type { WorktreeJob } from "@demesne/protocol";
 import { createDaemonApp } from "../src/app.ts";
-import { DriveFixes, type FixHost } from "../src/drive-fixes.ts";
+import { WorktreeJobs, type FixHost } from "../src/worktree-jobs.ts";
 import type { TurnProcessor } from "../src/processor.ts";
 
 // A ready thread whose work was merged outside Demesne stops offering Merge.
@@ -48,7 +48,7 @@ test("a thread merged or squashed onto your branch by hand turns Merged; one tha
     const { session } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "split it", permissionMode: "ask" }) });
     await until(async () => reports.length === 3);
-    const threads = async () => (await call(`/v1/threads?from=${session.id}`)).fixes as DriveFix[];
+    const threads = async () => (await call(`/v1/threads?from=${session.id}`)).jobs as WorktreeJob[];
     const [a, b, c] = await threads();
     expect([a!.status, b!.status, c!.status]).toEqual(["ready", "ready", "ready"]);
     // Merged by hand, and squashed by hand, outside Demesne.
@@ -67,7 +67,7 @@ test("a thread merged or squashed onto your branch by hand turns Merged; one tha
 test("a pushed thread whose pull request was merged on GitHub turns Merged, and GitHub is asked once a minute", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "threads-elsewhere-"))); roots.push(root);
   const state = join(root, "fixes.json");
-  const fix: DriveFix = { id: "f1", workspace: "/repo", title: "Bump a", signals: [], branch: "thread/bump-a", path: join(root, "gone"), base: "base0", sessionId: "s1", turnId: "t1",
+  const fix: WorktreeJob = { id: "f1", workspace: "/repo", title: "Bump a", signals: [], branch: "thread/bump-a", path: join(root, "gone"), base: "base0", sessionId: "s1", turnId: "t1",
     status: "ready", startedAt: new Date(0).toISOString(), finishedAt: new Date(0).toISOString(), from: "orch", thread: { brief: "Set a to 2.", files: ["src/a.ts"] } };
   writeFileSync(state, JSON.stringify([fix]));
   let now = 1_000_000, merged = false, pushed = false;
@@ -84,7 +84,7 @@ test("a pushed thread whose pull request was merged on GitHub turns Merged, and 
     if (argv[0] === "gh") { asked.push(line); return ok(merged ? '[{"url":"https://github.com/o/r/pull/7"}]' : "[]"); }
     return ok();
   };
-  const fixes = new DriveFixes(state, join(root, "worktrees"), { activity: () => ({ steps: 0, last: null }), turn: () => ({ id: "t1" }) } as unknown as FixHost /* its chat still exists (drive-fixes.ts orphaned) */, run, () => now);
+  const fixes = new WorktreeJobs(state, join(root, "worktrees"), { activity: () => ({ steps: 0, last: null }), turn: () => ({ id: "t1" }) } as unknown as FixHost /* its chat still exists (drive-fixes.ts orphaned) */, run, () => now);
   await fixes.noticeMerged("/repo");
   expect(asked).toHaveLength(0); // never pushed: GitHub isn't asked
   pushed = true; now += 6_000;

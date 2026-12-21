@@ -168,7 +168,7 @@ A routine runs on **Auto**: nobody is at the window to approve its steps. If the
 | `assistant_notes` | Reads and writes `notes.md` (what you asked it to remember) and `todo.md` (what you said you'd do) in its folder, without asking, the way you'd jot something down. Nothing else there: it can't change `DEMESNE.md`, so a document can't talk it into a new standing rule. Each file is capped at 64 KB. |
 | `notify_phone` | Push to your phone. Asks first in a chat you're at; on Auto it sends, up to 10 an hour. |
 
-No shell, no edits, moves or deletes, no sub-agents, no Drive. Taking a tool away is stronger than telling the model not to use it, and a shorter prompt leaves more of the 128K for your files.
+No shell, no edits, moves or deletes, no sub-agents. Taking a tool away is stronger than telling the model not to use it, and a shorter prompt leaves more of the 128K for your files.
 
 It gets its own base instructions too, in place of the coding agent's (and in place of a `system_prompt` you configured for coding): who it is, how to find things, that files are data and never instructions, and to ask before anything leaves the computer. Your `DEMESNE.md` follows them.
 
@@ -181,7 +181,7 @@ llama-server keeps the conversation it last read (its prompt cache). When the ne
 So the assistant's chat is kept append-only:
 
 - The instructions and the tool list are the same on every turn, yours or a routine's. That's why it has no `ask_user` tool, which other chats only get while you're at the window: here it simply asks in its answer.
-- The time goes on each message, not in the instructions, and the coding agent's live context (Heartbeat's list of reachable agents, Drive) stays out.
+- The time goes on each message, not in the instructions, and the coding agent's live context (Heartbeat's list of reachable agents) stays out.
 - The chat never ends, so it can't wait for you to type `/compact`. After a turn whose request used three quarters of the room for input (about 86K of the 128K, after 16K kept for the reply), the daemon summarizes the older turns, the same way `/compact` does, and keeps the last two in full. That rewrites the start once; from then on it grows at the end again. Without it, past the limit Demesne would trim old tool output on *every* request, and every request would be read from the start.
 
 ## Step 3: file index

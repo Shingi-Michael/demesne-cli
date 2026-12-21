@@ -3,7 +3,7 @@ import { withoutNotes } from "../src/chat-notes.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DriveFix } from "@demesne/protocol";
+import type { WorktreeJob } from "@demesne/protocol";
 import { createDaemonApp } from "../src/app.ts";
 import type { TurnProcessor } from "../src/processor.ts";
 
@@ -70,7 +70,7 @@ test("threads proposed first: nothing runs until the person starts one, and a ne
   let { call, close } = await serve(root, stream);
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
-    const threads = async (): Promise<DriveFix[]> => (await call(`/v1/threads?from=${session.id}`)).body.fixes;
+    const threads = async (): Promise<WorktreeJob[]> => (await call(`/v1/threads?from=${session.id}`)).body.jobs;
     const turn = async (content: string, tools: number) => {
       await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content, permissionMode: "ask" }) });
       await until(async () => results.length === tools);
@@ -88,12 +88,12 @@ test("threads proposed first: nothing runs until the person starts one, and a ne
     list = await threads();
     expect(list.map((fix) => [fix.status, fix.thread?.proposed])).toEqual([["starting", true], ["starting", true]]);
     // Only a proposed thread starts; the person starts this one.
-    expect((await call(`/v1/drive/fixes/${list[0]!.id}/retry`, { method: "POST" })).status).toBe(409);
-    const started = await call(`/v1/drive/fixes/${list[0]!.id}/start`, { method: "POST" });
+    expect((await call(`/v1/jobs/${list[0]!.id}/retry`, { method: "POST" })).status).toBe(409);
+    const started = await call(`/v1/jobs/${list[0]!.id}/start`, { method: "POST" });
     expect(started.status).toBe(200);
-    expect(started.body.fix.thread.proposed).toBeUndefined();
+    expect(started.body.job.thread.proposed).toBeUndefined();
     await until(async () => (await threads())[0]!.status === "ready");
-    expect((await call(`/v1/drive/fixes/${list[0]!.id}/start`, { method: "POST" })).status).toBe(409);
+    expect((await call(`/v1/jobs/${list[0]!.id}/start`, { method: "POST" })).status).toBe(409);
     expect((await threads())[1]!.thread?.proposed).toBe(true);
     // A new proposed split replaces the proposals nobody started, and leaves the started one.
     await turn("c instead of b", 2);
@@ -110,7 +110,7 @@ test("threads proposed first: nothing runs until the person starts one, and a ne
     await turn("propose it", 4);
     const again = (await threads()).filter((fix) => fix.thread?.proposed);
     expect(again.length).toBe(2);
-    expect((await call(`/v1/drive/fixes/${again[1]!.id}/discard`, { method: "POST" })).body.fix.status).toBe("discarded");
+    expect((await call(`/v1/jobs/${again[1]!.id}/discard`, { method: "POST" })).body.job.status).toBe("discarded");
   } finally { await close(); }
 }, 40_000);
 
@@ -129,15 +129,15 @@ test("a thread built on a proposed one waits for it to be started", async () => 
   });
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
-    const threads = async (): Promise<DriveFix[]> => (await call(`/v1/threads?from=${session.id}`)).body.fixes;
+    const threads = async (): Promise<WorktreeJob[]> => (await call(`/v1/threads?from=${session.id}`)).body.jobs;
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "propose it", permissionMode: "ask" }) });
     await until(async () => (await threads()).length === 2);
     const [first, second] = await threads();
-    const early = await call(`/v1/drive/fixes/${second!.id}/start`, { method: "POST" });
+    const early = await call(`/v1/jobs/${second!.id}/start`, { method: "POST" });
     expect(early.status).toBe(409);
     expect(early.body.error.message).toContain('Start "First" first');
-    await call(`/v1/drive/fixes/${first!.id}/start`, { method: "POST" });
-    expect((await call(`/v1/drive/fixes/${second!.id}/start`, { method: "POST" })).status).toBe(200);
+    await call(`/v1/jobs/${first!.id}/start`, { method: "POST" });
+    expect((await call(`/v1/jobs/${second!.id}/start`, { method: "POST" })).status).toBe(200);
     await until(async () => (await threads()).every((fix) => fix.status === "ready"));
     expect(readFileSync(join((await threads())[1]!.path, "src", "a.ts"), "utf8")).toBe("export const a = 3;\n");
     await until(async () => reports === 2);
@@ -161,24 +161,24 @@ test("Try again: a thread that stopped picks up in its own chat and worktree", a
   });
   try {
     const { body: { session } } = await call("/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Orchestrator", workspacePath: workspace, trustWorkspace: true }) });
-    const thread = async (): Promise<DriveFix | undefined> => (await call(`/v1/threads?from=${session.id}`)).body.fixes[0];
+    const thread = async (): Promise<WorktreeJob | undefined> => (await call(`/v1/threads?from=${session.id}`)).body.jobs[0];
     await call(`/v1/sessions/${session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "split it", permissionMode: "ask" }) });
     await until(async () => (await thread())?.status === "failed");
     const stopped = (await thread())!;
     expect(stopped.error).toBeTruthy();
     // Its worktree and chat are still there: nothing was lost.
     expect(existsSync(stopped.path)).toBe(true);
-    const retried = await call(`/v1/drive/fixes/${stopped.id}/retry`, { method: "POST" });
+    const retried = await call(`/v1/jobs/${stopped.id}/retry`, { method: "POST" });
     expect(retried.status).toBe(200);
-    expect(retried.body.fix.status).toBe("running");
-    expect(retried.body.fix.error).toBeUndefined();
-    expect(retried.body.fix.sessionId).toBe(stopped.sessionId);
+    expect(retried.body.job.status).toBe("running");
+    expect(retried.body.job.error).toBeUndefined();
+    expect(retried.body.job.sessionId).toBe(stopped.sessionId);
     await until(async () => (await thread())?.status === "ready");
     expect(resumed).toContain("Your last turn stopped before the job was done");
     const ready = (await thread())!;
     expect(ready.diff?.paths).toEqual(["src/a.ts"]);
     // Only a stopped thread can be tried again.
-    expect((await call(`/v1/drive/fixes/${ready.id}/retry`, { method: "POST" })).status).toBe(409);
+    expect((await call(`/v1/jobs/${ready.id}/retry`, { method: "POST" })).status).toBe(409);
     // It reported twice: once stopped, once ready.
     await until(async () => reports === 2);
   } finally { await close(); }

@@ -1,4 +1,4 @@
-import type { DriveFix, DriveFixChange } from "@demesne/protocol";
+import type { WorktreeJob, WorktreeJobChange } from "@demesne/protocol";
 import type { ThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 
 /// Threads in the chat that started them (pass 232, drawn as lights since
@@ -15,13 +15,13 @@ import type { ThreadReport } from "../../../packages/protocol/src/thread-report.
 /// turns.
 
 export interface ThreadsView {
-  list: DriveFix[];
+  list: WorktreeJob[];
   /// The thread whose line is open, by its job id.
   open: string | null;
   busy: string | null;
   message: { text: string; tone: "ok" | "error" } | null;
   /// What the open line's thread changed, once it is back.
-  changes?: { id: string; files: DriveFixChange[]; more: number } | null;
+  changes?: { id: string; files: WorktreeJobChange[]; more: number } | null;
 }
 
 /// What only the window knows about the ribbon.
@@ -43,7 +43,7 @@ const button = (action: string, label: string, data: Record<string, unknown>, cl
 const chevron = (className: string) => `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
 
 export type ThreadState = "work" | "you" | "ready" | "failed" | "merged" | "waits" | "prop";
-export function threadState(fix: DriveFix): ThreadState {
+export function threadState(fix: WorktreeJob): ThreadState {
   if (fix.status === "applied") return "merged";
   if (fix.status === "ready") return "ready";
   if (fix.status === "failed" || fix.status === "discarded") return "failed";
@@ -57,7 +57,7 @@ export function threadState(fix: DriveFix): ThreadState {
 /// A thread's light: one steady dot in its state's colour, the same
 /// wherever the thread shows. Amber asks you, green is ready, blue is
 /// working, red stopped; hollow while it has not started, a tick once merged.
-export function light(fix: DriveFix): string {
+export function light(fix: WorktreeJob): string {
   const state = threadState(fix);
   if (state === "merged") return `<svg class="th-light ok" viewBox="0 0 18 18" aria-hidden="true"><path d="m4.6 9.4 3 3 5.8-6.2"/></svg>`;
   return `<i class="th-light ${state}" aria-hidden="true"></i>`;
@@ -89,7 +89,7 @@ export function threadDoing(last: string | null | undefined): string {
 
 /// One plain line on what a thread is doing or how it ended. `list` names
 /// the thread a waiting one waits for.
-export function threadLine(fix: DriveFix, list: DriveFix[] = []): string {
+export function threadLine(fix: WorktreeJob, list: WorktreeJob[] = []): string {
   const state = threadState(fix);
   if (state === "you") return `<span class="amber">Asks you</span>`;
   if (state === "prop") return esc(fix.thread?.files.length ? `Only touches ${fix.thread.files.join(", ")}` : "Not started");
@@ -103,7 +103,7 @@ export function threadLine(fix: DriveFix, list: DriveFix[] = []): string {
 }
 
 /// What a line's hover says: everything the line leaves out.
-function threadTip(fix: DriveFix): string {
+function threadTip(fix: WorktreeJob): string {
   const state = threadState(fix);
   const checks = !fix.checks?.length ? "" : fix.checks.every((check) => check.passed) ? "checks passed" : "a check failed";
   return [fix.title, fix.thread?.files.length ? `Only touches ${fix.thread.files.join(", ")}` : "", state === "ready" ? [fix.review?.checked ? "checked by the orchestrator" : "", checks].filter(Boolean).join(" · ") : "",
@@ -115,7 +115,7 @@ function threadTip(fix: DriveFix): string {
 /// proposed. Among equals the order they started in stays, so a line only
 /// moves when its thread's state does.
 const RANK: Record<ThreadState, number> = { you: 0, failed: 1, ready: 2, work: 3, prop: 3, waits: 4, merged: 5 };
-export function liveThreads(list: DriveFix[]): DriveFix[] {
+export function liveThreads(list: WorktreeJob[]): WorktreeJob[] {
   return list.map((fix, at) => ({ fix, at })).filter(({ fix }) => fix.status !== "applied" && fix.status !== "discarded")
     .sort((a, b) => RANK[threadState(a.fix)] - RANK[threadState(b.fix)] || a.at - b.at).map(({ fix }) => fix);
 }
@@ -125,7 +125,7 @@ export function liveThreads(list: DriveFix[]): DriveFix[] {
 /// thread's last state and is updated in place; a thread seen for the first
 /// time never laps (opening a chat is not news).
 const NEWS: ThreadState[] = ["ready", "you", "failed"];
-export function threadsNews(seen: Map<string, ThreadState>, list: DriveFix[]): boolean {
+export function threadsNews(seen: Map<string, ThreadState>, list: WorktreeJob[]): boolean {
   let news = false;
   for (const fix of list) {
     const now = threadState(fix), before = seen.get(fix.id);
@@ -140,7 +140,7 @@ const threads = (count: number) => `${NUMBER[count] ?? count} thread${count === 
 
 /// The bar's words: how every live thread stands, counted across them
 /// whatever each is on. A single thread that needs you is named.
-export function threadsBar(list: DriveFix[]): { name: string; count: string; tone: "asks" | "still" | "" } {
+export function threadsBar(list: WorktreeJob[]): { name: string; count: string; tone: "asks" | "still" | "" } {
   const live = liveThreads(list), by = (state: ThreadState) => live.filter((fix) => threadState(fix) === state).length;
   const you = by("you"), failed = by("failed"), ready = by("ready"), work = by("work") + by("waits"), proposed = by("prop"), need = you + failed;
   // Proposed and nothing else: nothing has started.
@@ -151,7 +151,7 @@ export function threadsBar(list: DriveFix[]): { name: string; count: string; ton
 }
 
 /// The one next step a line ends in: Start, Answer, Merge, or Try again for a thread that stopped.
-function threadNext(view: ThreadsView, fix: DriveFix): string {
+function threadNext(view: ThreadsView, fix: WorktreeJob): string {
   const state = threadState(fix);
   if (state === "ready") return button("thread-merge", view.busy === fix.id ? "Merging…" : "Merge", { id: fix.id }, "tr-next ready", Boolean(view.busy));
   if (state === "you") return button("thread-answer", "Answer", { id: fix.id }, "tr-next you");
@@ -160,24 +160,24 @@ function threadNext(view: ThreadsView, fix: DriveFix): string {
   return "";
 }
 
-const minutes = (fix: DriveFix) => fix.startedAt ? `${Math.max(1, Math.round((Date.now() - Date.parse(fix.startedAt)) / 60_000))}m` : "";
+const minutes = (fix: WorktreeJob) => fix.startedAt ? `${Math.max(1, Math.round((Date.now() - Date.parse(fix.startedAt)) / 60_000))}m` : "";
 
 /// How a ready thread was checked, in a few words.
-function threadChecked(fix: DriveFix): string {
+function threadChecked(fix: WorktreeJob): string {
   const checks = fix.checks ?? [], passed = checks.length > 0 && checks.every((check) => check.passed);
   const check = !checks.length ? "" : !passed ? `<span class="red">a check failed</span>` : checks.length === 1 && checks[0]!.command.length <= 28 ? `${esc(checks[0]!.command)} passed` : "checks passed";
   return [fix.review?.checked ? "Stayed in its files" : "", check, !fix.review?.checked && fix.review?.note && !/check failed/.test(fix.review.note) ? esc(fix.review.note) : ""].filter(Boolean).join(" · ") || esc(fix.branch);
 }
 
 /// One changed file: its name and counts; opened, its diff.
-function changedFile(file: DriveFixChange, open: boolean): string {
+function changedFile(file: WorktreeJobChange, open: boolean): string {
   const lines = !open ? "" : `<div class="tr-diff">${file.patch.split("\n").map((line) => `<div class="${line.startsWith("@@") ? "h" : line.startsWith("+") ? "a" : line.startsWith("-") ? "d" : ""}">${esc(line) || " "}</div>`).join("")}${file.cut ? `<div class="h">… the rest of this file is in its chat</div>` : ""}</div>`;
   return `<button type="button" class="tr-file" data-action="thread-file" data-args="${esc(JSON.stringify({ path: file.path }))}" aria-expanded="${open}"${file.patch ? "" : " disabled"}>${chevron("chev")}<span class="path">${esc(file.path)}</span><span class="counts">${counts(file.additions, file.deletions)}</span></button>${lines}`;
 }
 
 /// What opening a line shows: the thread's last words and steps while it
 /// works, what it changed once it is back.
-function threadPeekHTML(view: ThreadsView, look: ThreadsLook, fix: DriveFix): string {
+function threadPeekHTML(view: ThreadsView, look: ThreadsLook, fix: WorktreeJob): string {
   const state = threadState(fix), peek = look.peek?.of === fix.id ? look.peek : null;
   const chat = fix.sessionId ? button("select-session", "Open its chat", { id: fix.sessionId }, "tr-link soft") : "";
   // A thread with work on its branch asks once more before it is deleted; a proposal has nothing to lose.
@@ -231,13 +231,13 @@ export function threadsRibbonHTML(view: ThreadsView, look: ThreadsLook): string 
 
 /// The thread a reply started, among the chat's threads: by name, and by
 /// when it started when two share a name.
-function begun(list: DriveFix[], title: string, at: number): DriveFix | null {
+function begun(list: WorktreeJob[], title: string, at: number): WorktreeJob | null {
   const named = list.filter((fix) => fix.title.toLowerCase() === title.toLowerCase());
   return named.sort((a, b) => Math.abs(Date.parse(a.startedAt ?? "") - at) - Math.abs(Date.parse(b.startedAt ?? "") - at))[0] ?? null;
 }
 
 /// What resting on a started thread's name says: how it stands, and what a click does.
-function begunTip(fix: DriveFix): string {
+function begunTip(fix: WorktreeJob): string {
   if (threadState(fix) === "prop") return `${fix.title}\nProposed, not started · show it in the threads bar`;
   if (fix.status !== "applied") return `${fix.title}\n${fix.branch} · show it in the threads bar`;
   return [fix.title, fix.mergedElsewhere === "github" ? "Its pull request was merged on GitHub. Pull to bring it into this checkout." : fix.mergedElsewhere ? "Merged outside Demesne: your branch already holds its work." : "Merged onto your branch", "Open its chat"].join("\n");
@@ -263,7 +263,7 @@ export function threadsMessageHTML(view: ThreadsView): string {
 
 /// At the top of a thread's own chat, in place of the long prompt it was
 /// started with: whose thread it is (the way back), its brief and its files.
-export function threadBriefHTML(fix: DriveFix | null, prompt: string, from: { id: string; title: string } | null = null): string {
+export function threadBriefHTML(fix: WorktreeJob | null, prompt: string, from: { id: string; title: string } | null = null): string {
   const brief = fix?.thread?.brief ?? /\nYour job: [^\n]*\n([^\n]+)/.exec(prompt)?.[1] ?? "";
   const files = fix?.thread?.files ?? [];
   const whose = from ? `A thread of ${button("select-session", esc(from.title || "its chat"), { id: from.id }, "")}` : "A thread";
@@ -281,7 +281,7 @@ export function threadReportHTML(report: ThreadReport, time: string): string {
 /// The head of a thread opened beside its orchestrator (pass 279 A): its
 /// light and name, its branch and what it is on, a way to give it the whole
 /// window as its own tab, and × to put the side away.
-export function threadSideHeadHTML(fix: DriveFix, list: DriveFix[] = []): string {
+export function threadSideHeadHTML(fix: WorktreeJob, list: WorktreeJob[] = []): string {
   const sub = [fix.branch ? esc(fix.branch) : "", threadLine(fix, list)].filter(Boolean).join(" · ");
   const tab = fix.sessionId ? button("select-session", "Open as a tab", { id: fix.sessionId }, "ts-tab") : "";
   return `<div class="ts-head">${light(fix)}<b class="ts-name">${esc(fix.title)}</b><span class="ts-sub">${sub}</span><span class="ts-sp"></span>${tab}<button type="button" class="ts-x" data-action="thread-close" data-args="${esc(JSON.stringify({ id: fix.id }))}" aria-label="Close this thread's side" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>`;
@@ -290,7 +290,7 @@ export function threadSideHeadHTML(fix: DriveFix, list: DriveFix[] = []): string
 /// Whether the open thread shows beside the chat: only in the chat that
 /// started it, once the thread has a chat of its own, and never over a
 /// page or the browser.
-export function threadSideFix(view: ThreadsView, here: { mine: boolean; browser: boolean }): DriveFix | null {
+export function threadSideFix(view: ThreadsView, here: { mine: boolean; browser: boolean }): WorktreeJob | null {
   if (!here.mine || here.browser || !view.open) return null;
   const fix = view.list.find((item) => item.id === view.open);
   return fix?.sessionId && fix.status !== "applied" && fix.status !== "discarded" ? fix : null;

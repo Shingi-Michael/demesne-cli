@@ -36,14 +36,14 @@ const git = async (...args: string[]) => {
   const child = Bun.spawn(["git", "-C", f.workspace, ...args], { stdout: "pipe", stderr: "pipe" });
   if (await child.exited !== 0) throw new Error(`git ${args.join(" ")}: ${await new Response(child.stderr).text()}`);
 };
-// A project with history on main, Drive's branch beside it, and your
+// A project with history on main, a long branch beside it, and your
 // branch with six files staged, including one beyond the drawing's limit.
 await git("init", "-q", "-b", "main");
 await git("config", "user.name", "Smoke"); await git("config", "user.email", "smoke@example.com");
 await git("add", "-A"); await git("commit", "-qm", "Start the garden (#5)");
 writeFileSync(join(f.workspace, "beds.ts"), "export const beds = 1;\n");
 await git("add", "-A"); await git("commit", "-qm", "Add beds (#6)");
-await git("switch", "-qc", "drive/investigate-long-branch-names-and-overlap-free-repository-animation-1a2b");
+await git("switch", "-qc", "fix/investigate-long-branch-names-and-overlap-free-repository-animation-1a2b");
 writeFileSync(join(f.workspace, "paths.ts"), "export const paths = 2;\n");
 await git("add", "-A"); await git("commit", "-qm", "Fix paths");
 await git("switch", "-q", "main");
@@ -86,7 +86,7 @@ try {
   };
   await send("Commit what's staged");
   await allow();
-  // The commit step draws its tree: main, Drive's branch, yours, the files.
+  // The commit step draws its tree: main, the long branch, yours, the files.
   const tree = page.locator("#conversation .repo-flow").first();
   const fillsWidth = async (view: typeof tree) => view.evaluate(root => {
     const svg = root.querySelector(".rf-body svg")!;
@@ -103,7 +103,7 @@ try {
     throw error;
   });
   const rows = await tree.locator(".rf-row").allTextContents();
-  assert.deepEqual(rows, ["main", "feature", "drive/investigate-long-branch-names-and-overlap-free-repository-animation-1a2b"]);
+  assert.deepEqual(rows, ["main", "feature", "fix/investigate-long-branch-names-and-overlap-free-repository-animation-1a2b"]);
   const settled = async (view: typeof tree) => eventually(async () => await view.getAttribute("data-playing") === "false", 8000);
   const noOverlap = async (view: typeof tree, duration = 0) => view.evaluate(async (root, duration) => {
     const failures = new Set<string>();

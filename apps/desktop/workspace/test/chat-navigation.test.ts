@@ -25,7 +25,7 @@ test("cold catalog cannot block navigation; send waits and only the latest chat 
   const c = (await f.client.createSession({ workspacePath: f.workspace })).session.id;
   await f.client.updateSession(b, { preferredModel: "b", preferredReasoning: "high" });
   await f.client.updateSession(c, { preferredModel: "c", preferredReasoning: "low" });
-  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a, headless: true, changed() {} });
+  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a, changed() {} });
   try {
     await within(host.connect(false));
     expect(host.current?.session.id).toBe(a);
@@ -59,7 +59,7 @@ test("a window that had to start the daemon doesn't wait for model discovery eit
   const health = f.client.health.bind(f.client);
   let down = true;
   f.client.health = async () => { if (down) { down = false; throw new Error("Daemon is not running."); } return health(); };
-  const host = new WorkspaceHost({ client: f.client, settings: { ...f.settings, autoStart: "always" }, workspace: f.workspace, sessionId: id, headless: true, changed() {} });
+  const host = new WorkspaceHost({ client: f.client, settings: { ...f.settings, autoStart: "always" }, workspace: f.workspace, sessionId: id, changed() {} });
   try {
     await within(host.connect(false));
     expect(down).toBe(false);
@@ -72,7 +72,7 @@ test("a chat whose model can't be restored opens on the running model and says s
   const running = (await f.client.health()).model;
   const id = (await f.client.createSession({ workspacePath: f.workspace })).session.id;
   await f.client.updateSession(id, { preferredModel: "missing-model", preferredReasoning: "high" });
-  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: id, headless: true, changed() {} });
+  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: id, changed() {} });
   try {
     await host.connect(false);
     await eventually(() => host.model.id === running);
@@ -90,7 +90,7 @@ for (const pending of ["picker", "restoration"] as const) test(`new chat inherit
   const a = (await f.client.createSession({ workspacePath: f.workspace })).session.id;
   const saved = (await f.client.createSession({ workspacePath: f.workspace })).session.id;
   await f.client.updateSession(saved, { preferredModel: "b", preferredReasoning: "high" });
-  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a, headless: true, changed() {} });
+  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a, changed() {} });
   let entered = false, choice: Promise<unknown> | undefined;
   try {
     await host.connect();

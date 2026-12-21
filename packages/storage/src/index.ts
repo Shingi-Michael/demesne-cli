@@ -2275,15 +2275,6 @@ export class DemesneStore {
     this.requireSession(sessionId);
     return (this.database.query("SELECT data_json FROM command_runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 200").all(sessionId) as {data_json:string}[]).map(row=>JSON.parse(row.data_json));
   }
-  driveReviewSnapshot(sessionId: string, turnId: string) {
-    const turn=this.getTurn(turnId);
-    if(!turn || turn.sessionId!==sessionId)throw new NotFoundError("Drive worker turn not found in session");
-    const calls=this.database.query("SELECT id,name,arguments_json,status,substr(result_text,1,1600) AS result_text FROM tool_calls WHERE turn_id=? ORDER BY rowid DESC LIMIT 12").all(turnId) as Pick<ToolCallRow,"id"|"name"|"arguments_json"|"status"|"result_text">[];
-    const cursor=(this.database.query("SELECT COALESCE(MAX(id),0) AS id FROM events WHERE session_id=? AND turn_id=? AND type IN ('tool.call_requested','tool.call_started','tool.call_completed','tool.call_failed','tool.call_denied','permission.requested','permission.resolved','question.requested','question.resolved','command.changed','turn.reverted','turn.cancelled','turn.completed','turn.failed','turn.interrupted')").get(sessionId,turnId) as {id:number}).id;
-    const waiting=(this.database.query("SELECT COUNT(*) AS count FROM tool_calls WHERE turn_id=? AND (permission_status='pending' OR (name='ask_user' AND status IN ('pending','running')))").get(turnId) as {count:number}).count;
-    return {turn,cursor,waitingForHuman:waiting>0,calls:calls.reverse()};
-  }
-
   reviewEvents(sessionId: string, turnId?: string): EventEnvelope[] {
     this.requireSession(sessionId);
     return (this.database.query("SELECT * FROM events WHERE session_id = ? AND (? IS NULL OR turn_id = ?) AND type IN ('tool.call_completed','turn.reverted','session.rewound','session.rewind_redone') ORDER BY id LIMIT 10001")

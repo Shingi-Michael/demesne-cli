@@ -1,6 +1,6 @@
 # Threads
 
-[Documentation index](README.md) · [Agent Drive](agent-drive.md)
+[Documentation index](README.md) · [Desktop app](desktop.md)
 
 A chat in a project can start **threads**: up to six chats that work side by side, each in its own git worktree and branch. Threads are separate jobs. Each can be on a different thing (a feature, a fix, a doc), and you can start more as you go; they are not parts of one job that end together. The chat that started them is the **orchestrator**. It plans, hands out the work and reads the reports; the threads change the files.
 
@@ -66,9 +66,9 @@ Words you send a thread after it finished are committed with it when you merge.
 
 ## Where it lives
 
-- Daemon: `apps/daemon/src/threads.ts` (the `start_threads` and `message_thread` tools, claim checks), `DriveFixes.startThread` in `apps/daemon/src/drive-fixes.ts` (worktrees, the thread prompt, reports), `GET /v1/threads?from=<chat>`. Threads are worktree jobs like Drive's, kept out of Drive's own lists.
+- Daemon: `apps/daemon/src/threads.ts` (the `start_threads` and `message_thread` tools, claim checks), `WorktreeJobs.startThread` in `apps/daemon/src/worktree-jobs.ts` (worktrees, the thread prompt, reports), `GET /v1/threads?from=<chat>` returning `{ jobs }`.
 - Report format: `packages/protocol/src/thread-report.ts`.
-- Start and Try again: `POST /v1/drive/fixes/<id>/start` and `/retry` (`DriveFixes.startProposed`, `retryThread`); `DriveThread.proposed` marks a thread that waits for Start.
-- What a thread changed: `GET /v1/drive/fixes/<id>/changes` (`DriveFixes.changes`, `parseChanges`): each file's path, counts and hunks, at most 40 files and 400 lines a file.
+- Start and Try again: `POST /v1/jobs/<id>/start` and `/retry` (`WorktreeJobs.startProposed`, `retryThread`); `ThreadSpec.proposed` marks a thread that waits for Start. Merge, Open PR and Discard use `POST /v1/jobs/<id>/apply`, `/pr` and `/discard`.
+- What a thread changed: `GET /v1/jobs/<id>/changes` (`WorktreeJobs.changes`, `parseChanges`): each file's path, counts and hunks, at most 40 files and 400 lines a file.
 - Window: `apps/desktop/workspace/thread-watch.ts` (the chat's threads; follows the open line's chat and the chat of a thread that asks), `threads-view.ts` (the ribbon, its lines, the record line, lights), `renderThreads` in `live.ts`, `#threads-ribbon` in `index.html`.
 - Checks: `apps/daemon/test/threads.test.ts`, `apps/daemon/test/threads-checked.test.ts`, `apps/daemon/test/threads-proposed.test.ts`, `apps/desktop/workspace/test/threads-view.test.ts`, and the threads scenario in `scripts/check-desktop.ts` (capture `17-threads-*`).

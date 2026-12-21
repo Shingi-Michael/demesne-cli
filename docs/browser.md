@@ -58,7 +58,7 @@ The model's browser used to run only in a hidden copy of the app, which sent the
 - **Scroll it and it is yours.** There are no buttons to take the page or give it back. Your first scroll, click or key on the page makes it yours: the model's next browser step waits, and your mouse and keys go straight to the page (select and copy work as usual). A click in the chat, or the composer taking your typing, gives it back to the model, which reads the page again before acting. The model's own clicks never count as yours: they are told apart as they are sent. When the model asks you for something (a sign-in), the page is already yours, and going back to the chat is how you say you're done.
 - **Where the model clicks is marked on the page** for a moment, drawn over it without changing it.
 - **The model still drives every chat's page.** A chat that is not on show, or a split you closed with ×, keeps its page open, put away inside the window at the model's own 1280 width. Its sign-ins are the same ones the hidden browser keeps (`browser-profile/`).
-- **The hidden browser is still there** for when the app is not open (a closed window while Drive or a routine runs, or a daemon on another computer), and takes over by itself. `DEMESNE_BROWSER=hidden` keeps the old behaviour always.
+- **The hidden browser is still there** for when the app is not open (a closed window while a routine runs, or a daemon on another computer), and takes over by itself. `DEMESNE_BROWSER=hidden` keeps the old behaviour always.
 
 Settings and other pages over the chat put the real page away until you come back.
 

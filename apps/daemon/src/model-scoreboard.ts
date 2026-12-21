@@ -1,6 +1,5 @@
 import type { Database } from "bun:sqlite";
 import type { ModelScore } from "@demesne/protocol";
-import type { CalibrationRecord } from "./drive-calibration.ts";
 
 /// The model scoreboard: how each model has done on this machine's real work,
 /// from what the daemon already records. A turn belongs to the model that
@@ -17,7 +16,7 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 };
 
-export function modelScoreboard(database: Database, options: { days: number; workspace?: string | null; drive?: CalibrationRecord[]; localProviders?: string[]; now?: number }): ModelScore[] {
+export function modelScoreboard(database: Database, options: { days: number; workspace?: string | null; localProviders?: string[]; now?: number }): ModelScore[] {
   const local = new Set([...LOCAL, ...(options.localProviders ?? []).map((id) => id.toLowerCase())]);
   const sinceMs = (options.now ?? Date.now()) - options.days * 86_400_000, since = new Date(sinceMs).toISOString();
   const day = (at: string) => Math.min(options.days - 1, Math.max(0, Math.floor((Date.parse(at) - sinceMs) / 86_400_000)));
@@ -30,7 +29,7 @@ export function modelScoreboard(database: Database, options: { days: number; wor
     WHERE p.started_at >= ? ${scope} ORDER BY p.rowid`).all(...params) as {
       id: string; turn_id: string; provider: string; model: string; status: string; started_at: string;
       output_tokens: number | null; duration_ms: number | null; time_to_first_token_ms: number | null; turn_status: string }[];
-  if (!calls.length && !options.drive?.length) return [];
+  if (!calls.length) return [];
 
   type Tally = ModelScore & { speeds: number[]; firsts: number[]; daily: number[] };
   const scores = new Map<string, Tally>();
@@ -38,7 +37,7 @@ export function modelScoreboard(database: Database, options: { days: number; wor
     const key = `${provider}\u0000${model}`;
     let score = scores.get(key);
     if (!score) scores.set(key, score = { provider, model, local: local.has(provider.toLowerCase()), turns: 0, finished: 0, failed: 0, toolCalls: 0, toolErrors: 0,
-      tokensPerSecond: null, firstTokenMs: null, checkedTurns: 0, passingTurns: 0, driveRuns: 0, driveLanded: 0, lastUsed: at, speeds: [], firsts: [], daily: Array<number>(options.days).fill(0) });
+      tokensPerSecond: null, firstTokenMs: null, checkedTurns: 0, passingTurns: 0, lastUsed: at, speeds: [], firsts: [], daily: Array<number>(options.days).fill(0) });
     if (at > score.lastUsed) score.lastUsed = at;
     return score;
   };
@@ -82,13 +81,6 @@ export function modelScoreboard(database: Database, options: { days: number; wor
         if (status === "completed") score.passingTurns++;
       }
     }
-  }
-
-  for (const record of options.drive ?? []) {
-    if (!record.provider || !record.model || record.at < since) continue;
-    const score = tally(record.provider, record.model, record.at);
-    score.driveRuns++;
-    if (record.outcome === "landed") score.driveLanded++;
   }
 
   return [...scores.values()].map(({ speeds, firsts, ...score }) => ({

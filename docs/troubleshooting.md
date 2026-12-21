@@ -35,15 +35,15 @@ If the picker stays stale after signing in, close it and open it again; its list
 
 Three agent tasks do not imply three simultaneous GPU executions. Check `providerInferenceSlots` and the server’s actual parallel capacity. Both sides must agree; see [subagents and concurrency](subagents.md).
 
-Lower reasoning effort when supported, and inspect whether time is spent queued, generating reasoning, running tools or awaiting approval. Output capacity, server reasoning budget, context capacity and Drive mission budgets are distinct. Raising all of them increases resource pressure and is not a general performance fix.
+Lower reasoning effort when supported, and inspect whether time is spent queued, generating reasoning, running tools or awaiting approval. Output capacity, server reasoning budget and context capacity are distinct. Raising all of them increases resource pressure and is not a general performance fix.
 
-Do not load a second model process just to review a busy worker. The scheduler supports sharing one model server; live Drive review waits for capacity and rereads fresh evidence. The documented three-slot Qwen measurements cover a specific profile and short tests, not arbitrary long-context concurrency. If the PC becomes unresponsive, stop adding load and recover the host before further profiling.
+Do not load a second model process just to review a busy worker. The scheduler supports sharing one model server across chats, subagents and background work. The documented three-slot Qwen measurements cover a specific profile and short tests, not arbitrary long-context concurrency. If the PC becomes unresponsive, stop adding load and recover the host before further profiling.
 
-## Drive repeats completed work
+## Breakage alerts
 
-Plain `/drive MISSION` is continuous. Use `/drive --bounded MISSION` for a finite mission, or choose NEXT’s **Run**. Check the stable task ledger and completion evidence before reopening work. Explicit reopen requires a task ID and reason; automatic reopen requires relevant changed evidence. [Drive memory and loop rules](agent-drive.md) explain how completed tasks and vetoes persist.
+The daemon collects breakage signals without a model call: a check whose latest run failed, CI on the default branch that is red, and an open pull request with failing CI. The first check is a baseline, so nothing alerts until something new breaks. After a turn finishes the host checks again, then every couple of minutes locally and every five minutes for GitHub.
 
-“Not now” hides a proposal for 24 hours; it is not a permanent veto. To steer Drive away from something for good, tell it with `/drive remember TEXT` (a standing preference the planner reads). **Never for this** on a breakage alert records a veto for that alert. Refreshing proposals gathers current signals and may still produce distinct new work.
+**Not now** clears the current alert. **Never for this** records a veto for that alert's title in `<data_dir>/breakage-vetoes.json`; the host reads that file when it starts and checks for new signals, so a vetoed alert stays quiet after a restart too. Remove its line from that file to allow it again.
 
 ## Checks or file views seem stale
 

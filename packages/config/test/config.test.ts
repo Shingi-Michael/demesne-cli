@@ -33,16 +33,12 @@ afterEach(() => {
 });
 
 describe("loadConfig", () => {
-  test("Drive mission limits and check-in settings round-trip, merge, and reject unbounded values", () => {
-    const path = writeConfig(temporaryDirectory(), renderUserConfig({ drive: { maxActiveMinutes: 120, maxTokens: 500000, maxTasks: 8, checkInIntervalSeconds: 90, maxRedirects: 2 } }));
-    const project = writeConfig(temporaryDirectory(), "[drive]\nmax_tasks = 4\n");
-    const loaded = loadConfig({ userConfigPath: path, projectConfigPath: project, env: {} });
-    expect(loaded.config.drive).toEqual({ maxActiveMinutes: 120, maxTokens: 500000, maxTasks: 4, checkInIntervalSeconds: 90, maxRedirects: 2 });
-    expect(loaded.sources["drive.maxTasks"]).toBe("project");
-    for (const value of [0, -1, 0.5, "unlimited"]) expect(() => validateConfigDocument({ drive: { max_tokens: value } })).toThrow();
-    expect(() => validateConfigDocument({ drive: { max_tasks: 65 } })).toThrow();
-    expect(() => validateConfigDocument({ drive: { max_worker_requests: 257 } })).toThrow();
-    expect(() => validateConfigDocument({ drive: { max_token: 50 } })).toThrow();
+  test("a legacy [drive] table still loads and does nothing", () => {
+    const path = writeConfig(temporaryDirectory(), "[drive]\nmax_tasks = 4\nmax_tokens = 500000\n");
+    const loaded = loadConfig({ userConfigPath: path, projectConfigPath: null, env: {} });
+    expect(loaded.config).not.toHaveProperty("drive");
+    expect(renderUserConfig({ server: "http://localhost:7337" })).not.toContain("[drive]");
+    expect(() => validateConfigDocument({ drive: { anything: true } })).not.toThrow();
   });
   test("OpenRouter routing exclusions persist per profile without replacing inference settings", () => {
     const path = writeConfig(temporaryDirectory(), renderUserConfig({ provider: {

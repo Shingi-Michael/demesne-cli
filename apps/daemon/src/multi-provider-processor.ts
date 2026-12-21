@@ -125,8 +125,8 @@ export class MultiProviderProcessor implements TurnProcessor {
   }
 
   /// The selected model's call, or with `overrides.model` another configured
-  /// model's, on whichever provider serves it. Overrides (such as Drive's
-  /// output cap) pass through to that provider.
+  /// model's, on whichever provider serves it. Overrides pass through to
+  /// that provider.
   createTurnInference(thinkingEnabled: boolean | undefined, overrides?: InferenceOverrides) {
     const processor = overrides?.model ? this.routes.get(overrides.model) : this.selected;
     if (!processor) throw new Error(`Unknown model: ${overrides!.model}`);

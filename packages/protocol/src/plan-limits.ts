@@ -1,7 +1,7 @@
 /// Your plan's limit (pass 75 D). A subscription provider (ChatGPT) reports
 /// how much of its short and weekly windows is used. The provider reads it
 /// off each response, the daemon serves it at GET /v1/limits, the composer
-/// shows it once it passes half, and Drive pauses its own runs near the end.
+/// shows it once it passes half.
 
 export interface PlanWindow {
   usedPercent: number;
@@ -21,10 +21,8 @@ export interface PlanLimits {
 }
 export interface PlanLimitsResponse { limits: PlanLimits[] }
 
-/// From AMBER the plan's mark turns amber; at DRIVE_PAUSE Drive stops
-/// starting runs of its own, so it never spends the last of a window.
+/// From AMBER the plan's mark turns amber.
 export const PLAN_LIMIT_AMBER = 75;
-export const PLAN_LIMIT_DRIVE_PAUSE = 90;
 
 const percent = (value: unknown): number | null => {
   const n = typeof value === "string" && value.trim() ? Number(value) : value;

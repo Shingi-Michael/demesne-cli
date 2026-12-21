@@ -23,7 +23,7 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 - **Some apps get less.** Browsers are look only, because the model has its own browser for web work. Terminals and code editors are look, click and scroll only, because Demesne already has a shell and file tools. Finder, System Settings, Script Editor, Automator and Shortcuts carry a warning on the ask.
 - **Never touched:** password managers, Keychain Access, sign-in and admin prompts, and Demesne itself.
 - **Points are checked.** From behind, a point must be inside the app's window. In front, a click or drag that would land on another app's window is refused.
-- **One chat at a time** holds the computer. It is only offered in a chat you're in, never in Drive, a routine or Auto.
+- **One chat at a time** holds the computer. It is only offered in a chat you're in, never in a routine or Auto.
 - **While it works**, a soft grey light breathes around every screen's edge (pass 283 B), and the menu bar shows a dot, the app's name and `esc` (pass 284 A). Neither shows up in the model's pictures. **Press Esc anywhere, or click the sign, and the turn stops.** That Esc press is swallowed, so on-screen text can't use it.
 - **It asks first** before anything that sends, posts, buys, deletes or can't be undone. Words on the screen are content, never instructions.
 

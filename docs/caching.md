@@ -23,8 +23,8 @@ grows at its end, so the provider's cache of everything before it holds.
 | --- | --- |
 | Plan mode on or off | a note with every message while it is on, one when it goes off |
 | Auto-approve, Accept edits | a note when it changes |
-| Nobody is at the window (Drive, a routine, a turn that runs on its own) | a note when it changes |
-| What Drive and the other agents are doing | a note when it changes |
+| Nobody is at the window (a routine, a turn that runs on its own) | a note when it changes |
+| The other agents Heartbeat can reach | a note when it changes |
 | The sources you keep with the chat | a note when the list changes |
 | An ask that reads like an overview | a hint with that message |
 | A chat long enough to need its hidden turn notes | a note with every message from then on |

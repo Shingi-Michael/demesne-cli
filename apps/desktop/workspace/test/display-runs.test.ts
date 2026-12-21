@@ -31,7 +31,7 @@ test('large recorded files stay out of snapshots while paths, counts and exact h
 
 test('host detail requests are scoped to the current chat and never hydrate state-wire snapshots', async () => {
   const f=await fixture(), id=(await f.client.createSession({workspacePath:f.workspace})).session.id;
-  const host=new WorkspaceHost({client:f.client,settings:f.settings,workspace:f.workspace,sessionId:id,headless:true,changed(){}});
+  const host=new WorkspaceHost({client:f.client,settings:f.settings,workspace:f.workspace,sessionId:id,changed(){}});
   try {
     await host.connect();
     const run=example(); host.current!.runs=()=>[run];

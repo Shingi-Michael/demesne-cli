@@ -6,8 +6,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { loadCliSettings } from "@demesne/setup/cli-config.ts";
 import { daemonAddress, WorkspaceHost } from "./workspace/host.ts";
 import { StateEncoder, type WorkspaceSnapshot } from "./workspace/state-wire.ts";
-import { driveJournalPath } from "./workspace/drive-controller.ts";
-import { awayPlan, handOffDrive, reclaimDrive, runDriveAway } from "./drive-away.ts";
 import { MAX_INPUT_BYTES, parseDesktopInput, type DesktopBootstrap, type DesktopInput, type DesktopOutput, type DesktopRequest } from "./host-protocol.ts";
 
 /** Validate before persisting the selection, even when the daemon is offline. */
@@ -62,10 +60,6 @@ export interface DesktopHostOptions {
   send: (message: DesktopOutput) => void;
   close: () => void;
   nativeTimeoutMs?: number;
-  /// How to run this host again (the compiled binary, or bun and this
-  /// script). With it, a Drive mission still running when the window closes
-  /// carries on in the background; see drive-away.ts.
-  self?: string[];
 }
 /** One privileged Bun host per desktop process. EOF disposes the UI controller;
  * daemon-owned turns and commands stay alive and can be recovered next launch. */
@@ -143,7 +137,6 @@ export class DesktopHost {
     if (open.draft !== undefined && this.host) this.host.draft = "";
     if (this.host?.hasUnsentDrafts) { this.host.draft = left; throw new Error("Send or clear your unsent drafts before changing projects"); }
     if (this.host?.busy) throw new Error("Wait for the current session action to finish before changing projects");
-    if (this.host?.drive?.agent.active) throw new Error("Pause Drive before changing projects");
     this.switching = true;
     const generation = this.generation + 1, encoder = new StateEncoder();
     let candidate: WorkspaceHost | null = null;
@@ -151,17 +144,12 @@ export class DesktopHost {
       const settings = loadCliSettings({ workspaceRoot: workspace, serverOverride: this.options.server });
       const savedSession = this.prefs.lastSessions[sessionKey(settings.server, workspace)];
       const selectedSession = typeof sessionId === "string" ? sessionId : open.home || open.fresh ? undefined : this.options.sessionId ?? savedSession;
-      // A mission carried on in the background since the window closed comes
-      // back to the window before it loads the journal.
-      const reclaimed = await reclaimDrive(
-        driveJournalPath(settings.dataDirectory, daemonAddress(this.options.server ?? settings.server), workspace));
       candidate = new WorkspaceHost({
         workspace, server: this.options.server, sessionId: selectedSession, settings,
         changed: state => { if (this.generation === generation && !this.closed) {
           this.rememberSession(state);
           this.send({ kind: "update", update: encoder.encode(state) });
         } },
-        drive: !open.projectless,
         ...(open.projectless ? { projectless: true } : {}),
         // The window check starts its chats on Ask, to see the approvals.
         ...(process.env.DEMESNE_START_ON_ASK === "1" ? { startOnAsk: true } : {}),
@@ -187,12 +175,6 @@ export class DesktopHost {
       }
       await selectChat(candidate);
       if (draft) candidate.carryDraft(draft);
-      if (reclaimed && candidate.drive && candidate.driveState?.status === "paused" && candidate.connection === "online") {
-        try {
-          if (candidate.current?.session.id !== reclaimed.sessionId) await candidate.select(reclaimed.sessionId);
-          candidate.drive.agent.control("resume");
-        } catch { /* it stays paused; Resume shows why */ }
-      }
       if (candidate.settings.theme === "auto" && !candidate.hasSavedTheme) candidate.theme = this.darkAppearance ? "demesne" : "demesne-light";
       if (this.closed) { candidate.dispose(); return this.bootstrap(); }
       const prefs = open.projectless ? this.prefs : { ...this.prefs, lastWorkspace: workspace, recentProjects: [workspace, ...this.prefs.recentProjects.filter(item => item !== workspace)].slice(0, 10) };
@@ -283,7 +265,7 @@ export class DesktopHost {
     // Remove a project from Demesne: its chats are deleted and it leaves the
     // recent list. The folder on disk is never touched.
     if (request.method === "remove-project") {
-      // The folder may already be gone (a cleared Drive worktree), so the
+      // The folder may already be gone (a removed worktree), so the
       // path is checked as text, not resolved on disk.
       const path = request.args.path;
       if (typeof path !== "string" || !path || path.length > 4096 || path.includes("\0") || !isAbsolute(path)) throw new Error("Invalid project");
@@ -302,11 +284,8 @@ export class DesktopHost {
   dispose() {
     if (this.closed) return;
     this.closed = true;
-    const away = this.host && this.options.self ? awayPlan(this.host) : null;
     try { this.host?.dispose(); }
     finally {
-      // Disposing paused the mission; the background process resumes it.
-      if (away) handOffDrive(away, this.options.self!);
       for (const pending of this.pendingNative.values()) { clearTimeout(pending.timer); pending.reject(new Error("Desktop closed")); }
       this.pendingNative.clear();
       this.options.close();
@@ -347,10 +326,8 @@ export function runDesktopHost(args = process.argv.slice(2)) {
     });
   };
   const model = option(args, "model"), prompt = option(args, "prompt");
-  // A compiled host runs itself; from source it is bun and this script.
-  const self = Bun.main.endsWith(".ts") ? [process.execPath, Bun.main] : [process.execPath];
   const host = new DesktopHost({ workspace: option(args, "workspace"), server: option(args, "server"), sessionId: option(args, "session"),
-    ...(model || prompt ? { startup: { model, prompt } } : {}), setup: args.includes("--setup"), send, close, self });
+    ...(model || prompt ? { startup: { model, prompt } } : {}), setup: args.includes("--setup"), send, close });
   process.stdout.on("error", () => host.dispose());
   process.stdout.on("close", () => host.dispose());
   process.stdin.on("error", () => host.dispose());
@@ -382,13 +359,7 @@ export function runDesktopHost(args = process.argv.slice(2)) {
   });
   return host;
 }
-if (import.meta.main && process.argv.includes("--drive-away")) {
-  const args = process.argv.slice(2), workspace = option(args, "workspace"), sessionId = option(args, "session");
-  if (!workspace || !sessionId) { process.stderr.write("Demesne Drive: --drive-away needs --workspace and --session\n"); process.exit(2); }
-  runDriveAway({ workspace, sessionId, server: option(args, "server") }).then(
-    (code) => process.exit(code),
-    (error) => { process.stderr.write(`Demesne Drive: ${error instanceof Error ? error.message : String(error)}\n`); process.exit(1); });
-} else if (import.meta.main) {
+if (import.meta.main) {
   try { runDesktopHost(); }
   catch (error) { process.stderr.write(`Demesne desktop: ${error instanceof Error ? error.message : String(error)}\n`); process.exit(1); }
 }

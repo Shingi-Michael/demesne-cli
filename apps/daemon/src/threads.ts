@@ -1,6 +1,6 @@
-import { formatThreadNote, THREAD_NOTE_MAX_CHARS, THREAD_NOTE_PURPOSE_MAX_CHARS, type DriveFix, type DriveThread } from "@demesne/protocol";
+import { formatThreadNote, THREAD_NOTE_MAX_CHARS, THREAD_NOTE_PURPOSE_MAX_CHARS, type WorktreeJob, type ThreadSpec } from "@demesne/protocol";
 import type { ProviderToolDefinition } from "@demesne/providers";
-import { MAX_THREADS } from "./drive-fixes.ts";
+import { MAX_THREADS } from "./worktree-jobs.ts";
 import type { AgentTool } from "./tools.ts";
 
 /// Threads: a chat in a project becomes an orchestrator when it splits a job
@@ -43,7 +43,7 @@ export interface ThreadsHost {
   refuse(workspaceRoot: string, sessionId: string): string | null;
   /// `job.after` is the id of a thread started before it in the same call.
   /// With `propose`, the thread is only listed for the person to start.
-  start(workspaceRoot: string, from: string, job: { title: string } & DriveThread, propose?: boolean): Promise<DriveFix>;
+  start(workspaceRoot: string, from: string, job: { title: string } & ThreadSpec, propose?: boolean): Promise<WorktreeJob>;
   /// Takes away the chat's proposals nobody started: all of them before a
   /// new proposed split, or only those of these names when they start for real.
   replaceProposed?(from: string, titles?: string[]): number;
@@ -102,7 +102,7 @@ export function startThreadsTool(host: ThreadsHost): AgentTool {
       // A new proposed split stands in for the proposals nobody started; a
       // real start takes the place of the proposals it names.
       const replaced = host.replaceProposed?.(context.sessionId, propose ? undefined : jobs.map((job) => job.title)) ?? 0;
-      const started: DriveFix[] = [];
+      const started: WorktreeJob[] = [];
       const failed: string[] = [];
       const ids = new Map<string, string>();
       for (const job of jobs) {

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DriveFixes } from "../src/drive-fixes.ts";
+import { WorktreeJobs } from "../src/worktree-jobs.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -23,7 +23,7 @@ function setup() {
     cancel: () => { throw new Error("Turn not found"); },
     archive: () => {}, commands: () => [], activity: () => ({ steps: 0, last: null }),
   };
-  const fixes = new DriveFixes(join(root, "data", "drive-fixes.json"), join(root, "worktrees"), host as never);
+  const fixes = new WorktreeJobs(join(root, "data", "worktree-jobs.json"), join(root, "worktrees"), host as never);
   return { workspace, fixes, lose: () => turns.clear() };
 }
 

@@ -4,8 +4,6 @@ export interface InferenceLease {
 }
 
 interface Waiter {
-  /// Set on a Drive check-in: the worker turn it reviews.
-  reviewFor?: string;
   turnId: string;
   enqueuedAt: number;
   signal: AbortSignal;
@@ -17,9 +15,6 @@ interface Waiter {
 export class InferenceScheduler {
   readonly capacity: number;
   private active = 0;
-  /// One queued or active review per worker turn.
-  private readonly reviewOwners = new Map<string, string>();
-  private lastGrantWasReview = false;
   private readonly waiters: Waiter[] = [];
   private pumping = false;
   private terminal = false;
@@ -42,31 +37,20 @@ export class InferenceScheduler {
 
   /// 1-based position the turn would be granted at, or null when not queued.
   queuePosition(turnId: string): number | null {
-    const pending = [...this.waiters];
-    let lastReview = this.lastGrantWasReview, position = 0;
-    while (pending.length) {
-      const next = this.nextWaiterIndex(pending, lastReview);
-      const [waiter] = pending.splice(next < 0 ? 0 : next, 1);
-      position++;
-      if (waiter!.turnId === turnId) return position;
-      lastReview = Boolean(waiter!.reviewFor);
-    }
-    return null;
+    const index = this.waiters.findIndex((waiter) => waiter.turnId === turnId);
+    return index < 0 ? null : index + 1;
   }
 
   get queuedCount(): number {
     return this.waiters.length;
   }
 
-  acquire(turnId: string, signal: AbortSignal, options: { reviewFor?: string } = {}): Promise<InferenceLease> {
+  acquire(turnId: string, signal: AbortSignal): Promise<InferenceLease> {
     if (!turnId) return Promise.reject(new Error("Inference scheduler turn ID cannot be empty"));
     if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     if (this.terminal) return Promise.reject(this.terminalReason);
-    if (options.reviewFor && this.reviewOwners.has(options.reviewFor)) return Promise.reject(new Error("A review for this worker is already queued or running"));
-    if (options.reviewFor) this.reviewOwners.set(options.reviewFor, turnId);
     return new Promise<InferenceLease>((resolve, reject) => {
       const waiter: Waiter = {
-        reviewFor: options.reviewFor,
         turnId,
         enqueuedAt: this.now(),
         signal,
@@ -76,7 +60,6 @@ export class InferenceScheduler {
           const index = this.waiters.indexOf(waiter);
           if (index === -1) return;
           this.waiters.splice(index, 1);
-          if (waiter.reviewFor) this.reviewOwners.delete(waiter.reviewFor);
           signal.removeEventListener("abort", waiter.onAbort);
           reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
         },
@@ -103,18 +86,14 @@ export class InferenceScheduler {
       while (this.active < this.capacity && !this.terminal) {
         this.removeAbortedWaiters();
         if (this.waiters.length === 0) return;
-        const waiterIndex = this.nextWaiterIndex();
-        if (waiterIndex < 0) return;
-        const [waiter] = this.waiters.splice(waiterIndex, 1);
+        const waiter = this.waiters.shift();
         if (!waiter) return;
         waiter.signal.removeEventListener("abort", waiter.onAbort);
         if (waiter.signal.aborted) {
-          if (waiter.reviewFor) this.reviewOwners.delete(waiter.reviewFor);
           waiter.reject(waiter.signal.reason ?? new DOMException("Aborted", "AbortError"));
           continue;
         }
         this.active += 1;
-        this.lastGrantWasReview = Boolean(waiter.reviewFor);
         let released = false;
         waiter.resolve({
           queueDurationMs: Math.max(0, this.now() - waiter.enqueuedAt),
@@ -122,7 +101,6 @@ export class InferenceScheduler {
             if (released) return;
             released = true;
             this.active -= 1;
-            if (waiter.reviewFor) this.reviewOwners.delete(waiter.reviewFor);
             this.requestDrain();
           },
         });
@@ -138,22 +116,12 @@ export class InferenceScheduler {
     }
   }
 
-  /// Drive reviews take the next slot, alternating with normal work so neither
-  /// starves.
-  private nextWaiterIndex(waiters = this.waiters, lastReview = this.lastGrantWasReview): number {
-    const review = waiters.findIndex((waiter) => Boolean(waiter.reviewFor));
-    const normal = waiters.findIndex((waiter) => !waiter.reviewFor);
-    if (review >= 0 && (!lastReview || normal < 0)) return review;
-    return normal >= 0 ? normal : 0;
-  }
-
   private removeAbortedWaiters(): void {
     for (let index = this.waiters.length - 1; index >= 0; index -= 1) {
       const waiter = this.waiters[index]!;
       if (!waiter.signal.aborted) continue;
       this.waiters.splice(index, 1);
       waiter.signal.removeEventListener("abort", waiter.onAbort);
-      if (waiter.reviewFor) this.reviewOwners.delete(waiter.reviewFor);
       waiter.reject(waiter.signal.reason ?? new DOMException("Aborted", "AbortError"));
     }
   }
@@ -164,7 +132,6 @@ export class InferenceScheduler {
     this.terminalReason = reason;
     for (const waiter of this.waiters.splice(0)) {
       waiter.signal.removeEventListener("abort", waiter.onAbort);
-      if (waiter.reviewFor) this.reviewOwners.delete(waiter.reviewFor);
       waiter.reject(reason);
     }
   }

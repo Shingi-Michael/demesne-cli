@@ -57,7 +57,7 @@ const f = await fixture({
   providerId: "test", modelId: "qwen3.8-27b", contextCapacity: 262144,
   async listModels() { return [{ id: "qwen3.8-27b", provider: "test", contextWindow: 262144 }]; },
   async *stream(messages) {
-    yield { type: "text_delta", delta: messages.findLast((message) => message.role === "user")?.content === prompt ? answer : "Ready." };
+    yield { type: "text_delta", delta: String(messages.findLast((message) => message.role === "user")?.content ?? "").startsWith(prompt) ? answer : "Ready." };
     yield { type: "finish", reason: "stop" };
   },
 });

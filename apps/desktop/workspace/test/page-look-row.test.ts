@@ -48,7 +48,7 @@ test("page checks in a row are one line with every picture in one strip", () => 
   const look = (ids: string, n: string) => ({ name: "look_at_page", state: "done", durationMs: 3000, input: { url: `localhost:56639?ids=${ids}` },
     message: JSON.stringify({ url: `http://localhost:56639/?ids=${ids}`, title: "Settings", width: "1280px", steps: [], errors: [], errorCount: 0,
       pictures: [{ id: `0b0b0b0b-1111-4222-8333-${n.padStart(12, "0")}`, width: 960, height: 600, label: "on opening" }] }) });
-  const tools = [look("overview,general", "1"), look("keys,models", "2"), look("permissions,drive", "3")];
+  const tools = [look("overview,general", "1"), look("keys,models", "2"), look("permissions,usage", "3")];
   expect(tools.every(cleanLook)).toBe(true);
   const group = pageLookGroup(tools, () => undefined);
   expect([group.verb, group.files, group.durationMs]).toEqual(["Opened 3 pages", "localhost:56639", 9000]);

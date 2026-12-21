@@ -15,7 +15,7 @@ async function setup() {
   });
   const a = (await f.client.createSession({ workspacePath: f.workspace, trustWorkspace: true })).session;
   const b = (await f.client.createSession({ workspacePath: f.workspace, trustWorkspace: true })).session;
-  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a.id, headless: true, changed() {} });
+  const host = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: a.id, changed() {} });
   await host.connect();
   return { ...f, host, a, b, calls, counts, hold: (promise?: Promise<void>) => { hold = promise; }, close: async () => { host.dispose(); await f.close(); } };
 }
@@ -34,7 +34,7 @@ test("each chat restores its persisted model, including a new host opening it", 
     expect((await f.client.health()).model).toBe("b");
     await f.host.select(f.b.id);
     expect(f.host.model.id).toBe("c");
-    const reopened = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: f.a.id, headless: true, changed() {} });
+    const reopened = new WorkspaceHost({ client: f.client, settings: f.settings, workspace: f.workspace, sessionId: f.a.id, changed() {} });
     try { await reopened.connect(); expect(reopened.model.id).toBe("b"); expect(reopened.reasoning).toBe("high"); }
     finally { reopened.dispose(); }
   } finally { await f.close(); }

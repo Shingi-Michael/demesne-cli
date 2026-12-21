@@ -18,9 +18,9 @@ const followUp = "Desktop smoke: continue while the window is closed";
 const aside = "Desktop smoke: a second conversation";
 const asideDone = "A second conversation is here.";
 // A wide table: alignment, number columns and sideways scroll (pass 119 A).
-const smokeTable = ["| Model | Provider | Turns | Finished | Tool calls | Tool errors | Checks passed | Tok/s | First token | Drive runs | Notes |", "| --- | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-  "| GPT-6.1 Sol | ChatGPT | 281 | 96% | 3,412 | 41 | 88% | 58 | 0.8 s | 7 | Most of the month's work |", "| Qwen 3.8 27B | LM Studio on this Mac | 118 | 90% | 1,206 | 33 | 79% | 34 | 0.3 s | 2 | Fastest to start |",
-  "| `desktop-small` | Local | 9 | 100% | 22 | 0 | 100% | 120 | 0.1 s | 0 | — |"].join("\n");
+const smokeTable = ["| Model | Provider | Turns | Finished | Tool calls | Tool errors | Checks passed | Tok/s | First token | Notes |", "| --- | :---: | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| GPT-6.1 Sol | ChatGPT | 281 | 96% | 3,412 | 41 | 88% | 58 | 0.8 s | Most of the month's work |", "| Qwen 3.8 27B | LM Studio on this Mac | 118 | 90% | 1,206 | 33 | 79% | 34 | 0.3 s | Fastest to start |",
+  "| `desktop-small` | Local | 9 | 100% | 22 | 0 | 100% | 120 | 0.1 s | — |"].join("\n");
 let asideAnswers = 0;
 // A sub-agent's turn: the chat asks an agent, the agent reads one file and
 // reasons (which must stay with it), then the chat answers.
@@ -32,7 +32,6 @@ const thinkingPrompt = "Desktop smoke: readable thinking";
 const previewPrompt = "Desktop smoke: run the site";
 const overlapPrompt = "Desktop smoke: edit what another agent changed";
 const askPrompt = "Desktop smoke: ask me first";
-const missionPushPrompt = "Desktop smoke: the mission tries to push";
 const brokePrompt = "Desktop smoke: break a check";
 const steerPrompt = "Desktop smoke: steer me";
 const habitPrompt = "Desktop smoke: check the version again";
@@ -88,7 +87,7 @@ const ghPullRequest = (state: "OPEN" | "MERGED") => writeFileSync(ghPr, JSON.str
   comments: [], statusCheckRollup: [{ __typename: "CheckRun", name: "build", status: "COMPLETED", conclusion: "SUCCESS", completedAt: new Date(Date.now() - 3_000_000).toISOString() }],
 }));
 let previewRound = 0;
-let askRound = 0, missionRound = 0;
+let askRound = 0;
 let brokeRound = 0;
 // The processor itself, so the last check can let it switch models (turns
 // before it run on one fixed model).
@@ -98,7 +97,6 @@ let nextThought!: () => void, finishThought!: () => void;
 const thoughtGate = new Promise<void>(resolve => { nextThought = resolve; });
 const thoughtFinish = new Promise<void>(resolve => { finishThought = resolve; });
 let round = 0, release: (() => void) | undefined;
-let failSuggestions = false, offerIdeas = false;
 // The plan's usage windows the stand-in provider reports.
 let smokeLimits: import("../packages/protocol/src/index.ts").PlanLimits[] = [];
 const gate = new Promise<void>(done => { release = done; });
@@ -107,19 +105,16 @@ const f = await fixture({
   planLimits: () => smokeLimits,
   async listModels() { smokeProcessor = this; return [{ id: "desktop-test", provider: "test", contextWindow: 262144, reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"], defaultReasoningLevel: "low" }, { id: "desktop-small", provider: "test", contextWindow: 32768 }, { id: "desktop-fast", provider: "test", contextWindow: 131072 }, { id: "desktop-wide", provider: "test", contextWindow: 1048576 }, { id: "far-away-large", provider: "other", contextWindow: 200000 }, { id: "far-away-mini", provider: "other", contextWindow: 128000 }]; },
   async *stream(messages, _tools, signal) {
-    const user = messages.findLast(message => message.role === "user")?.content;
-    if (typeof user === "string" && user.startsWith("Drive report: ")) {
-      yield { type: "text_delta", delta: "Noted: Drive stopped before changing anything." };
-      yield { type: "finish", reason: "stop" };
-      return;
-    }
+    // Notes (Heartbeat, approvals, ...) ride after a message's text; match the text only.
+    const plain = (content: unknown) => typeof content === "string" ? content.replace(/\n\n<system-note>\n[\s\S]*\n<\/system-note>$/, "") : content;
+    const user = plain(messages.findLast(message => message.role === "user")?.content);
     if (typeof user === "string" && user.startsWith("Thread report: ")) {
       yield { type: "text_delta", delta: user.includes("status: failed") ? "One thread stopped." : user.includes("still working: 0") ? "Ready, and it stayed inside its files." : "One thread is ready." };
       yield { type: "finish", reason: "stop" };
       return;
     }
     // A thread's chat opens on its brief; a note from the orchestrator may come after it.
-    const opened = messages.find(message => message.role === "user")?.content;
+    const opened = plain(messages.find(message => message.role === "user")?.content);
     if (typeof opened === "string" && opened.startsWith("You're one of the threads")) {
       const index = opened.includes("Write the index"), credits = opened.includes("Write the credits");
       if (index || credits) {
@@ -184,32 +179,6 @@ const f = await fixture({
         yield { type: "text_delta", delta: "Three threads are on it, each in its own branch." };
         yield { type: "finish", reason: "stop" };
       }
-      return;
-    }
-    if (user === missionPushPrompt) {
-      // The mission's coder tries to publish, the one step that would ask.
-      if (missionRound++ === 0) yield { type: "tool_call_delta", index: 0, idDelta: "mission-push", nameDelta: "run_command", argumentsDelta: JSON.stringify({ argv: ["git", "push", "origin", "HEAD"] }) };
-      else yield { type: "text_delta", delta: "The push was declined; the branch waits for review." };
-      yield { type: "finish", reason: missionRound === 1 ? "tool_calls" : "stop" };
-      return;
-    }
-    if (_tools.some(tool => tool.name === "drive_ui")) {
-      // Keep planning pending so the actual UI can exercise Pause/Resume/Stop.
-      await new Promise<void>(resolve => {
-        if (signal.aborted) resolve();
-        else signal.addEventListener("abort", () => resolve(), { once: true });
-      });
-      signal.throwIfAborted();
-      return;
-    }
-    if (String(messages[0]?.content).includes("planner for one software workspace")) {
-      if (failSuggestions) throw new Error("Fixture suggestion service unavailable");
-      // Late in the run Drive offers ideas, citing whatever signal it was given.
-      const cited = offerIdeas ? (JSON.parse(String(messages.findLast(message => message.role === "user")?.content ?? "{}")).signals ?? [])[0]?.id : undefined;
-      const proposals = cited ? ["Add tests for fuzzy search ranking", "Drop the unused sidebar sort helper", "Cache the file list between turns"].map((title, index) => ({
-        kind: "tidy", title, why: "Fixture idea for the composer strip.", evidence: [cited], check: "bun test", minutes: 5 + index * 3, coders: 1, confidence: "high", value: 4 - index })) : [];
-      yield { type: "tool_call_delta", index: 0, idDelta: "suggestions", nameDelta: "propose_next", argumentsDelta: JSON.stringify({ proposals }) };
-      yield { type: "finish", reason: "tool_calls" };
       return;
     }
     if (messages[0]?.content?.includes("immutable coding-session checkpoints")) {
@@ -349,8 +318,7 @@ const f = await fixture({
       return;
     }
     if (user !== prompt) {
-      // NEXT can ask this processor for proposals independently of the coder.
-      yield { type: "text_delta", delta: "{\"proposals\":[]}" };
+      yield { type: "text_delta", delta: "Ready." };
       yield { type: "finish", reason: "stop" };
       return;
     }
@@ -404,7 +372,7 @@ async function type(text: string) {
   // The daemon can finish a turn before the window hears of it; Enter while
   // the window still shows a running turn would queue the text instead.
   await until(() => evaluate<boolean>("return !document.querySelector('#send-label .stop-word');"), "composer idle");
-  await page.locator("textarea").fill(text); await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").fill(text); await page.locator("#composer textarea").press("Enter");
 }
 async function textIncludes(text: string) {
   // A turn scrolled out of view isn't drawn (content-visibility), so its
@@ -472,16 +440,16 @@ async function reopenChat(id: string) {
 async function close() {
   if (!desktop) return;
   const closing = desktop; desktop = undefined;
-  // Exercise the normal quit path, including host EOF and Drive handoff.
+  // Exercise the normal quit path, including host EOF.
   await closing.close();
 }
 let sessionId = "";
 try {
   await open(false, true);
   await capture("01-start");
-  // An idle project opens prompt-first, even if Drive has ideas for it.
+  // An idle project opens prompt-first.
   await page.getByPlaceholder("Ask about this project…").waitFor();
-  assert.match(await page.locator("#home-when").innerText(), /^\S+ (morning|afternoon|evening|night)$/);
+  assert.match(await page.locator("#home-when").innerText(), /^\S+$/);
   assert.equal(await page.locator("#home-when + h1").count(), 1, "time is directly above the greeting");
   assert.equal(await page.locator("#hero .away, #hero .hero-eyebrow svg").count(), 0, "no idle summary or decorative label");
   assert(await page.locator("#hero .intro + #hero-composer textarea").isVisible(), "the shared composer follows the greeting");
@@ -526,15 +494,15 @@ try {
   assert.equal(await page.getByText("The streamed update arrived.").count(), 0, "streamed reasoning stays out of the window");
   finishThought();
   await textIncludes("Thinking check complete.");
-  await page.locator("textarea").fill("");
-  await page.locator("textarea").press("ArrowUp");
-  assert.equal(await page.locator("textarea").inputValue(), thinkingPrompt, "Up recalls the last prompt into an empty composer");
-  await page.locator("textarea").fill("Keep this draft");
-  await page.locator("textarea").press("ArrowUp");
-  assert.equal(await page.locator("textarea").inputValue(), "Keep this draft", "Up never replaces an existing draft");
-  await page.locator("textarea").fill("");
+  await page.locator("#composer textarea").fill("");
+  await page.locator("#composer textarea").press("ArrowUp");
+  assert.equal(await page.locator("#composer textarea").inputValue(), thinkingPrompt, "Up recalls the last prompt into an empty composer");
+  await page.locator("#composer textarea").fill("Keep this draft");
+  await page.locator("#composer textarea").press("ArrowUp");
+  assert.equal(await page.locator("#composer textarea").inputValue(), "Keep this draft", "Up never replaces an existing draft");
+  await page.locator("#composer textarea").fill("");
   // A big paste folds into one chip instead of a wall of text; × takes it back.
-  await page.locator("textarea").evaluate((editor) => {
+  await page.locator("#composer textarea").evaluate((editor) => {
     const data = new DataTransfer();
     data.setData("text/plain", Array.from({ length: 40 }, (_, i) => `log line ${i + 1}`).join("\n"));
     editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
@@ -542,7 +510,7 @@ try {
   const pasteChip = page.locator("#attach-row .att.paste");
   await until(() => pasteChip.isVisible(), "a big paste folds into a chip");
   assert.equal((await pasteChip.innerText()).replace(/\s+/g, " ").replace("×", "").trim(), "TXT Pasted text · 40 lines", "the chip counts the lines");
-  assert.equal(await page.locator("textarea").inputValue(), "", "the paste stays out of the text box");
+  assert.equal(await page.locator("#composer textarea").inputValue(), "", "the paste stays out of the text box");
   await pasteChip.getByRole("button", { name: "Remove the pasted text" }).click();
   await until(() => pasteChip.count().then(n => n === 0), "× takes the paste back");
   await click("toggle-steps");
@@ -638,14 +606,13 @@ try {
   await page.getByRole("searchbox", { name: "Search chats and projects" }).press("Escape");
   assert.equal(await page.getByRole("searchbox", { name: "Search chats and projects" }).inputValue(), "", "Escape clears the search");
   await until(() => page.locator(".sidebar-session[aria-current='page']").isVisible(), "the list is back after search");
-  assert(await page.locator("#drive-page").count() === 0, "Drive has no page");
   // Projects stay visible, and each project owns a collapsible list of chats.
   assert.equal(await page.locator("#desktop-project-button, #sidebar-open-folder, #sidebar-branches").count(), 0, "The sidebar names the project once, in its group");
   assert((await page.locator(".sidebar-project.active .sidebar-project-name").getAttribute("title"))?.startsWith(f.workspace), "The project's line carries its folder");
   await page.getByRole("searchbox", { name: "Search chats and projects" }).focus();
   await until(() => page.locator("#sidebar-projects").isVisible(), "projects are visible");
   // ⌘K is Search: the row itself becomes the field.
-  await page.locator("textarea").focus();
+  await page.locator("#composer textarea").focus();
   await page.keyboard.press("Control+k");
   await until(() => evaluate<boolean>("return document.activeElement?.id === 'sidebar-search';"), "Ctrl+K puts you in Search");
   await page.getByRole("searchbox", { name: "Search chats and projects" }).press("Escape");
@@ -712,7 +679,9 @@ try {
       // The textbox's existing 1px outset ring is outside its DOM rectangle.
       leftDelta: Math.abs(boxRect.left - 1 - barRect.left),
       rightDelta: Math.abs(boxRect.right + 1 - barRect.right),
-      boxRadius: boxStyle.borderBottomLeftRadius,
+      // Demesne's Milky Way composer is flat along the bottom (the bar carries
+      // the lower corners there); the top corners are rounded in every theme.
+      boxRadius: boxStyle.borderTopLeftRadius,
       leftRadius: barStyle.borderBottomLeftRadius,
       rightRadius: barStyle.borderBottomRightRadius,
       edge: barStyle.boxShadow,
@@ -722,8 +691,8 @@ try {
   });
   assert(homeControls.leftDelta < 1 && homeControls.rightDelta < 1, "Home controls align with both painted textbox edges, including its ring");
   assert.notEqual(homeControls.boxRadius, "0px", "the textbox has rounded corners");
-  assert.equal(homeControls.leftRadius, homeControls.boxRadius, "Home controls match the textbox's lower-left radius");
-  assert.equal(homeControls.rightRadius, homeControls.boxRadius, "Home controls match the textbox's lower-right radius");
+  assert.equal(homeControls.leftRadius, homeControls.boxRadius, "Home controls match the textbox's corner radius");
+  assert.equal(homeControls.rightRadius, homeControls.boxRadius, "Home controls match the textbox's corner radius on the right");
   assert.equal(homeControls.formRadius, homeControls.boxRadius, "the Home glass background is rounded too");
   assert.equal(homeControls.edge, "none", "Home controls do not add a border ring");
   assert.equal(homeControls.borderWidth, "0px", "Home controls stay borderless");
@@ -781,7 +750,7 @@ try {
   await until(() => page.locator(`.sidebar-session[data-args*='${sessionId}']`).innerText().then(text => text.includes("renamed")), "the row shows its new title");
   // Ctrl+Tab steps to the other chat and Ctrl+Shift+Tab steps back.
   const current = () => page.locator(".sidebar-session[aria-current='page']").getAttribute("data-args");
-  await page.locator("textarea").focus();
+  await page.locator("#composer textarea").focus();
   await page.keyboard.press("Control+Tab");
   await until(async () => !(await current())?.includes(sessionId), "Ctrl+Tab opens the next chat");
   await page.keyboard.press("Control+Shift+Tab");
@@ -849,8 +818,8 @@ try {
   await capture("02-pr-news");
   await page.keyboard.press("Enter");
   await until(async () => (await current())?.includes(asideId), "Hand it to the chat opens the chat");
-  await until(() => page.locator("textarea").inputValue().then(value => value.startsWith("Pull request #287") && value.includes("The peek opens too soon.")), "the news waits in the composer");
-  await page.locator("textarea").fill("");
+  await until(() => page.locator("#composer textarea").inputValue().then(value => value.startsWith("Pull request #287") && value.includes("The peek opens too soon.")), "the news waits in the composer");
+  await page.locator("#composer textarea").fill("");
   await page.locator(`:is(#sidebar-sessions, #sidebar-chats) .sidebar-session[data-args*='${sessionId}']`).click();
   await textIncludes(completed);
   ghPullRequest("MERGED");
@@ -953,7 +922,7 @@ try {
   await until(async () => (await f.client.routines()).routines.length === 0, "Delete removes the routine");
   await page.locator('.sidebar-nav [data-action="page-open"]', { hasText: "Scheduled" }).click();
   await until(() => page.locator("#page").isHidden(), "Scheduled folds away from its row");
-  // Customize: the project's instructions, commands and workflows, edited in place.
+  // Customize: the project's instructions and commands, edited in place.
   await page.locator('.sidebar-foot [data-action="page-open"][data-args*="customize"]').click();
   await until(() => page.locator('#page[data-kind="customize"] .cz-row').first().isVisible(), "Customize opens in place of the chat");
   const instructionsPath = join(f.workspace, "DEMESNE.md");
@@ -973,23 +942,23 @@ try {
   await page.locator("#page .cz-save").click();
   await until(() => page.locator("#page .cz-row", { hasText: "/ship-it" }).isVisible(), "the new command is listed");
   await page.locator("#page .cz-row", { hasText: "/ship-it" }).locator('[data-action="cz-run"]').click();
-  await until(() => page.locator("textarea").first().inputValue().then(value => value.startsWith("/ship-it")), "Run puts the command in the composer");
+  await until(() => page.locator("#composer textarea").first().inputValue().then(value => value.startsWith("/ship-it")), "Run puts the command in the composer");
   assert(await page.locator("#page").isHidden(), "Run leaves Customize");
-  await page.locator("textarea").first().fill("");
+  await page.locator("#composer textarea").first().fill("");
   rmSync(join(f.workspace, ".demesne", "commands", "ship-it.md"));
   if (hadInstructions === null) rmSync(instructionsFile!); else writeFileSync(instructionsFile!, hadInstructions);
   // Settings is a page: the sidebar becomes its list, each row has its own control.
   await page.locator(".sidebar-settings").click();
   await page.locator('#page[data-kind="settings"]').waitFor();
-  // It opens on the Overview: one sentence, six tiles, and what's worth a look (pass 116 A).
+  // It opens on the Overview: one sentence, what's worth a look, and the plan.
   await page.locator("#settings-nav .st-nav.on").filter({ hasText: "Overview" }).waitFor();
   assert(await page.locator("#sidebar-projects").isHidden(), "the sidebar holds Settings' list instead of the chats");
   assert.equal(await page.locator("#workspace-title").innerText(), "Settings", "the title bar says Settings");
-  assert.equal(await page.locator("#settings-nav .st-nav").count(), 14, "fourteen sections in four categories");
+  assert.equal(await page.locator("#settings-nav .st-nav").count(), 13, "thirteen sections in four categories");
   await page.locator("#page .ov-say").filter({ hasText: "Answers come from" }).waitFor();
-  assert.equal(await page.locator("#page .ov-tile").count(), 6, "six tiles");
+  assert.equal(await page.locator("#page .ov-tile").count(), 0, "the overview has no tiles");
   await capture("02-settings-overview");
-  await page.locator("#page .ov-tile").filter({ hasText: "Permissions" }).click();
+  await page.locator("#page .ov-say .ov-link").last().click();
   await page.locator("#settings-nav .st-nav.on").filter({ hasText: "Permissions" }).waitFor();
   await page.locator("#settings-nav .st-nav").filter({ hasText: "General" }).click();
   await page.locator("#settings-nav .st-nav.on").filter({ hasText: "General" }).waitFor();
@@ -999,10 +968,9 @@ try {
   await until(() => page.evaluate("localStorage.getItem('demesne-open-on')").then(value => value === "last"), "Open on remembers Last chat");
   await page.locator("#page .st-row").filter({ hasText: "Open on" }).getByRole("button", { name: "Home" }).click();
   await until(() => page.evaluate("localStorage.getItem('demesne-open-on')").then(value => value === "home"), "Open on goes back to Home");
-  // Notifications have their own page again (pass 207), with a banner; every control ends on one edge.
+  // Notifications have their own page; every control ends on one edge.
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Notifications" }).click();
   await page.getByRole("switch", { name: "A chat finishes" }).waitFor();
-  await page.locator("#page .nt-banner").waitFor();
   const edges = await page.locator("#page .st-group .st-ctl").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().right)));
   assert(new Set(edges).size === 1, `every control on Notifications ends on one edge: ${[...new Set(edges)].join(", ")}`);
   assert(await page.locator("#status").isHidden(), "the chat's status bar stays off Settings");
@@ -1020,11 +988,11 @@ try {
   // DEMESNE_GLASS=0 turns glass off on Linux and Windows; the Mac always has it (policy.ts desktopGlass).
   assert.equal(await page.locator("#page [data-glass]").count(), process.platform === "darwin" ? 1 : 0, "the Glass slider follows desktopGlass: always on the Mac, off with DEMESNE_GLASS=0 elsewhere");
   await page.locator("#page .ap-preview").waitFor();
-  await page.locator("#page .ap-card.on").waitFor();
+  await page.locator("#page .ap-card.on").first().waitFor();
   await capture("02-themes");
   await page.locator(`#page .ap-card[data-args*='"demesne-light"']`).click();
-  await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--ink").toUpperCase() === "#F6F8FA");
-  assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--ink").trim()), "rgb(242 242 242)", "The desktop wears its own light palette");
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--ink").toUpperCase() === "#F7F7FC");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--ink").trim()), "rgb(239 240 247)", "The desktop wears its own light palette");
   assert(await page.locator('#page[data-kind="settings"]').isVisible(), "Settings stays open while the theme changes");
   await capture("02-light-settings");
   await page.locator("#page .settings-segments button").filter({ hasText: "Large" }).click();
@@ -1039,7 +1007,7 @@ try {
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Appearance" }).click();
   await page.locator(`#page .ap-card[data-args*='"demesne"']`).click();
   await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--ink").toUpperCase() === "#08090D");
-  assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--ink").trim()), "rgb(22 22 23)", "The desktop wears its own dark palette");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--ink").trim()), "rgb(8 9 13)", "The desktop wears its own dark palette");
   const accent = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--acc").trim());
   const neutralAccent = await accent();
   await page.locator("#page .st-inks button[aria-label='Warm']").click();
@@ -1052,7 +1020,7 @@ try {
   // The rows backed by config.toml and the daemon.
   // A config with many "Always" rules, some of them very long one-off
   // commands (Mike had 61, the longest 682 characters), stays short and tidy.
-  // Written before the Drive step, whose save reads config.toml again.
+  // Written before the Permissions step, whose save reads config.toml again.
   const configPath = join(f.home, ".demesne/config.toml");
   const manyRules = [
     ...Array.from({ length: 15 }, (_, i) => `run_command:zzgit log -${i}`),
@@ -1062,13 +1030,14 @@ try {
     "edit_file:zz/apps/desktop", "edit_file:zz/.github/workflows", "delete_path:zz/donkeys.py",
   ];
   writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\n[permissions]\nallow = [${manyRules.map((rule) => JSON.stringify(rule)).join(", ")}]\n`);
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Drive" }).click();
-  const tokens = page.getByRole("textbox", { name: "Tokens" });
-  await tokens.waitFor();
-  await tokens.fill("400k");
-  await tokens.press("Enter");
-  await until(() => tokens.inputValue().then(value => value === "400,000"), "a typed Drive limit is saved");
-  assert.match(readFileSync(join(f.home, ".demesne/config.toml"), "utf8"), /max_tokens = 400000/, "Drive's token limit lands in config.toml");
+  // Saving any setting makes the host read config.toml again; nudge a limit
+  // up and back so the rules written above are seen.
+  await page.locator("#settings-nav .st-nav").filter({ hasText: "Data and daemon" }).click();
+  await page.locator('#page input[data-key="agent.max_model_rounds"]').waitFor();
+  await page.locator('#page button[aria-label="Model rounds: more"]').click();
+  await until(() => page.locator('#page input[data-key="agent.max_model_rounds"]').inputValue().then(value => value === "65"), "a saved setting reloads config.toml");
+  await page.locator('#page button[aria-label="Model rounds: less"]').click();
+  await until(() => page.locator('#page input[data-key="agent.max_model_rounds"]').inputValue().then(value => value === "64"), "and back to its default");
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Permissions" }).click();
   await until(() => page.locator("#page .pm-mode").count().then(count => count === 4), "the permissions page is open");
   assert.equal(await page.locator("#page .pm-folder").count(), 0, "trusted folders aren't managed in Settings");
@@ -1091,18 +1060,25 @@ try {
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Keyboard shortcuts" }).click();
   assert(await page.locator("#page .st-keys").count() > 10, "the shortcuts are listed");
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Accounts" }).click();
-  await page.locator("#page .st-row").filter({ hasText: "Provider setup" }).waitFor();
+  await page.locator("#page .st-row").filter({ hasText: "OpenAI or compatible endpoint" }).waitFor();
   await capture("02-providers");
-  await page.locator("#page .st-row").filter({ hasText: "Provider setup" }).getByRole("button", { name: "Open" }).click();
+  await page.locator("#settings-nav .st-back").click();
+  await until(() => page.locator("#page").isHidden(), "Back to chats closes Settings");
+  await type("/providers");
+  await page.locator("#overlay .menu-row").filter({ hasText: "Provider setup" }).waitFor();
+  await page.locator("#overlay .menu-row").filter({ hasText: "Provider setup" }).click();
   await page.locator("#setup:not([hidden])").waitFor();
   await capture("02-setup");
   await page.keyboard.press("Escape");
   await page.locator("#setup").waitFor({ state: "hidden" });
   if (await page.locator("#page").isVisible()) await page.keyboard.press("Escape");
-  // The picker lists four models, numbered, with the rest one step away.
+  // The /providers run above is recent now; the command list below starts fresh.
+  await page.evaluate(() => localStorage.removeItem("demesne.recentCommands"));
+  // The picker lists the model in use and the two most used, then one row per tool.
   await page.locator("#composer-model").click();
   await page.locator("#overlay .mp-row").first().waitFor();
-  assert(await page.locator("#overlay .mp-key", { hasText: /^[2-4]$/ }).count() === 3, "the short list numbers the other three models");
+  assert.deepEqual(await page.locator("#overlay .mp-row:not(.mp-tool) .mp-key").allInnerTexts(), ["2", "3"], "the short list numbers the other two models");
+  assert.equal(await page.locator("#overlay .mp-tool").count(), 2, "each tool is one row with its count");
   assert(await page.getByRole("textbox", { name: "Filter models" }).isVisible(), "the search sits on top, in sight");
   assert.equal(await evaluate<string>("return document.activeElement?.id;"), "chooser-filter", "the search has the keyboard");
   assert.equal(await page.locator("#overlay .mp").count(), 1, "the picker is one panel");
@@ -1154,15 +1130,14 @@ try {
   await capture("02-models-card");
   await page.locator("#overlay .mp-search").hover();
   await until(() => page.locator("#model-card.show").count().then(count => count === 0), "off the rows the card closes");
-  await page.locator("#overlay .mp-row", { hasText: "More models" }).click();
-  await until(() => page.locator("#overlay .mp-row", { hasText: "Far Away Large" }).isVisible(), "More models unfolds in the same panel");
-  assert.equal(await page.locator("#overlay .mp-group", { hasText: "other" }).count(), 1, "the rest come by provider");
+  await page.locator("#overlay .mp-tool", { hasText: "other" }).click();
+  await until(() => page.locator("#overlay .mp-row", { hasText: "Far Away Large" }).isVisible(), "a tool's models unfold in the same panel");
   await capture("02-models-more");
   await page.getByRole("textbox", { name: "Filter models" }).fill("far");
   await until(() => page.locator("#overlay .mp-row").count().then(count => count === 2), "a search lists only its matches");
   assert.equal(await page.locator("#overlay .mp-row b").first().innerText(), "Far", "the match is marked");
   await page.keyboard.press("Escape");
-  await page.locator("textarea").fill("/");
+  await page.locator("#composer textarea").fill("/");
   await page.locator("#completion .cm-row").first().waitFor();
   assert.equal(await page.locator("#completion .cm-row .cm-name").first().innerText(), "new", "commands are listed without the slash");
   assert.equal(await page.locator("#completion .cm-row .cm-ico").count(), await page.locator("#completion .cm-row").count(), "every command has an icon");
@@ -1170,11 +1145,11 @@ try {
   const groups = await page.locator("#completion .cm-group").allInnerTexts();
   assert.deepEqual(groups.slice(0, 6), ["Chat", "The last turn", "Get work done", "Model", "Look", "Demesne"], `commands sit in six groups by what they act on: ${groups.join(", ")}`);
   await capture("02-commands");
-  await page.locator("textarea").fill("/comp");
+  await page.locator("#composer textarea").fill("/comp");
   await until(() => page.locator("#completion .cm-row").count().then(count => count === 1), "typing narrows the list");
   await page.keyboard.press("Tab");
-  await until(() => page.locator("textarea").inputValue().then(text => text.startsWith("/compact")), "choosing a row writes the command with its slash");
-  await page.locator("textarea").fill("");
+  await until(() => page.locator("#composer textarea").inputValue().then(text => text.startsWith("/compact")), "choosing a row writes the command with its slash");
+  await page.locator("#composer textarea").fill("");
 
 
   // The receipt opens the turn's steps; the edit's row unfolds its diff in place.
@@ -1243,7 +1218,7 @@ try {
   await page.locator(".steps .crew-line", { hasText: agentTask }).last().click();
   await until(() => page.locator(".steps .agent-steps").count().then(count => count === 0), "a second click folds the agent's guide");
   // The mode word under the composer: Alt+M steps Ask → Accept edits → Plan → Auto → Orchestrate → Ask.
-  await page.locator("textarea").focus();
+  await page.locator("#composer textarea").focus();
   for (const [word, policy] of [["Accept edits", { acceptEdits: true, autoApprove: false }], ["Plan", { acceptEdits: false, autoApprove: false }],
     ["Auto", { acceptEdits: false, autoApprove: true }], ["Orchestrate", { acceptEdits: false, autoApprove: false, orchestrate: true }], ["Ask", { acceptEdits: false, autoApprove: false }]] as const) {
     await page.keyboard.press("Alt+KeyM");
@@ -1265,7 +1240,7 @@ try {
   writeFileSync(shot, await sharp({ create: { width: 320, height: 200, channels: 3, background: "#3d5a80" } }).png().toBuffer());
   await page.locator("#attach-input").setInputFiles(shot);
   await page.locator("#attach-row .att img").waitFor();
-  await page.locator("textarea").fill("Make the header match this");
+  await page.locator("#composer textarea").fill("Make the header match this");
   await capture("03-attach");
   await page.locator("#attach-row .att").hover();
   await page.locator("#attach-row .att-x").click();
@@ -1279,15 +1254,15 @@ try {
   await page.locator("#attach-row .att").hover();
   await page.locator("#attach-row .att-x").click();
   await until(() => page.locator("#attach-row .att").count().then(count => count === 0), "removing the big image empties the row");
-  await page.locator("textarea").fill("");
+  await page.locator("#composer textarea").fill("");
   await desktop!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 680));
   await until(() => page.evaluate(() => window.innerWidth <= 900), "narrow desktop size");
-  assert(await page.locator("textarea").isVisible(), "Composer remains available at minimum window size");
+  assert(await page.locator("#composer textarea").isVisible(), "Composer remains available at minimum window size");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Workspace does not overflow horizontally");
   await capture("03-narrow-review");
   await desktop!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1180, 820));
-  const removedHeaderControls = page.locator('#desktop-toolbar :is([data-action="new-session"], #drive-pill, .header-more)');
-  assert.equal(await removedHeaderControls.count(), 0, "no duplicate new-chat, Drive or conversation menu controls");
+  const removedHeaderControls = page.locator('#desktop-toolbar :is([data-action="new-session"], .header-more)');
+  assert.equal(await removedHeaderControls.count(), 0, "no duplicate new-chat or conversation menu controls");
   for (let i = 0; i < 3; i++) {
     const text = `Compaction fixture ${i}`;
     await type(text);
@@ -1422,7 +1397,7 @@ try {
   await contextWord.click();
   await until(() => page.locator("#cards [data-card=context].open.pointed").count().then(count => count === 1), "the word opens the card in the column");
   const cardText = (await columnCard.innerText()).replace(/\s+/g, " ");
-  assert.match(cardText, /Test plan Plus 5-hour window 78% used · resets .+ This week 41% used Drive pauses its own runs at 90%/, `the plan's half of the card: ${cardText}`);
+  assert.match(cardText, /Test plan Plus 5-hour window 78% used · resets .+ This week 41% used/, `the plan's half of the card: ${cardText}`);
   assert(await page.locator("#context-card").isHidden(), "the card never shows twice");
   await capture("06-context-and-plan");
   assert.equal((await f.client.planLimits()).limits[0]?.primary?.usedPercent, 78, "the daemon serves the provider's numbers");
@@ -1445,7 +1420,7 @@ try {
   await desktop!.evaluate(({ dialog }, workspace) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [workspace] });
   }, secondProject);
-  await page.locator("textarea").focus();
+  await page.locator("#composer textarea").focus();
   await page.keyboard.press("Control+o");
   await until(() => page.locator("#sidebar-sessions").getAttribute("data-workspace").then(path => path === secondProject), "sidebar opens another project");
   // Opening it switches chats; typing before the switch lands loses the text.
@@ -1487,16 +1462,17 @@ try {
   await primary.locator(`.sidebar-session[data-args*="${sessionId}"]`).click();
   await until(() => page.locator(".sidebar-project.active").getAttribute("data-project").then(path => path === f.workspace), "switching back to the second project in manual order");
   assert.deepEqual(await projectOrder(), [secondProject, f.workspace], "switching projects preserves manual ordering");
-  await page.locator("textarea").focus();
+  await page.locator("#composer textarea").focus();
   await capture("07-project-groups");
   // Where you are (pass 201 A): the chat you're in is a filled row, and the other projects step back.
   const whereYouAre = await page.evaluate(() => {
     const row = document.querySelector<HTMLElement>("#desktop-sidebar .sidebar-session.selected");
+    const style = row ? getComputedStyle(row) : null;
     const other = document.querySelector<HTMLElement>("#sidebar-sessions .sidebar-project:not(:has(.sidebar-session.selected)) .sidebar-project-name");
     const mine = row?.closest(".sidebar-project")?.querySelector<HTMLElement>(".sidebar-project-name");
-    return { fill: row ? getComputedStyle(row).backgroundColor : "", other: other ? getComputedStyle(other).color : "", mine: mine ? getComputedStyle(mine).color : "" };
+    return { fill: style?.backgroundColor ?? "", image: style?.backgroundImage ?? "", other: other ? getComputedStyle(other).color : "", mine: mine ? getComputedStyle(mine).color : "" };
   });
-  assert(whereYouAre.fill && !/rgba?\(0, 0, 0, 0\)|transparent/.test(whereYouAre.fill), `the chat you're in is a filled row: ${whereYouAre.fill}`);
+  assert((whereYouAre.fill && !/rgba?\(0, 0, 0, 0\)|transparent/.test(whereYouAre.fill)) || (whereYouAre.image && whereYouAre.image !== "none"), `the chat you're in is a filled row: ${whereYouAre.fill} ${whereYouAre.image}`);
   if (whereYouAre.other && whereYouAre.mine) assert.notEqual(whereYouAre.other, whereYouAre.mine, "the other projects step back a shade");
   // A page over the chat (Foundry here) hands the chat back where you left it, not at its top.
   // Scrolled up the way a person does it (a wheel), so the chat stops following its end.
@@ -1516,137 +1492,12 @@ try {
   await page.waitForTimeout(150);
   const back = await page.evaluate(() => document.getElementById("stage")!.scrollTop);
   assert(Math.abs(back - midway) <= 4, `the chat comes back where you left it: ${back} vs ${midway}`);
-  // Drive remains available on demand, including a briefing that contains only an error.
-  const line = page.locator("#briefing"), driveSheet = page.locator("#drive-sheet");
-  const openDrive = async () => { if (await driveSheet.isHidden()) await page.keyboard.press("Alt+j"); await driveSheet.waitFor(); };
-  const pressAction = (action: string) => evaluate(`const b = document.createElement("button"); b.dataset.action = ${JSON.stringify(action)}; document.body.append(b); b.click(); b.remove();`);
-  failSuggestions = true;
-  await pressAction("next-refresh");
-  await until(() => line.innerText().then(text => text.includes("Drive couldn't look for ideas")), "idea failures show on Drive's line");
-  failSuggestions = false;
-  await openDrive();
-  await line.getByRole("button", { name: "look again", exact: true }).click();
-  await until(() => driveSheet.isHidden(), "look again recovers, and the line goes quiet with nothing to offer");
-  await page.locator("textarea").fill("/drive --bounded Verify the Drive controls");
-  await page.locator("textarea").press("Enter");
-  const control = (name: string) => page.locator('[data-action="drive-control"]').filter({ hasText: new RegExp(`^${name}$`, "i") }).first();
-  await control("pause").waitFor();
-  assert.equal(await removedHeaderControls.count(), 0, "Drive activity does not reinsert permanent toolbar controls");
-  assert.equal(await line.locator(".bf-ring.work").count(), 1, "the requested briefing shows Drive working");
-  assert.deepEqual(await projectOrder(), [secondProject, f.workspace], "Drive worktrees stay within their parent project");
-  assert.equal(await page.locator(".sidebar-project.active").getAttribute("data-project"), f.workspace);
-  await capture("08-drive-working");
-  // The mission makes no chat in the sidebar; you write to it from Drive's line.
-  await until(() => line.innerText().then(text => text.includes("Verify the Drive controls")), "Drive's line names the mission");
-  assert.equal(await page.locator("#sidebar-sessions .sidebar-session", { hasText: "Drive mission:" }).count(), 0, "the mission's chat stays off the sidebar");
-  const home = await page.locator("#workspace-title").innerText();
-  // One line, one choice (pass 159 A): no fold, no notes or steps at the foot.
-  assert(await page.evaluate(() => document.getElementById("briefing")!.getBoundingClientRect().height <= 96), "a working mission is three short rows at most at the sidebar's foot");
-  assert.equal(await page.locator("#drive-reply .drive-told, #drive-reply .drive-mission, #drive-tell-form").count(), 0, "no notes, steps or Tell box at the foot");
-  // Drive's own mark (pass 161 A): a ring in the lead, no cube and no empty box.
-  assert.equal(await page.locator("#briefing .bf-lead.has-ring .bf-ring.work").count(), 1, "a working mission leads with Drive's ring");
-  assert.equal(await page.locator("#briefing .cube-mark").count(), 0, "no cube on Drive's line");
-  // You tell Drive from the composer.
-  await page.locator("textarea").fill("/drive tell Keep the tests green");
-  await page.locator("textarea").press("Enter");
-  await until(async () => (await f.client.listSessions()).length > 0 && (await page.locator("textarea").inputValue()) === "", "the note is sent");
-  await capture("08-drive-tell");
-  // Drive has no permanent tab of its own.
-  assert.equal(await page.locator(".header-drive").count(), 0, "no pinned Drive tab");
   // The sidebar toggle still lines up with the tab names.
   const levels = await page.evaluate(() => {
     const mid = (selector: string) => { const box = document.querySelector(selector)?.getBoundingClientRect(); return box && box.height ? box.top + box.height / 2 : null; };
     return { tab: mid("#workspace-tabs .bar-tab.on .bar-tab-name"), toggle: mid("#desktop-toggle-sidebar") };
   });
   for (const [name, y] of Object.entries(levels)) if (y !== null && levels.tab !== null) assert(Math.abs(y - levels.tab) <= 1.5, `the top bar is level: ${name} at ${y} vs tab names at ${levels.tab}`);
-  // Its own chat opens as a tab; your chat's tab goes back.
-  const chatTab = (name: string) => page.locator("#workspace-tabs .bar-tab[data-tab]", { hasText: name });
-  await page.locator('#briefing [data-action="select-session"]', { hasText: "Watch" }).click();
-  await until(() => page.locator("#workspace-title").innerText().then(text => text.startsWith("Drive mission")), "the mission's chat opens as a tab");
-  assert.equal(await page.locator("#drive-turn").count(), 0, "Drive's mission is never a turn inside a chat");
-  await capture("08-drive-chat");
-  await chatTab(home).locator("[role=tab]").click();
-  await until(() => page.locator("#workspace-title").innerText().then(text => text === home), "your chat's tab takes you back");
-  // Closing the mission's tab doesn't bring back a Drive tab.
-  await chatTab("Drive mission").hover();
-  await chatTab("Drive mission").locator(".bar-tab-close").click();
-  await until(() => chatTab("Drive mission").count().then(count => count === 0), "the mission's tab closes");
-  assert.equal(await page.locator(".header-drive").count(), 0, "and no Drive tab takes its place");
-  await openDrive();
-  await control("pause").click();
-  await control("resume").waitFor();
-  await until(() => page.locator("#briefing .bf-ring.pause").count().then(count => count === 1), "a paused mission's ring holds still");
-  // Drive never waits on you: its coder trying to publish is declined
-  // without asking, and nothing lands in your chat.
-  const missionId = (await f.client.listSessions()).find(session => session.title.startsWith("Drive mission:"))!.id;
-  await f.client.submitTurn(missionId, { content: missionPushPrompt, permissionMode: "allow", fromDrive: true });
-  await until(async () => (await f.client.getSessionState(missionId)).session.turns.at(-1)?.status === "completed", "the mission carries on past its publish step");
-  assert.equal(await page.locator("#approval .approval-row").count(), 0, "Drive's publish step never asks you");
-  assert.equal(await page.locator("#workspace-title").innerText(), home, "you stay in your chat");
-  await control("resume").click();
-  await control("pause").waitFor();
-  await control("stop").click();
-  await until(() => page.locator('[data-action="drive-control"]').filter({ hasText: /^pause$/i }).count().then(count => count === 0), "Stop ends the mission");
-  await capture("09-drive-stopped");
-  // Your chat gets Drive's report as a turn, and its model takes it in.
-  await until(() => page.locator(".request.drive-report").innerText().then(text => text.includes("Drive stopped") && text.includes("Verify the Drive controls")), "the mission's report lands in the chat it started from");
-  await until(() => page.locator(".response").last().innerText().then(text => text.includes("Noted: Drive stopped")), "your chat's model answers the report");
-  assert(await page.locator('.request.drive-report [data-action="select-session"]').isVisible(), "the report links to the mission's chat");
-  await capture("09-drive-report");
-  // In the mission's chat, what Drive asked its coder is a quiet line on the
-  // guide, not a bubble you seem to have typed; it unfolds to every word.
-  await page.locator('.request.drive-report [data-action="select-session"]').click();
-  const asked = page.locator(".drive-asked").first();
-  await until(() => asked.innerText().then(text => text.startsWith("→") || text.includes("Drive asked the coder")), "Drive's request is a line on the guide");
-  assert.equal(await page.locator(".request", { hasText: missionPushPrompt.slice(0, 30) }).count(), 0, "Drive's request is no bubble");
-  await asked.locator(".ds-fold").click();
-  await until(() => page.locator(".drive-asked + .ds-said").innerText().then(text => text.trim() === missionPushPrompt.trim()), "the line unfolds to the whole request");
-  await capture("09-drive-asked");
-  await chatTab(home).locator("[role=tab]").click();
-  await until(() => page.locator("#workspace-title").innerText().then(text => text === home), "back in your chat");
-  // The finished mission left a worktree without changes; its review card
-  // opens from Drive's line and discards it.
-  offerIdeas = true;
-  await page.locator(".sidebar-review:visible, .sidebar-project-review:visible").first().click();
-  await until(() => page.locator("#drive-reply.open .bf-row.branch").count().then(count => count === 1), "the branch unfolds as a row under Drive's line");
-  await page.locator("#drive-reply .bf-row.branch button.bf-title").click();
-  await until(() => page.locator("#drive-reply .bf-sum").isVisible(), "its title unfolds what Drive says it did");
-  await page.locator("#drive-reply .bf-row.branch").hover();
-  await capture("09-drive-branch");
-  await page.locator("#drive-reply").getByRole("button", { name: "Discard", exact: true }).click();
-  await until(() => page.locator("#branch-done").innerText().then(text => text.includes("Discarded Verify the Drive controls")), "what Discard did is its own quiet line");
-  await pressAction("next-refresh");
-  await until(() => page.locator("#briefing .bf-chip").innerText().then(text => text.includes("Drive has 3 ideas")), "Drive's chip names its ideas");
-  assert(await page.evaluate(() => Boolean(document.querySelector("#desktop-toolbar #drive-sheet > #briefing")) && !document.querySelector("#stage #briefing, #composer-slot #briefing, #desktop-sidebar #briefing")), "Drive's line sits in its sheet on the top bar, not over the composer or in the sidebar");
-  await openDrive();
-  // Drive runs nothing on its own until you turn it on here (its own runs
-  // spent plans while people were away); Turn off puts it back.
-  await until(() => page.locator("#briefing .bf-chip").innerText().then(text => text.includes("runs only what you start")), "Drive runs only what you start until you turn it on");
-  await capture("10-drive-off");
-  await page.locator("#briefing").getByRole("button", { name: "Run on its own", exact: true }).click();
-  await until(() => page.locator("#briefing .bf-chip").innerText().then(text => text.includes("starts the first after 20 quiet minutes") && text.includes("Turn off")), "Run on its own says when Drive starts");
-  await capture("10-drive-auto");
-  await openDrive();
-  await page.locator("#briefing").getByRole("button", { name: "Turn off", exact: true }).click();
-  await until(() => page.locator("#briefing .bf-chip").innerText().then(text => text.includes("Drive has 3 ideas") && text.includes("runs only what you start")), "Turn off puts it back to what you start");
-  await page.locator("#briefing .bf-chev").click();
-  await until(() => page.locator("#briefing .bf-word").innerText().then(text => text.includes("Three things I could do next")), "the line becomes Drive's reply");
-  await until(() => page.locator("#drive-reply.open .bf-row").count().then(count => count === 3), "Drive's ideas unfold under its line");
-  assert(await page.locator("#drive-reply .bf-row .bf-meta").first().innerText().then(text => text.includes("check bun test")), "each idea names the check that proves it");
-  await page.waitForTimeout(400);
-  assert(await page.evaluate(() => { const reply = document.getElementById("drive-reply")!.getBoundingClientRect(), bar = document.getElementById("desktop-toolbar")!.getBoundingClientRect(); return reply.top >= bar.bottom && reply.bottom <= innerHeight && reply.right <= innerWidth; }), "the reply unfolds in the sheet under the top bar, inside the window");
-  await page.locator("#drive-reply .bf-row").first().hover();
-  await capture("10-drive-reply");
-  await page.keyboard.press("Escape");
-  await until(() => page.locator("#drive-reply.open").count().then(count => count === 0), "Escape folds the reply away");
-  await page.waitForTimeout(400);
-  await capture("10-drive-line");
-  await until(() => page.locator("#drive-sheet").isHidden(), "Escape puts the sheet away");
-  await openDrive();
-  await page.locator("#briefing .bf-word").click();
-  await until(() => page.locator("#drive-reply.open").count().then(count => count === 1), "the chip's word opens it again");
-  await page.locator("#briefing .bf-chev").click();
-  await until(() => page.locator("#drive-reply").isHidden(), "the chevron folds it away");
   // A dev server started in the chat unfolds its live page under its step.
   await type(previewPrompt);
   await until(() => evaluate<boolean>("return Array.from(document.querySelectorAll('#approval .approval-row')).some(element => element.textContent.includes(arguments[0]));", ["Run"]), "the server's command asks first");
@@ -1697,15 +1548,15 @@ try {
   assert.equal(await agentRow.locator("span:not(.agent-mark)").innerText(), "Claude Code · this computer");
   await agentRow.hover();
   await agentRow.getByRole("button", { name: "Message" }).click();
-  assert.equal(await page.locator("textarea").inputValue(), "Message Claude Code at claude@desktop-node/workspace-k3x7a: ", "Message starts a note to the agent");
-  await page.locator("textarea").fill("");
+  assert.equal(await page.locator("#composer textarea").inputValue(), "Message Claude Code at claude@desktop-node/workspace-k3x7a: ", "Message starts a note to the agent");
+  await page.locator("#composer textarea").fill("");
   await type(overlapPrompt);
   const overlap = page.locator("#approval .approval-row.overlap");
   await until(() => overlap.isVisible(), "a write to a file another agent changed asks first");
   assert((await overlap.innerText()).includes("Claude Code"), "the line names the agent");
   assert((await overlap.innerText()).includes("notes.ts"), "the line names the file");
   await capture("12-agents-nearby");
-  await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").press("Enter");
   await textIncludes("I'll ask Claude Code before changing notes.ts.");
   assert.equal(readFileSync(join(f.workspace, "notes.ts"), "utf8"), "export const note = 'theirs';\n", "Enter asks first and leaves the other agent's change");
   // The model's question is a card in the conversation at the step that
@@ -1744,18 +1595,17 @@ try {
   assert.equal(await ask.locator(".ask-decide").count(), 1, "Let it decide is the last row");
   assert.equal(await parked.count(), 0, "a finished turn leaves only the card");
   assert.equal(await ask.locator(".ask-prev").count(), 0, "a first question has no Back");
-  assert.equal(await page.locator("textarea").getAttribute("placeholder"), "Answer in your own words, or pick one above…");
+  assert.equal(await page.locator("#composer textarea").getAttribute("placeholder"), "Answer in your own words, or pick one above…");
   await page.waitForTimeout(500);
   await capture("13-question");
   assert(await page.evaluate(() => { const stage = document.getElementById("stage")!; return stage.scrollWidth <= stage.clientWidth && stage.scrollLeft === 0; }), "the question never pushes the chat sideways");
-  assert(!(await page.locator("#briefing").innerText()).includes("Discarded"), "Drive's line only says what Drive is doing");
   // Typing in the composer never redraws the card; Enter would answer it.
   await page.evaluate(() => document.querySelector("#stage .ask-card")!.setAttribute("data-held", "1"));
-  await page.locator("textarea").pressSequentially("war", { delay: 40 });
+  await page.locator("#composer textarea").pressSequentially("war", { delay: 40 });
   await page.waitForTimeout(300);
   assert.equal(await ask.getAttribute("data-held"), "1", "typing never redraws the question");
   assert.equal(await evaluate<string>("return window.demesneInspect?.().host.questionDraft ?? '';"), "", "the composer doesn't answer an open question");
-  await page.locator("textarea").fill("");
+  await page.locator("#composer textarea").fill("");
   // Answered from the banner's first button, as from Notification Center.
   await desktop!.evaluate(() => (globalThis as any).asked.emit("action", {}, 0));
   await textIncludes("Scoping the test job then.");
@@ -1768,9 +1618,9 @@ try {
   // guide, then sit where the model read them, in the same turn.
   await type(steerPrompt);
   await until(() => evaluate<boolean>("return Boolean(document.querySelector('#send-label .stop-word'));"), "the steer turn is running");
-  await page.locator("textarea").fill(steerWords);
+  await page.locator("#composer textarea").fill(steerWords);
   await until(() => page.locator("#send-label").innerText().then(text => text.includes("steer")), "the composer says Enter steers");
-  await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").press("Enter");
   const pendingSteer = page.locator("#stage .tool-row.steer.pending");
   await until(() => pendingSteer.isVisible(), "the words wait on the guide");
   assert((await pendingSteer.innerText()).includes("on its way"));
@@ -1800,22 +1650,26 @@ try {
   await textIncludes("Three files read.");
   assert.equal(await page.locator("#stage .request", { hasText: steerWords }).count(), 0, "steering is not a new message");
   await capture("15-steered");
-  // Something broke: Drive's line says so and unfolds in place; no box on
-  // the composer.
+  // Something broke: a pill says so, its Show unfolds the briefing in place,
+  // and there is no box on the composer and no fix button.
   await type(brokePrompt);
   await until(() => evaluate<boolean>("return Array.from(document.querySelectorAll('#approval .approval-row')).some(element => element.textContent.includes(arguments[0]));", ["Run"]), "the failing check asks first");
   await click("permission", { decision: "allow_once" });
   await textIncludes("The check fails now.");
+  const brokePill = page.locator("#pill-layer .seat-pill .pill-act", { hasText: "Show" });
+  await until(() => brokePill.isVisible(), "a pill says a check is failing", 30_000);
+  await brokePill.click();
   const broke = page.locator("#briefing .bf-word.bad");
-  await until(() => broke.count().then(count => count > 0), "the failed check reaches the briefing", 30_000);
-  await openDrive();
-  await until(() => broke.isVisible(), "Drive's line says the check broke");
-  assert.equal(await page.locator("#breakage, .breakage-card").count(), 0, "Drive's branches never float as cards");
-  await broke.click();
-  await until(() => page.locator("#drive-reply.open button", { hasText: "Fix in a worktree" }).isVisible(), "it unfolds with the fix");
+  await until(() => broke.isVisible(), "the briefing line says the check broke");
+  const brokeReply = page.locator("#briefing-reply.open");
+  await until(() => brokeReply.locator(".bf-row.broke").count().then(count => count >= 1), "the briefing unfolds the failing check");
+  assert.match(await brokeReply.locator(".bf-row.broke").first().innerText(), /Check failing/, "the row names the failing check");
+  assert.equal(await brokeReply.getByRole("button", { name: "Fix in a worktree" }).count(), 0, "breakage only alerts, with no fix button");
+  assert(await brokeReply.getByRole("button", { name: "Never for this", exact: true }).isVisible(), "Never for this can veto the alert");
+  assert.equal(await page.locator("#breakage, .breakage-card").count(), 0, "breakage never floats as cards");
   await page.waitForTimeout(400);
   await capture("14-broke");
-  await page.locator("#drive-reply.open button", { hasText: "Not now" }).click();
+  await brokeReply.getByRole("button", { name: "Not now", exact: true }).click();
   await until(() => broke.count().then(count => count === 0), "Not now puts it away");
   // Allowed three times, the fourth ask says so and Always takes Enter;
   // after that it never asks about that command again.
@@ -1833,7 +1687,7 @@ try {
   assert(await page.evaluate(() => { const code = document.querySelector("#approval .approval-row code")!; return code.scrollWidth <= code.clientWidth; }), "the command still fits on the row");
   assert((await page.locator("#approval button.allow").innerText()).includes("Always here"), "Always takes Enter");
   await capture("16-habit");
-  await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").press("Enter");
   await until(() => evaluate<boolean>("return !document.querySelector('#send-label .stop-word');"), "Always ran it");
   assert(readFileSync(join(f.home, ".demesne/config.toml"), "utf8").includes("--version"), "the rule is saved to your config");
   await type(habitPrompt);
@@ -1899,9 +1753,11 @@ try {
   await capture("17-threads-review");
   // Delete lives in the open line and asks once more; the thread leaves the ribbon.
   await ribbon.locator(".tr-row", { hasText: "Write the farewell" }).click();
-  await ribbon.locator(".tr-item.open .tr-link", { hasText: "Delete" }).click();
-  await until(() => ribbon.locator(".tr-item.open .tr-link.armed").innerText().then(text => text === "Delete it and its branch"), "Delete asks once more");
-  await ribbon.locator(".tr-item.open .tr-link.armed").click();
+  await until(() => ribbon.locator(".tr-item.open .tr-name").innerText().then(text => text === "Write the farewell"), "the farewell line opens");
+  const farewell = ribbon.locator(".tr-item.open");
+  await farewell.locator(".tr-link", { hasText: "Delete" }).click();
+  await until(() => farewell.locator(".tr-link.armed").innerText().then(text => text === "Delete it and its branch"), "Delete asks once more");
+  await farewell.locator(".tr-link.armed").click();
   await until(() => threadLines.count().then(count => count === 2), "a deleted thread leaves the ribbon", 20_000);
   await until(() => begun.locator(".tr-gone").innerText().then(text => text === "Write the farewell").catch(() => false), "the reply's line keeps its name");
   // A thread's full chat is a chat like any other: a tab with its ring, and one quiet line that says whose thread it is.
@@ -1978,7 +1834,7 @@ try {
   assert.match((await threadLines.first().locator(".tr-words").innerText()).trim(), /^Only touches threads-d\.md$/);
   assert.match((await ribbon.locator(".tr-foot").innerText()).replace(/\s+/g, " "), /^Each gets its own branch · no file is shared Start all 2$/);
   assert.equal(await begun.last().locator(".tr-word").innerText(), "Proposed", "the reply's line says they are only proposed");
-  assert.equal(await page.locator("textarea").getAttribute("placeholder"), "Change the split in your own words…");
+  assert.equal(await page.locator("#composer textarea").getAttribute("placeholder"), "Change the split in your own words…");
   assert(!/write-the-(index|credits)/.test(branchList()), "a proposed thread has no branch yet");
   await capture("17-threads-proposed");
   // Start one: it runs like any thread, and the other still waits.
@@ -1995,7 +1851,7 @@ try {
   await until(() => stopped.locator(".tr-go").isVisible(), "a stopped line opens to why it stopped, with Try again");
   assert.match(await stopped.locator(".tr-say").innerText(), /The coding turn failed/);
   assert.match(await stopped.locator(".tr-note").innerText(), /Your branch is untouched/);
-  assert.equal(await page.locator("textarea").getAttribute("placeholder"), "Continue the conversation…", "nothing waits for Start any more");
+  assert.equal(await page.locator("#composer textarea").getAttribute("placeholder"), "Continue the conversation…", "nothing waits for Start any more");
   await capture("17-threads-stopped");
   await stopped.locator(".tr-go").click();
   await until(() => ribbon.locator(".pr-name").innerText().then(text => text === "Two threads ready to merge"), "tried again, it finishes in its own chat and worktree", 30_000);
@@ -2035,7 +1891,7 @@ try {
   await page.getByRole("textbox", { name: "Filter models" }).fill("desktop-small");
   await page.keyboard.press("Enter");
   await until(() => page.locator("#composer-context").getAttribute("title").then(title => Boolean(title?.includes("of 32.8k"))), "the context follows the model switch");
-  console.log(JSON.stringify({ result: "passed", screenshots: output, checked: ["native Chromium rendering", "streaming thinking wrapping and disclosure", "composer submission", "file and command approvals", "actual edit and successful check", "Markdown/code/math", "inline diff and tabs-only header", "persisted project/session restore", "project grouping and drag ordering", "Drive empty/error states and mission controls", "daemon work survives app closure", "live preview", "agents nearby and the overlap line", "the model's question in the conversation", "breakage on Drive's line", "the context follows a model switch", "a mission linked to its chat, with notes", "Drive never waits on you, and its report", "steering a running turn", "words arrive softly", "ink in Appearance", "glass on Hyprland", "the folded quiet strip", "rest on a chat to see where it stands", "bring it back later", "its pull request on the row", "your plan's limit under the composer", "it learns your yes", "Home's paragraph of what happened, answering an approval from Home", "pointing at the live page", "one threads ribbon per chat, sorted by what needs you", "a thread's question answered from the chat that started it", "a thread's line opening to its steps, files and diffs", "deleting a thread from its line", "threads proposed first, started one by one", "Try again for a thread that stopped", "a thread's own chat as a normal tab", "right-click a chat or project"] }, null, 2));
+  console.log(JSON.stringify({ result: "passed", screenshots: output, checked: ["native Chromium rendering", "streaming thinking wrapping and disclosure", "composer submission", "file and command approvals", "actual edit and successful check", "Markdown/code/math", "inline diff and tabs-only header", "persisted project/session restore", "project grouping and drag ordering", "daemon work survives app closure", "live preview", "agents nearby and the overlap line", "the model's question in the conversation", "breakage alerts in the briefing", "the context follows a model switch", "steering a running turn", "words arrive softly", "ink in Appearance", "glass on Hyprland", "the folded quiet strip", "rest on a chat to see where it stands", "bring it back later", "its pull request on the row", "your plan's limit under the composer", "it learns your yes", "Home's paragraph of what happened, answering an approval from Home", "pointing at the live page", "one threads ribbon per chat, sorted by what needs you", "a thread's question answered from the chat that started it", "a thread's line opening to its steps, files and diffs", "deleting a thread from its line", "threads proposed first, started one by one", "Try again for a thread that stopped", "a thread's own chat as a normal tab", "right-click a chat or project"] }, null, 2));
   writeFileSync(join(output, "result.json"), JSON.stringify({ result: "passed", platform: process.platform, application, sessionId }, null, 2));
 } catch (error) {
   if (desktop) {

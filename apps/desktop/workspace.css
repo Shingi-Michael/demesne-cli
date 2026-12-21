@@ -190,7 +190,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .sidebar-empty { padding: 6px 10px; color: var(--t4); font-size: 12.5px; line-height: 1.5; }
 /* The rail (pass 129 A): the sidebar folded to a quiet 64px strip. One even
    column of 40px buttons, your open chats as letter tiles with their state
-   dot, Drive and Settings at the foot. Labels show beside an icon on hover;
+   dot, Customize and Settings at the foot. Labels show beside an icon on hover;
    nothing slides out. */
 .sidebar-rail { display: none; }
 #desktop-shell.sidebar-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
@@ -481,8 +481,6 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .desktop #overlay.dropped .menu-row .value { flex: 1; text-align: right; color: var(--t4); }
 .desktop #overlay.dropped .menu-footer { display: none; }
 
-.desktop .drive-status { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--ink); }
-.desktop .drive-summary { font-size: 13px; }
 
 /* The approval row: amber wash, one line, Allow as the one filled button. */
 .desktop #approval { margin-bottom: 10px; }
@@ -628,7 +626,7 @@ body.desktop kbd { border: 0; border-radius: var(--r-sm); background: var(--tone
 .desktop .settings-segments button { border-radius: 4px; }
 .desktop .settings-segments button.on { box-shadow: var(--shadow-1); }
 .desktop .dialog-close { border-radius: var(--r-sm); }
-.desktop .drive-status, .desktop .saved, .desktop #desktop-error-message, .desktop .setup-list { border: 0; border-radius: var(--r); box-shadow: 0 0 0 1px var(--hair); }
+.desktop .saved, .desktop #desktop-error-message, .desktop .setup-list { border: 0; border-radius: var(--r); box-shadow: 0 0 0 1px var(--hair); }
 .desktop #setup input { border: 0; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair2); }
 .desktop #setup footer .right > button, .desktop-primary { border: 0; border-radius: var(--r); }
 body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--acc) 55%, transparent); outline-offset: 2px; }
@@ -723,8 +721,8 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
   .desktop #drop-zone:not([hidden]) { animation: desktop-appear 140ms var(--ease); }
 }
 
-/* Drive's chip: a small rounded chip centred above the composer. What it
-   opens is a short reply from Drive at the end of the conversation. */
+/* The briefing line in the top bar's sheet: what broke in this project,
+   and the reply that unfolds under it. */
 .desktop #briefing { position: relative; display: flex; align-items: center; gap: 12px; max-width: 780px; min-height: 28px; margin: 0 auto 14px; }
 .desktop #briefing[hidden] { display: none; }
 .desktop #briefing .bf-lead { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--tone2); }
@@ -733,16 +731,8 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .desktop #briefing .bf-lead .bf-dot { width: 6px; height: 6px; }
 .desktop #briefing .bf-chip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--t3); white-space: nowrap; }
 .desktop #briefing .bf-part { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-/* Drive's line is one line that never outgrows the column: its words shorten. */
+/* The line is one line that never outgrows the sheet: its words shorten. */
 .desktop #briefing .bf-chip { max-width: 100%; overflow: hidden; }
-/* What the last Apply, PR or Discard did: a quiet step on the guide. */
-.desktop #branch-done { max-width: 780px; margin: 0 auto 10px; }
-.desktop #branch-done .bf-msg { display: flex; align-items: center; gap: 8px; margin: 0 0 0 4px; padding-left: 14px; box-shadow: -1px 0 0 var(--hair); font-size: 12.5px; line-height: 20px; color: var(--t3); }
-.desktop #branch-done .bf-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.desktop #branch-done .bf-dot.ok { background: var(--ok); }
-.desktop #branch-done .bf-dot.bad { background: var(--bad); }
-.desktop #branch-done .bf-x { padding: 0 4px; border: 0; background: none; color: var(--t4); font-size: 14px; cursor: pointer; opacity: 0; }
-.desktop #branch-done:hover .bf-x, .desktop #branch-done .bf-x:focus-visible { opacity: 1; }
 .desktop #briefing .bf-word { padding: 0; border: 0; background: none; font: inherit; color: var(--t3); cursor: pointer; }
 .desktop #briefing button.bf-word:hover { color: var(--t1); }
 .desktop #briefing.open .bf-word { color: var(--t1); font-size: 14px; }
@@ -754,60 +744,33 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .desktop #briefing .bf-chev:hover { background: var(--tone2); color: var(--t1); }
 .desktop #briefing .bf-chev .ico { width: 14px; height: 14px; }
 .desktop #briefing.open .bf-chev .ico { transform: rotate(180deg); }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.idea { background: var(--acc); }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.ok { background: var(--ok); }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.amber { background: var(--warn); }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.hollow { box-shadow: inset 0 0 0 1.5px var(--t4); }
-.desktop #briefing .bf-progress { position: absolute; left: 32px; width: 160px; bottom: -3px; height: 1.5px; overflow: hidden; border-radius: 1px; background: var(--tone); }
-.desktop #briefing .bf-progress i { display: block; height: 100%; background: linear-gradient(90deg, transparent, var(--acc)); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-rows { display: flex; flex-direction: column; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-row { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-sm); color: var(--t1); font-size: 13px; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-row:hover, .desktop :is(#briefing, #drive-reply, #hero) .bf-row:focus-within { background: var(--tone); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-r { margin-left: auto; color: var(--t4); font-size: 12px; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-act { position: absolute; right: 6px; display: flex; gap: 4px; opacity: 0; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-row:hover .bf-act, .desktop :is(#briefing, #drive-reply, #hero) .bf-row:focus-within .bf-act { opacity: 1; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-row:hover .bf-r, .desktop :is(#briefing, #drive-reply, #hero) .bf-row:focus-within .bf-r { opacity: 0; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-act button { height: 24px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: var(--tone2); color: var(--t2); font-size: 12px; cursor: pointer; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-act button.primary { color: var(--acc); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-act button:hover:not(:disabled) { background: var(--surface); color: var(--t1); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-foot { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; padding: 6px 10px 2px; box-shadow: inset 0 1px 0 var(--hair); font-size: 12px; color: var(--t4); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-foot .link { font-size: 12px; }
-/* Drive's branches: the title unfolds what it did; what changed sits on the
-   right until you point at the row, then Apply · PR · Discard · diff. */
-.desktop :is(#briefing, #drive-reply, #hero) button.bf-title { flex: 0 1 auto; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.desktop :is(#briefing, #drive-reply, #hero) button.bf-title:hover, .desktop :is(#briefing, #drive-reply, #hero) button.bf-title.open { color: var(--t1); box-shadow: 0 1px 0 var(--hair); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-r .add, .desktop :is(#briefing, #drive-reply, #hero) .bf-sum .pass { color: var(--ok); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-r .del, .desktop :is(#briefing, #drive-reply, #hero) .bf-sum .fail { color: var(--bad); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-sum { margin: 0 0 6px 27px; max-width: 62ch; font-size: 12.5px; line-height: 1.55; color: var(--t3); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-sum .muted { color: var(--t4); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-msg { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; line-height: 18px; color: var(--t3); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-x { padding: 0 4px; border: 0; background: none; color: var(--t4); font-size: 14px; cursor: pointer; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-x:hover { color: var(--t1); }
-.desktop #drive-reply { max-width: 780px; margin: 0 auto; }
-.desktop #drive-reply[hidden] { display: none; }
-.desktop #drive-reply .dr-fold { display: grid; grid-template-rows: 0fr; }
-.desktop #drive-reply.open .dr-fold { grid-template-rows: 1fr; }
-.desktop #drive-reply .dr-fold > div { min-height: 0; overflow: hidden; }
-.desktop #drive-reply .dr-body { padding: 0 0 18px 22px; }
-.desktop #drive-reply .bf-foot { box-shadow: none; }
-@keyframes bf-breathe { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+.desktop :is(#briefing, #briefing-reply) .bf-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.desktop :is(#briefing, #briefing-reply) .bf-rows { display: flex; flex-direction: column; }
+.desktop :is(#briefing, #briefing-reply) .bf-row { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-sm); color: var(--t1); font-size: 13px; }
+.desktop :is(#briefing, #briefing-reply) .bf-row:hover, .desktop :is(#briefing, #briefing-reply) .bf-row:focus-within { background: var(--tone); }
+.desktop :is(#briefing, #briefing-reply) .bf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop :is(#briefing, #briefing-reply) .bf-r { margin-left: auto; color: var(--t4); font-size: 12px; }
+.desktop :is(#briefing, #briefing-reply) .bf-foot { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; padding: 6px 10px 2px; box-shadow: inset 0 1px 0 var(--hair); font-size: 12px; color: var(--t4); }
+.desktop :is(#briefing, #briefing-reply) .bf-foot .link { font-size: 12px; }
+.desktop #briefing-reply { max-width: 780px; margin: 0 auto; }
+.desktop #briefing-reply[hidden] { display: none; }
+.desktop #briefing-reply .bf-fold { display: grid; grid-template-rows: 0fr; }
+.desktop #briefing-reply.open .bf-fold { grid-template-rows: 1fr; }
+.desktop #briefing-reply .bf-fold > div { min-height: 0; overflow: hidden; }
+.desktop #briefing-reply .bf-body { padding: 0 0 18px 22px; }
+.desktop #briefing-reply .bf-foot { box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.idea { animation: bf-breathe 2.4s ease-in-out infinite; }
   .desktop #briefing .bf-lead { transition: background-color 200ms var(--ease), box-shadow 200ms var(--ease), color 200ms var(--ease); }
   .desktop #briefing .bf-word { transition: color 140ms var(--ease); }
   .desktop #briefing .bf-chev { transition: opacity 140ms var(--ease); }
   .desktop #briefing .bf-chev .ico { transition: transform 220ms var(--ease); }
-  .desktop #briefing .bf-progress i { transition: width 600ms var(--ease); }
-  .desktop :is(#briefing, #drive-reply, #hero) .bf-row { transition: background-color 140ms var(--ease); }
-  .desktop :is(#briefing, #drive-reply, #hero) .bf-act, .desktop :is(#briefing, #drive-reply, #hero) .bf-r { transition: opacity 140ms var(--ease); }
-  .desktop #drive-reply .dr-fold { transition: grid-template-rows 280ms var(--ease); }
-  .desktop #drive-reply .bf-row, .desktop #drive-reply .bf-foot { opacity: 0; transform: translateY(4px); transition: opacity 200ms var(--ease), transform 240ms var(--ease), background-color 140ms var(--ease); }
-  .desktop #drive-reply.open .bf-row, .desktop #drive-reply.open .bf-foot { opacity: 1; transform: none; }
-  .desktop #drive-reply.open .bf-row:nth-child(1) { transition-delay: 60ms, 60ms, 0ms; }
-  .desktop #drive-reply.open .bf-row:nth-child(2) { transition-delay: 100ms, 100ms, 0ms; }
-  .desktop #drive-reply.open .bf-row:nth-child(n+3), .desktop #drive-reply.open .bf-foot { transition-delay: 140ms, 140ms, 0ms; }
+  .desktop :is(#briefing, #briefing-reply) .bf-row { transition: background-color 140ms var(--ease); }
+  .desktop #briefing-reply .bf-fold { transition: grid-template-rows 280ms var(--ease); }
+  .desktop #briefing-reply .bf-row, .desktop #briefing-reply .bf-foot { opacity: 0; transform: translateY(4px); transition: opacity 200ms var(--ease), transform 240ms var(--ease), background-color 140ms var(--ease); }
+  .desktop #briefing-reply.open .bf-row, .desktop #briefing-reply.open .bf-foot { opacity: 1; transform: none; }
+  .desktop #briefing-reply.open .bf-row:nth-child(1) { transition-delay: 60ms, 60ms, 0ms; }
+  .desktop #briefing-reply.open .bf-row:nth-child(2) { transition-delay: 100ms, 100ms, 0ms; }
+  .desktop #briefing-reply.open .bf-row:nth-child(n+3), .desktop #briefing-reply.open .bf-foot { transition-delay: 140ms, 140ms, 0ms; }
 }
 /* The cards on the right (pass 169 A): they step back so the chat leads.
    Sizes from pass 194 A: 13.5px text in a 288px column.
@@ -1159,58 +1122,20 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
   .desktop .ask-choice { transition: background 140ms var(--ease); }
 }
 @keyframes ask-breathe { 0% { opacity: .55; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2); } }
-/* Something broke: Drive's line says it with a red cross and unfolds in
-   place with what failed and the offer to fix it in a worktree. */
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.bad { position: relative; border-radius: 0; background: none; }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.bad::before, .desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.bad::after { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 1.6px; border-radius: 1px; background: var(--bad); transform: translate(-50%, -50%) rotate(45deg); }
-.desktop :is(#briefing, #drive-reply, #hero, #drive-pill) .bf-dot.bad::after { transform: translate(-50%, -50%) rotate(-45deg); }
+/* Something broke: the line says it with a red cross and unfolds in
+   place with what failed and Not now / Never for this. */
+.desktop :is(#briefing, #briefing-reply) .bf-dot.bad { position: relative; border-radius: 0; background: none; }
+.desktop :is(#briefing, #briefing-reply) .bf-dot.bad::before, .desktop :is(#briefing, #briefing-reply) .bf-dot.bad::after { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 1.6px; border-radius: 1px; background: var(--bad); transform: translate(-50%, -50%) rotate(45deg); }
+.desktop :is(#briefing, #briefing-reply) .bf-dot.bad::after { transform: translate(-50%, -50%) rotate(-45deg); }
 .desktop #briefing .bf-lead.bad { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 30%, transparent); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .desktop #briefing .bf-word.bad { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); }
 .desktop #briefing .bf-chip:has(.bf-word.bad) { max-width: calc(100% - 32px); }
-.desktop #drive-reply .bf-row.broke .bf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop #briefing-reply .bf-row.broke .bf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desktop #briefing.open .bf-word.bad, .desktop #briefing button.bf-word.bad:hover { color: var(--t1); }
-.desktop #drive-reply .bf-row.broke .bf-r { color: var(--t4); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
-.desktop #drive-reply .bf-note { margin: 2px 10px 0; color: var(--t3); font-size: 12.5px; line-height: 1.5; }
-.desktop #drive-reply .bf-foot .primary { height: 26px; padding: 0 11px; border: 0; border-radius: var(--r-sm); background: color-mix(in srgb, var(--bad) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 35%, transparent); color: var(--t1); font: inherit; font-size: 12.5px; cursor: pointer; }
-.desktop #drive-reply .bf-foot .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 22%, transparent); }
-/* Drive's mission, unfolded from its line: Drive speaking like an answer.
-   What it is doing now, its steps on the same thin guide as tool calls,
-   and one quiet line of facts and words. No box. */
-/* Drive linked to your chat: its chat sits under yours and takes notes from
-   Drive's line. */
+.desktop #briefing-reply .bf-row.broke .bf-r { color: var(--t4); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+/* A thread's chat sits under its orchestrator's. */
 .sidebar-item.kid { margin-left: 14px; }
 .sidebar-item.kid::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 1px; background: var(--hair); }
-/* A finished mission's report: where an ask sits, on the accent surface,
-   with what changed and the way to its branch and chat. */
-.desktop .request.drive-report { display: flex; flex-direction: column; gap: 6px; max-width: 560px; background: color-mix(in srgb, var(--acc) 7%, var(--surface2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 18%, transparent); }
-.desktop .request.drive-report.failed { background: var(--surface2); box-shadow: inset 0 0 0 1px var(--hair); }
-.desktop .dr-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t3); min-width: 0; }
-.desktop .dr-head .ico { width: 13px; height: 13px; flex: none; stroke: var(--acc); }
-.desktop .dr-head b { font-weight: 500; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desktop .drive-report .text { font-size: 13.5px; }
-.desktop .dr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }
-.desktop .dr-meta .add { color: var(--ok); }
-.desktop .dr-meta .del { color: var(--bad); }
-.desktop .dr-actions { margin-left: auto; }
-.desktop .dr-actions .link { padding: 0; border: 0; background: none; color: var(--acc); font: inherit; cursor: pointer; }
-.desktop .dr-actions .link:hover { color: var(--t1); }
-/* Drive's steps: quiet lines on the thin guide, like tool calls. What it
-   asked the coder unfolds under its line as plain words. */
-.desktop .ds-mark { flex: none; width: 12px; color: var(--t4); }
-.desktop .ds.tone-citron .ds-mark { color: var(--ok); }
-.desktop .ds.tone-electric .ds-mark, .desktop .ds.now .ds-mark { color: var(--acc); }
-.desktop .ds.tone-signal .ds-mark { color: var(--bad); }
-.desktop .ds.now .ds-what { color: var(--t1); }
-.desktop .ds-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desktop .ds-fold { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.desktop .ds-fold:hover { color: var(--t1); }
-.desktop .ds-fold .ico { flex: none; width: 12px; height: 12px; opacity: .7; }
-.desktop .ds-fold.open .ico { transform: rotate(180deg); }
-.desktop .drive-asked { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0 0 6px 4px; padding-left: 14px; box-shadow: -1px 0 0 var(--hair); font-size: 12.5px; line-height: 19px; color: var(--t3); }
-.desktop .drive-asked .ds-mark { color: var(--acc); }
-.desktop .drive-asked .ds-fold { min-width: 0; flex: 0 1 auto; }
-.desktop .drive-asked time { flex: none; margin-left: auto; font-size: 11.5px; color: var(--t4); font-variant-numeric: tabular-nums; }
-.desktop .drive-asked + .ds-said { margin: 0 0 8px 22px; }
 /* The assistant's chat: a quiet line where each day starts, and a routine's
    question as its time and name rather than a bubble of yours. */
 .desktop .day-line { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; font-size: 11.5px; color: var(--t4); }
@@ -1295,8 +1220,7 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .cp-restore { flex: none; height: 26px; padding: 0 10px; border-radius: var(--r-sm); color: var(--t2); font-size: 12.5px; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
 .cp-restore:hover { color: var(--t1); background: var(--tone2); }
 .cp-empty { padding: 16px 10px; color: var(--t3); font-size: 13px; }
-/* Scheduled: routines and Drive's quiet-time runs, the week's runs, and a
-   new routine written as one sentence. */
+/* Scheduled: routines, the week's runs, and a new routine written as one sentence. */
 .cp-lede { margin: 0 0 18px; color: var(--t3); font-size: 13.5px; line-height: 20px; }
 .cp-head { display: flex; justify-content: space-between; margin: 18px 0 4px; padding: 0 10px; color: var(--t3); font-size: 12px; font-weight: 500; }
 .cp-head span + span { color: var(--t4); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -1735,7 +1659,6 @@ html.glass .bar-tab.on { background: var(--panel-glass, var(--panel)); }
 .bar-tab-close:hover { background: var(--surface2); color: var(--t1); }
 .bar-tab-new { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm, 8px); background: none; font-size: 17px; line-height: 1; color: var(--t3); cursor: pointer; }
 .bar-tab-new:hover { background: var(--tone2); color: var(--t1); }
-/* Drive's work, while it makes a branch elsewhere: a small pinned tab. */
 /* A chat elsewhere needs you: one amber line that takes you there. */
 #workspace-call { min-width: 0; max-width: min(260px, 28%); }
 #workspace-call .bar-call { max-width: 100%; }
@@ -2053,7 +1976,6 @@ html[data-theme="demesne-light"] .sidebar-row-actions .sidebar-pr.merged { color
 .repo-flow .rf-pipe { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .repo-flow .rf-main { color: var(--t3); }
 .repo-flow .rf-you { color: var(--acc); }
-.repo-flow .rf-drive { color: var(--ok); }
 .repo-flow .rf-other { color: var(--t4); }
 .repo-flow .rf-node { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
 .repo-flow .rf-fresh { fill: var(--acc); stroke: var(--acc); }
@@ -2372,43 +2294,25 @@ svg.th-light.ok { width: 15px; height: 15px; margin: 0; border-radius: 0; backgr
 .tr-line:hover b { color: var(--t1); }
 .thread-report .request-meta { margin-left: auto; }
 
-/* Drive lives at the foot of the sidebar, above you and Settings (pass 132 C):
-   the composer has nothing above it. The line wraps to the sidebar's width and
-   its rows unfold under it, scrolling on their own when long. */
-/* Drive on the top bar (pass 198 A): a pill before ⋯; it drops a sheet with Drive's line, its controls and its rows. */
-#bar-drive { position: relative; flex: none; margin-left: auto; display: none; align-items: center; }
-#bar-drive:has(> #drive-pill:not([hidden])) { display: flex; }
-#bar-drive:has(> #drive-pill:not([hidden])) + header { margin-left: 0 !important; }
-#drive-pill { display: flex; align-items: center; gap: 7px; height: 28px; max-width: 220px; padding: 0 12px 0 8px; border: 0; border-radius: 99px; background: none; box-shadow: inset 0 0 0 1px var(--hair, var(--tone2)); color: var(--t2); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
-#drive-pill[hidden] { display: none; }
-#drive-pill:hover, #drive-pill[aria-expanded="true"] { background: var(--surface2); color: var(--t1); }
-#drive-pill .dp-word { font-weight: 500; color: var(--t1); }
-#drive-pill .dp-word.amber { color: var(--warn); }
-#drive-pill .dp-word.bad { color: var(--bad); }
-#drive-pill .dp-about { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t3); }
-#drive-pill .bf-ring { width: 16px; height: 16px; }
-#drive-pill .bf-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin: 0 0 0 4px; }
-#drive-sheet { position: absolute; top: 100%; right: 10px; z-index: 95; display: flex; flex-direction: column; gap: 2px; width: 340px; max-width: calc(100vw - 32px); padding: 10px 10px 8px; border-radius: 12px; background: var(--surface2); box-shadow: 0 0 0 1px var(--line2, var(--hair)), 0 18px 40px -12px rgb(0 0 0 / .55); -webkit-app-region: no-drag; }
-#drive-sheet[hidden] { display: none; }
-html.mac-chrome #desktop-toolbar #drive-sheet * { -webkit-app-region: no-drag; }
-.desktop #drive-sheet #briefing { max-width: none; min-height: 24px; margin: 0; gap: 8px; align-items: flex-start; }
-.desktop #drive-sheet #briefing .bf-lead { margin-top: 2px; }
-.desktop #drive-sheet #briefing .bf-chip { flex-wrap: wrap; row-gap: 2px; white-space: normal; font-size: 12.5px; line-height: 20px; }
-.desktop #drive-sheet #briefing .bf-part { flex-wrap: wrap; max-width: 100%; }
-.desktop #drive-sheet #briefing .bf-about { display: block; flex-basis: 100%; max-width: 100%; white-space: nowrap; }
-.desktop #drive-sheet #briefing.open .bf-word { font-size: 12.5px; }
-.desktop #drive-sheet #briefing .bf-chev { opacity: 1; }
-.desktop #drive-sheet #briefing .bf-progress { left: 28px; right: 0; width: auto; }
-.desktop #drive-sheet #drive-reply { max-width: none; max-height: 46vh; overflow: auto; scrollbar-width: none; margin: 0; }
-.desktop #drive-sheet .bf-row { height: 30px; padding: 0 6px; font-size: 12.5px; }
-.desktop #drive-sheet #briefing .bf-sep { display: none; }
-.desktop #drive-sheet #briefing .bf-chip { column-gap: 10px; }
-.desktop #drive-sheet .bf-title { flex: 1 1 auto; }
-.desktop #drive-sheet .bf-r { white-space: nowrap; font-size: 11.5px; }
-.desktop #drive-sheet .bf-act { right: 2px; padding-left: 6px; background: var(--surface2); }
-.desktop #drive-sheet .bf-act button { height: 22px; padding: 0 7px; font-size: 11.5px; }
-.desktop #drive-sheet .bf-foot { flex-wrap: wrap; gap: 2px 8px; padding: 6px 6px 2px; white-space: nowrap; }
-.desktop #drive-sheet .bf-foot .bf-sep { display: none; }
+/* The top bar's briefing sheet: what broke, and the fold that lists it. */
+#briefing-sheet { position: absolute; top: 100%; right: 10px; z-index: 95; display: flex; flex-direction: column; gap: 2px; width: 340px; max-width: calc(100vw - 32px); padding: 10px 10px 8px; border-radius: 12px; background: var(--surface2); box-shadow: 0 0 0 1px var(--line2, var(--hair)), 0 18px 40px -12px rgb(0 0 0 / .55); -webkit-app-region: no-drag; }
+#briefing-sheet[hidden] { display: none; }
+html.mac-chrome #desktop-toolbar #briefing-sheet * { -webkit-app-region: no-drag; }
+.desktop #briefing-sheet #briefing { max-width: none; min-height: 24px; margin: 0; gap: 8px; align-items: flex-start; }
+.desktop #briefing-sheet #briefing .bf-lead { margin-top: 2px; }
+.desktop #briefing-sheet #briefing .bf-chip { flex-wrap: wrap; row-gap: 2px; white-space: normal; font-size: 12.5px; line-height: 20px; }
+.desktop #briefing-sheet #briefing .bf-part { flex-wrap: wrap; max-width: 100%; }
+.desktop #briefing-sheet #briefing .bf-about { display: block; flex-basis: 100%; max-width: 100%; white-space: nowrap; }
+.desktop #briefing-sheet #briefing.open .bf-word { font-size: 12.5px; }
+.desktop #briefing-sheet #briefing .bf-chev { opacity: 1; }
+.desktop #briefing-sheet #briefing-reply { max-width: none; max-height: 46vh; overflow: auto; scrollbar-width: none; margin: 0; }
+.desktop #briefing-sheet .bf-row { height: 30px; padding: 0 6px; font-size: 12.5px; }
+.desktop #briefing-sheet #briefing .bf-sep { display: none; }
+.desktop #briefing-sheet #briefing .bf-chip { column-gap: 10px; }
+.desktop #briefing-sheet .bf-title { flex: 1 1 auto; }
+.desktop #briefing-sheet .bf-r { white-space: nowrap; font-size: 11.5px; }
+.desktop #briefing-sheet .bf-foot { flex-wrap: wrap; gap: 2px 8px; padding: 6px 6px 2px; white-space: nowrap; }
+.desktop #briefing-sheet .bf-foot .bf-sep { display: none; }
 
 /* Agents that live in Demesne (agent-cli.ts): under the open project's chats,
    one row per agent tool Demesne runs itself. Its tile, its name, how it is. */
@@ -2817,43 +2721,6 @@ html[data-theme="demesne-light"] body.desktop { --side-folder: #2f8aa6; }
 html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 0 1px rgb(0 0 0 / .14); }
 /* A row's last action ends on the same edge as the section's count above. */
 .cp-list .sp-row > :last-child:is(button, .cz-state) { margin-right: -9px; }
-/* Drive's ideas: two lines, the title and what proves it; questions after a small label. */
-.desktop :is(#briefing, #drive-reply, #hero) .bf-row.bf-idea { height: auto; min-height: 34px; padding-top: 5px; padding-bottom: 5px; align-items: flex-start; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-idea .bf-dot { margin-top: 6px; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-two { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--t4); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-meta code { font: 11px var(--mono, ui-monospace, monospace); color: var(--t3); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-lands { flex: none; margin-top: 1px; font-size: 11px; color: var(--ok); }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-idea .bf-act { top: auto; bottom: 3px; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-row:hover .bf-lands, .desktop :is(#briefing, #drive-reply, #hero) .bf-row:focus-within .bf-lands { opacity: 0; }
-.desktop :is(#briefing, #drive-reply, #hero) .bf-group { margin: 6px 0 2px; padding: 0 10px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--t4); }
-.desktop #drive-sheet .bf-row.bf-idea { height: auto; min-height: 30px; padding: 4px 6px; }
-.desktop #drive-sheet .bf-group { padding: 0 6px; }
-/* Pass 159 A: a mission at the sidebar foot is one line and its choices. */
-.desktop #drive-sheet #briefing .bf-acts { display: flex; flex-basis: 100%; gap: 6px; padding-top: 2px; }
-.desktop #briefing .bf-pill { height: 22px; padding: 0 10px; border: 0; border-radius: 99px; background: none; box-shadow: inset 0 0 0 1px var(--tone2); color: var(--t2); font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
-.desktop #briefing .bf-pill:hover:not(:disabled) { background: var(--tone); color: var(--t1); }
-.desktop #briefing .bf-pill.primary { background: var(--t1); box-shadow: none; color: var(--surface, #1c1c1e); font-weight: 500; }
-.desktop #briefing .bf-pill.primary:hover:not(:disabled) { background: var(--t1); color: var(--surface, #1c1c1e); opacity: .9; }
-.desktop #briefing span.bf-word { cursor: default; }
-
-/* Drive's own mark (pass 161 A): a ring that fills with the mission's steps. */
-.desktop #briefing .bf-lead.has-ring { box-shadow: none; background: none; }
-.desktop :is(#briefing, #drive-pill) .bf-ring { display: block; width: 18px; height: 18px; flex: none; }
-.desktop :is(#briefing, #drive-pill) .bf-ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.desktop :is(#briefing, #drive-pill) .bf-ring .tr { fill: none; stroke: color-mix(in srgb, var(--acc) 28%, transparent); stroke-width: 2.4; }
-.desktop :is(#briefing, #drive-pill) .bf-ring .fl { fill: none; stroke: var(--acc); stroke-width: 2.4; stroke-linecap: round; transition: stroke-dashoffset 700ms cubic-bezier(.2,.7,.2,1), stroke 300ms var(--ease); }
-.desktop :is(#briefing, #drive-pill) .bf-ring .ck { fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 10; stroke-dashoffset: 10; }
-.desktop :is(#briefing, #drive-pill) .bf-ring.pause .fl { opacity: .7; }
-.desktop :is(#briefing, #drive-pill) .bf-ring.amber .tr { stroke: color-mix(in srgb, var(--warn) 22%, transparent); }
-.desktop :is(#briefing, #drive-pill) .bf-ring.amber .fl { stroke: var(--warn); }
-.desktop :is(#briefing, #drive-pill) .bf-ring.done .tr { stroke: color-mix(in srgb, var(--ok) 22%, transparent); }
-.desktop :is(#briefing, #drive-pill) .bf-ring.done .fl { stroke: var(--ok); }
-.desktop :is(#briefing, #drive-pill) .bf-ring.done .ck { stroke-dashoffset: 0; transition: stroke-dashoffset 400ms 300ms var(--ease); }
-@media (prefers-reduced-motion: no-preference) {
-  .desktop :is(#briefing, #drive-pill) .bf-ring.work .fl { animation: bf-ring-breathe 2.4s ease-in-out infinite; }
-}
-@keyframes bf-ring-breathe { 50% { stroke: color-mix(in srgb, var(--acc) 60%, white); } }
 /* The plan checklist (pass 226 A): one soft glass ribbon at the top of the
    turn while it runs. It holds the name of the step it is on, which step
    that is, and a fine line under them that fills in green a step at a time.
@@ -3035,8 +2902,8 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 @keyframes ctx-pointed { 0%, 30% { box-shadow: inset 0 0 0 1px var(--acc); } 100% { box-shadow: inset 0 0 0 1px transparent; } }
 .desktop #cards .card[data-card=context].pointed { animation: ctx-pointed 900ms var(--ease); }
 /* A level top bar (pass 199 A): the tabs hang 40px from the bar's foot, so their names sit 4px below its middle;
-   the sidebar button, +, the needs-you call, Drive's pill and ⋯ move down onto that line. */
-#desktop-toggle-sidebar, #workspace-new-tab, #workspace-call, #bar-drive, #desktop-toolbar > header { transform: translateY(4px); }
+   the sidebar button, +, the needs-you call and ⋯ move down onto that line. */
+#desktop-toggle-sidebar, #workspace-new-tab, #workspace-call, #desktop-toolbar > header { transform: translateY(4px); }
 /* Where you are, at a glance (pass 201 A): the chat you're in is a soft filled row with a bolder name,
    not a hairline box that glass washes out, and the other projects' names step back a shade. */
 #desktop-sidebar .sidebar-session.selected, #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) .sidebar-session.selected { background: color-mix(in srgb, var(--t1) 10%, transparent); box-shadow: -2px 0 0 var(--acc); }
@@ -3278,18 +3145,6 @@ html.mac-chrome #desktop-toolbar #workspace-pins .bar-tab { -webkit-app-region: 
 .bar-more:hover { background: var(--tone2); color: var(--t1); }
 .bar-more i { width: 6px; height: 6px; border-radius: 50%; background: var(--t1); }
 
-/* Drive: a quiet grey chip with a meter of the mission's steps. */
-#drive-pill { gap: 8px; height: 28px; padding: 0 12px; border-radius: 8px; background: var(--tone); box-shadow: none; }
-#drive-pill:hover, #drive-pill[aria-expanded="true"] { background: var(--tone2); }
-#drive-pill .dp-word { color: var(--t2); }
-#drive-pill:hover .dp-word, #drive-pill[aria-expanded="true"] .dp-word { color: var(--t1); }
-.desktop #drive-pill .bf-ring { width: 16px; height: 16px; }
-.desktop #drive-pill .bf-ring:not(.amber, .done) .tr { stroke: color-mix(in srgb, var(--t1) 16%, transparent); }
-.desktop #drive-pill .bf-ring:not(.amber, .done) .fl { stroke: color-mix(in srgb, var(--t1) 70%, transparent); }
-#drive-pill .bf-dot.idea { background: var(--t2); }
-.dp-meter { display: inline-flex; align-items: center; gap: 2px; }
-.dp-meter i { width: 8px; height: 3px; border-radius: 1.5px; background: color-mix(in srgb, var(--t1) 15%, transparent); }
-.dp-meter i.on { background: color-mix(in srgb, var(--t1) 70%, transparent); }
 /* A tab's menu opens over the top bar. */
 #row-menu { z-index: 90; }
 

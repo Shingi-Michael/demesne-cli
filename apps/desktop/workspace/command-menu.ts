@@ -23,14 +23,12 @@ const ICONS: Record<string, string> = {
   export: "M12 4v11M7 10l5 5 5-5M5 20h14",
   diff: "M12 4v16M5 8h4M7 6v4M15 15h4",
   plan: "M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2L7.5 11M4 18l1.2 1.2L7.5 17",
-  drive: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM3.5 10.5 9 11.5M15 11.5l5.5-1M12 15v6",
   undo: "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
   compact: "M4 6h16M4 10h16M8 15l4 4 4-4M12 13v6",
   clear: "M20 11a8 8 0 0 0-14.6-4.5L4 8M4 13a8 8 0 0 0 14.6 4.5L20 16M4 4v4h4M20 20v-4h-4",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.3 2.4c-.5.2-.8.6-.8 1.1v.5M12 17h.01",
   exit: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
-  // Your own workflows and commands, files for @, and anything new.
-  workflow: "M6 4v6a4 4 0 0 0 4 4h8M14 10l4 4-4 4M6 20h.01",
+  // Your own commands, files for @, and anything new.
   custom: "M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12",
   file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
   // A Foundry mockup, for @ (pass 208 A).
@@ -38,17 +36,17 @@ const ICONS: Record<string, string> = {
   command: "M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z",
 };
 
-/** The icon for a command id ("compact", "workflow:ship", "custom:x"), a
- *  file, or anything else. */
+/** The icon for a command id ("compact", "custom:x"), a file, or
+ *  anything else. */
 export function commandIcon(id: string): string {
-  const key = id.startsWith("workflow:") ? "workflow" : id.startsWith("custom:") ? "custom" : ICONS[id] ? id : "command";
+  const key = id.startsWith("custom:") ? "custom" : ICONS[id] ? id : "command";
   return `<svg class="cm-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[key]}"/></svg>`;
 }
 
 /** A command's name as the menu draws it: no leading slash. */
 export const plainName = (name: string) => name.replace(/^\//, "");
 
-/** A section name in sentence case: "SESSION" → "Session", "YOUR WORKFLOWS" → "Your workflows". */
+/** A section name in sentence case: "SESSION" → "Session", "YOUR COMMANDS" → "Your commands". */
 export const groupWords = (group: string) => (group ? group[0]!.toUpperCase() + group.slice(1).toLowerCase() : "");
 
 /** A command group's heading ("turn" → "The last turn"), and its place in

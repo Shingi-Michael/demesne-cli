@@ -17,7 +17,7 @@ for (const home of ["plain", "project"] as const) {
         yield { type: "finish", reason: "tool_calls" };
       },
     });
-    const host = new WorkspaceHost({ workspace: f.workspace, settings: f.settings, client: f.client, home, headless: true, changed: () => {} });
+    const host = new WorkspaceHost({ workspace: f.workspace, settings: f.settings, client: f.client, home, changed: () => {} });
     try {
       await host.connect();
       const id = host.current!.session.id;

@@ -1,13 +1,13 @@
 # Documentation
 
-These guides describe the current implementation. They were last audited on **2026-12-18**. The desktop app is the only interface; the terminal app was removed on 2026-10-25. Example model IDs, paths, and provider URLs must be replaced with values from your installation. A model's advertised capability or a measured local profile is not a universal default.
+These guides describe the current implementation. They were last audited on **2026-12-20**. The desktop app is the only interface; the terminal app was removed on 2026-10-25. Example model IDs, paths, and provider URLs must be replaced with values from your installation. A model's advertised capability or a measured local profile is not a universal default.
 
 ## Use Demesne
 
 | Guide | Contents |
 | --- | --- |
 | [Getting started](../README.md) | Install, connect a provider, what asks first |
-| [Commands and keyboard](commands.md) | Slash commands, shortcuts, custom commands and workflows |
+| [Commands and keyboard](commands.md) | Slash commands, shortcuts and custom commands |
 | [Skills](skills.md) | Saved steps the model picks up by itself when a task matches |
 | [Configuration](configuration.md) | File precedence, providers, limits, environment variables |
 | [Authentication](authentication.md) | Codex plan, ChatGPT accounts, OpenRouter, API keys, credential ownership |
@@ -27,7 +27,6 @@ These guides describe the current implementation. They were last audited on **20
 | [GitHub tools](github-tools.md) | Following a chat's pull request through `gh` |
 | [The plan checklist](checklist.md) | `update_plan` and the checklist ribbon |
 | [The model's own browser](browser.md) | The `browser` tool, its window, sign-ins |
-| [Agent Drive](agent-drive.md) | NEXT, missions, Drive on its own, project memory, check-ins, loop protection |
 | [Threads](threads.md) | An orchestrator chat and the threads it splits a job into, side by side |
 | [Questions and interviews](questions.md) | Typed composer answers, adaptive follow-ups, saved drafts, pause and recovery |
 | [Themefy and themes](themes.md) | LLM color interviews, instant palettes, saved themes, contrast validation and undo |
@@ -41,7 +40,7 @@ These guides describe the current implementation. They were last audited on **20
 - [Architecture and API map](architecture.md)
 - [Prompt caching: the meter, the prefix check and the report](caching.md)
 - [Interface design](interface-design.md)
-- [Desktop workspace code](../apps/desktop/workspace/README.md): host, state wire, Markdown, Drive
+- [Desktop workspace code](../apps/desktop/workspace/README.md): host, state wire, Markdown, threads
 - [Releases](releases.md) and [macOS release signing](macos-release-signing.md)
 - [Browser connector smoke check](browser-connector.md)
 - Plans: [hot reload](plans/hot-reload.md)
@@ -57,8 +56,8 @@ When behavior is unclear, follow the linked implementation and tests:
 - Entry points: [desktop](../apps/desktop/README.md), [daemon](../apps/daemon/src/main.ts).
 - Configuration and defaults: [config package](../packages/config/src/index.ts).
 - Routes and shared types: [daemon API](../apps/daemon/src/app.ts), [protocol](../packages/protocol/src/index.ts), [typed client](../packages/client/src/index.ts).
-- Agent execution: [engine](../apps/daemon/src/engine.ts), [subagents](../apps/daemon/src/subagent.ts), [Drive controller](../packages/drive/src/agent-drive.ts).
-- Shared code: [Drive](../packages/drive/src), [conversation workbench](../packages/workbench/src), [setup and config](../packages/setup/src).
+- Agent execution: [engine](../apps/daemon/src/engine.ts), [subagents](../apps/daemon/src/subagent.ts), [threads and worktree jobs](../apps/daemon/src/worktree-jobs.ts), [breakage signals](../apps/daemon/src/breakage-signals.ts).
+- Shared code: [skills](../packages/skills/src), [conversation workbench](../packages/workbench/src), [setup and config](../packages/setup/src).
 - Current scripts: [package.json](../package.json), [desktop checks](../apps/desktop/README.md#verification).
 
 Mermaid diagrams in these guides render on GitHub. Their text remains readable in Markdown viewers without diagram support.

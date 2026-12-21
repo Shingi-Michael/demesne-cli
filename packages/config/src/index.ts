@@ -92,13 +92,6 @@ export interface AgentConfig {
 }
 export const SUBAGENT_OFTEN = ["less", "usual", "more"] as const;
 export type SubagentOften = typeof SUBAGENT_OFTEN[number];
-export interface DriveConfig {
-  maxActiveMinutes?: number; maxCycles?: number; maxTasks?: number; maxWorkerRequests?: number; maxTokens?: number; maxStalledCycles?: number;
-  checkInIntervalSeconds?: number; maxCheckIns?: number; maxRedirects?: number;
-}
-const driveFields = { max_active_minutes: "maxActiveMinutes", max_cycles: "maxCycles", max_tasks: "maxTasks", max_worker_requests: "maxWorkerRequests", max_tokens: "maxTokens", max_stalled_cycles: "maxStalledCycles",
-  check_in_interval_seconds: "checkInIntervalSeconds", max_check_ins: "maxCheckIns", max_redirects: "maxRedirects" } as const;
-
 export const DEFAULT_AGENT_LIMITS = { maxModelRounds: 64, maxToolCalls: 256 } as const;
 
 export interface NotificationConfig {
@@ -128,7 +121,6 @@ export interface DemesneConfig {
   images?: ImageGenerationConfig;
   daemon: DaemonConfig;
   agent?: AgentConfig;
-  drive?: DriveConfig;
   permissions: { allow: string[] };
   notifications: NotificationConfig;
   ui: UiConfig;
@@ -417,15 +409,8 @@ function applyDocument(
     assignInto(target, "subagentOften", agent.subagent_often, source, sources, "agent.subagentOften", subagentOften);
   }
 
-  if (document.drive !== undefined) {
-    const drive = objectValue(document.drive, "drive"), target = config.drive ??= {};
-    assertKnownKeys(drive, Object.keys(driveFields), `${path}.drive`);
-    for (const [key, field] of Object.entries(driveFields)) assignInto(target, field, drive[key], source, sources, `drive.${field}`, (value, name) => {
-      const result = optionalPositiveInteger(value, name);
-      if (result !== undefined && (field === "maxTasks" && result > 64 || field === "maxWorkerRequests" && result > 256)) throw new ConfigError(`${name} exceeds the bounded mission history (64 tasks / 256 worker requests)`);
-      return result;
-    });
-  }
+  // `drive` belonged to the Drive agent, which is gone; a config.toml that
+  // still has a [drive] table keeps loading, and its keys do nothing.
 
   if (document.permissions !== undefined) {
     const permissions = objectValue(document.permissions, "permissions");
@@ -605,7 +590,6 @@ export function renderUserConfig(settings: {
   provider?: ProviderConfig;
   daemon?: { autoStart?: AutoStartPolicy; host?: string; port?: number };
   agent?: AgentConfig;
-  drive?: DriveConfig;
   permissions?: { allow?: string[] };
   notifications?: Partial<NotificationConfig>;
   ui?: Partial<UiConfig>;
@@ -671,11 +655,6 @@ export function renderUserConfig(settings: {
     lines.push("");
   }
 
-  if (settings.drive && Object.values(settings.drive).some(value => value !== undefined)) {
-    lines.push("[drive]");
-    for (const [key, field] of Object.entries(driveFields)) if (settings.drive[field] !== undefined) lines.push(`${key} = ${settings.drive[field]}`);
-    lines.push("");
-  }
   if (settings.permissions?.allow?.length) {
     lines.push("[permissions]", `allow = [${settings.permissions.allow.map(tomlString).join(", ")}]`, "");
   }

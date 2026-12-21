@@ -240,9 +240,9 @@ describe("Demesne daemon", () => {
       { method: "POST", body: JSON.stringify({ content: "non-interactive follow-up", permissionMode: "deny" }) });
     await collectPersistedEvents(running.url, created.session.id, quiet.eventId);
     expect(offered.at(-1)).toEqual(offered[0]!);
-    // So is one on an Auto turn (Drive, mail): nobody is there to answer.
+    // So is one on an Auto turn (mail, background work): nobody is there to answer.
     const auto = await jsonRequest<SubmitTurnResponse>(running.url, `/v1/sessions/${created.session.id}/turns`,
-      { method: "POST", body: JSON.stringify({ content: "Drive step that asks anyway", permissionMode: "allow" }) });
+      { method: "POST", body: JSON.stringify({ content: "Background step that asks anyway", permissionMode: "allow" }) });
     const refusedEvents = await collectPersistedEvents(running.url, created.session.id, auto.eventId);
     expect(offered.at(-1)).toEqual(offered[0]!);
     expect(refusedEvents.map((event) => event.type)).not.toContain("question.requested");
@@ -782,9 +782,7 @@ describe("Demesne daemon", () => {
       { method: "POST", body: JSON.stringify({ content: "What did you change?" }) },
     );
     await collectPersistedEventTypes(running.url, created.session.id, followUp.eventId);
-    // The first message carries what the chat was told about Drive, the
-    // follow-up (sent without a permission mode) that nobody is at the window.
-    expect(modelMessages[2]![1]!.content).toContain("<system-note>\nDrive: ");
+    // The follow-up (sent without a permission mode) says nobody is at the window.
     expect(modelMessages[2]!.at(-1)!.content).toContain("<system-note>\nNobody is watching this message");
     expect(modelMessages[2]!.map((message) => message.role === "user" ? { ...message, content: said(message) } : message)).toEqual([
       expect.objectContaining({ role: "system" }),

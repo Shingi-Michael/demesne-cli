@@ -42,12 +42,12 @@ describe("DemesneStore", () => {
     reopened.close();
   });
 
-  test("keeps which requests Drive wrote, across a reopen and an older database", () => {
+  test("keeps the legacy fromDrive marker across a reopen and an older database", () => {
     const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
     temporaryDirectories.push(directory);
     const databasePath = join(directory, "demesne.sqlite");
     const store = new DemesneStore(databasePath);
-    const { session } = store.createSession("Drive mission");
+    const { session } = store.createSession("Legacy marker");
     const mine = store.createTurn(session.id, "Typed by you");
     expect(mine.turn.fromDrive).toBeUndefined();
     store.database.run("UPDATE turns SET status = 'completed' WHERE id = ?", [mine.turn.id]);

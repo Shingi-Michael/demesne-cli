@@ -266,7 +266,10 @@ jobs:
           else
             # Signed by the certificate, not ad hoc: the designated requirement
             # must name its root, or permissions would reset on update.
-            codesign -d -r- "$app" 2>&1 | grep -qi "certificate root = H\"$DEMESNE_SIGN_IDENTITY\""
+            # Read it whole first: grep -q stops early, and under pipefail
+            # codesign's broken pipe would fail the step.
+            requirement=$(codesign -d -r- "$app" 2>&1)
+            grep -qi "certificate root = H\"$DEMESNE_SIGN_IDENTITY\"" <<<"$requirement"
           fi
           ditto -c -k --keepParent "$app" "${{ matrix.artifact }}"
           # Compatibility for saved copies of the old installer.

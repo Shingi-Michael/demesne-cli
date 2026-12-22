@@ -18,3 +18,15 @@ test("host failure rejects pending requests and EOF closes only the UI host", as
   await graceful.close();
   expect(await pending).toContain("exited");
 });
+test("a backend that dies on its own is reported with its last lines; a quit is not", async () => {
+  const crashes: Array<[string, string]> = [];
+  const dying = new Backend({ executable: process.execPath, args: ["-e", "process.stdin.on('data',()=>{console.error('loading the database');console.error('out of memory');process.exit(9);});"], env: process.env, emit() {}, native: async () => {}, log() {}, crashed: (what, recent) => { crashes.push([what, recent]); } });
+  try { await expect(dying.request("desktop-bootstrap")).rejects.toThrow("exited"); }
+  finally { await dying.close(); }
+  expect(crashes).toEqual([["backend exited (9)", "loading the database\nout of memory"]]);
+  const quitting = new Backend({ executable: process.execPath, args: ["-e", "process.stdin.on('data',()=>{});process.stdin.on('end',()=>process.exit(3));"], env: process.env, emit() {}, native: async () => {}, log() {}, crashed: (what, recent) => { crashes.push([what, recent]); } });
+  const pending = quitting.request("desktop-bootstrap").catch(() => {});
+  await quitting.close();
+  await pending;
+  expect(crashes.length).toBe(1);
+});

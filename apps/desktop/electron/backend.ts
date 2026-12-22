@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { DesktopOutput } from "../host-protocol.ts";
 import { validateRequest } from "./policy.ts";
+import { RecentLines } from "../../../packages/protocol/src/crash-log.ts";
 
 /** The daemon remains independent; this process owns only the existing UI host. */
 type HostChild = ChildProcessWithoutNullStreams & EventEmitter;
@@ -15,6 +16,8 @@ export class Backend {
     emit: (channel: string, value: unknown) => void;
     native: (method: string, args: Record<string, unknown>) => Promise<void>;
     log: (message: string) => void;
+    /// The backend died on its own (not a quit): what happened, and the last lines it printed, for the crash log.
+    crashed?: (what: string, recent: string) => void;
   }) {}
   private start() {
     if (this.closing) throw new Error("The desktop app is closing");
@@ -22,6 +25,7 @@ export class Backend {
     const child = spawn(this.options.executable, this.options.args, { env: this.options.env, stdio: "pipe", windowsHide: true }) as HostChild;
     this.child = child;
     let buffer = Buffer.alloc(0);
+    const recent = new RecentLines(40);
     const fail = (message: string) => {
       if (this.child !== child) return;
       this.child = undefined;
@@ -32,9 +36,12 @@ export class Backend {
       if (!this.closing) this.options.emit("demesne:desktop-error", { message });
     };
     child.on("error", (error: Error) => fail(`Desktop backend could not start: ${error.message}`));
-    child.on("exit", (code: number | null, signal: string | null) => fail(`Desktop backend exited (${code ?? signal})`));
+    child.on("exit", (code: number | null, signal: string | null) => {
+      if (this.child === child && !this.closing && code !== 0) this.options.crashed?.(`backend exited (${code ?? signal})`, recent.text());
+      fail(`Desktop backend exited (${code ?? signal})`);
+    });
     child.stdin.on("error", error => fail(`Desktop backend disconnected: ${error.message}`));
-    child.stderr.on("data", bytes => this.options.log(String(bytes)));
+    child.stderr.on("data", bytes => { recent.add(String(bytes)); this.options.log(String(bytes)); });
     child.stdout.on("data", (bytes: Buffer) => {
       buffer = Buffer.concat([buffer, bytes]);
       try {

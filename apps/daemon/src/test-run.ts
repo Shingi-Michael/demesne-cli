@@ -163,7 +163,7 @@ export function readResults(id: RunnerId, raw: string): TestSummary {
 
 export type TestSpawn = (argv: string[], cwd: string, timeoutMs: number, signal: AbortSignal) => Promise<{ exitCode: number | null; output: string; timedOut: boolean }>;
 
-const spawnTests: TestSpawn = async (argv, cwd, timeoutMs, signal) => {
+export const spawnTests: TestSpawn = async (argv, cwd, timeoutMs, signal) => {
   const home = join(tmpdir(), `demesne-tool-${process.pid}`);
   const child = Bun.spawn(argv, {
     cwd, detached: true, stdin: "ignore", stdout: "pipe", stderr: "pipe",

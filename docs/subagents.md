@@ -46,9 +46,21 @@ Sub-agents only look. A hand-off (`hand_off`) gives a whole change to one of you
 
 Auto picks the agent for a change the way it picks sub-agents, with the job kind `fix`, and naming one wins. Hand-offs aren't offered in plan or orchestrate mode, in threads, in a thread's worktree or outside a git project. An agent never commits, pushes or hands work on. Records live in `<data>/handoffs.json`, and each change's patch is in `<data>/handoffs/<id>.patch`. `GET /v1/handoffs/:id` returns one with its patch, and `POST {action: apply|undo|discard}` acts on it.
 
+## Races: every agent, the best kept
+
+Ask the chat to race a change ("race the agents on this", or `/race <the change>`) and `hand_off` runs with `race: true`. Every agent tool you have installed (at least two) gets the same brief at once, each as a hand-off of its own in its own worktree. Then ([race.ts](../apps/daemon/src/race.ts)):
+
+1. When all are done, Demesne runs the project's whole test suite in each copy, one copy at a time, with the command `run_tests` would use (bun, vitest, jest, pytest, go, cargo), for up to ten minutes each.
+2. Copies whose tests pass rank first, then copies whose tests couldn't run, then copies with failures (fewer first). A smaller change wins a tie.
+3. If more than one copy is level at the top, the chat's own model (thinking off) reads their diffs against the brief and keeps one, with one sentence on why. If it gives no usable answer, the smaller change is kept.
+
+One card shows the race: while they work, a row per agent with what it is on; once done, each row's tests, size and time, **Kept** on the pick, the why line, and the kept change's files. **Bring it in** applies the kept change and discards the other copies. Click another row first to keep that one instead. **Ask for changes** goes to the kept agent like any hand-off, and **Discard all** deletes every copy. Each run counts toward which agent Auto picks for later fixes. The chat gets every entry and the kept diff, and tells you in a few sentences what was kept and why.
+
+Read more: [git worktree](https://git-scm.com/docs/git-worktree), [pass@k in the Codex paper](https://arxiv.org/abs/2107.03374), [CodeT: picking code by its tests](https://arxiv.org/abs/2207.10397), [Judging LLM-as-a-judge](https://arxiv.org/abs/2306.05685).
+
 ## Choosing the default
 
-Use a model ID that appears in your installation, or an agent tool's `agent:<id>`. `/subagent same` keeps sub-agents on the chat's own model; `/subagent auto` (or no setting) lets Demesne pick one of your agent tools. **Settings › Agents › Side work › Subagents run on** makes the same choice. The setting is saved under `[agent] subagent_model`; the tool's explicit model argument overrides it for that invocation. Main-model selection remains separate.
+Use a model ID that appears in your installation, or an agent tool's `agent:<id>`. `/subagent same` keeps sub-agents on the chat's own model; `/subagent auto` (or no setting) lets Demesne pick one of your agent tools. **Settings › Models and agents › Agents › Side work › Subagents run on** makes the same choice. The setting is saved under `[agent] subagent_model`; the tool's explicit model argument overrides it for that invocation. Main-model selection remains separate.
 
 ## Scheduling
 

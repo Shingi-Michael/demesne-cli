@@ -44,6 +44,7 @@ import { parseResearchInput, RESEARCH_TOOL, researchDefinition, runResearch } fr
 import { drawSystem, drawWithModels, modelsDefinitionFor, MODELS_TOOL, parseModelsInput } from "./foundry-models.ts";
 import { agentIdOf, subagentStep, type AgentId } from "./agent-cli.ts";
 import { agentName, HANDOFF_TOOL, handoffDefinition, handoffResult, parseHandoffInput, type Handoffs } from "./handoff.ts";
+import { raceResult, runRace, tier } from "./race.ts";
 import { grounded, jobKind, pickAgent, type JobKind, type RouteBook } from "./subagent-route.ts";
 import type { InferenceSchedulers } from "./inference-scheduler.ts";
 import { composeSystemPrompt, loadProjectInstructions } from "./instructions.ts";
@@ -107,7 +108,7 @@ interface AgentEngineOptions extends AgentConfig {
   cliSubagents?: { available: (workspaceRoot?: string) => AgentId[]; run: (id: AgentId, prompt: string, cwd: string, signal: AbortSignal, step: (line: string) => void, web?: boolean) => Promise<string>; book?: RouteBook };
   /// Hand-offs (handoff.ts): a whole change made by one of your agent
   /// tools in its own worktree, which you bring in or discard.
-  handoffs?: { available: (workspaceRoot?: string) => AgentId[]; offer?: (workspaceRoot: string) => boolean; book?: RouteBook; store: Pick<Handoffs, "start" | "patch" | "get"> };
+  handoffs?: { available: (workspaceRoot?: string) => AgentId[]; offer?: (workspaceRoot: string) => boolean; book?: RouteBook; store: Pick<Handoffs, "start" | "patch" | "get" | "refuse"> };
   /// The model's own presets and compositions, per session.
   sessionTools?: SessionToolStore;
   /// What you added to or took off each chat's Keep list.
@@ -1216,13 +1217,14 @@ export class AgentEngine {
   /// hand_off: one of your agent tools makes a change in its own worktree.
   /// It needs no approval: nothing reaches your files until you bring it in
   /// on its card. Its steps stream like a sub-agent's, under "agent:<id> · ".
-  private async executeHandoff(toolCallId: string, input: unknown, workspaceRoot: string, turnId: string, sessionId: string, signal: AbortSignal): Promise<string> {
+  private async executeHandoff(toolCallId: string, input: unknown, workspaceRoot: string, turnId: string, sessionId: string, signal: AbortSignal, inference?: TurnInference): Promise<string> {
     const fail = (status: "failed" | "denied", text: string) => { this.store.settleToolCall(toolCallId, status, text); return text; };
     const handoffs = this.options.handoffs;
     if (!handoffs) return fail("failed", "Error: hand-offs are unavailable here");
     let parsed: ReturnType<typeof parseHandoffInput>;
     try { parsed = parseHandoffInput(input); } catch (error) { return fail("failed", `Error: ${error instanceof Error ? error.message : "invalid hand_off input"}`); }
     const available = handoffs.available(workspaceRoot);
+    if (parsed.race) return this.executeRace(toolCallId, parsed, available, workspaceRoot, turnId, sessionId, signal, inference);
     // A sent-back hand-off runs on its own agent, whatever Auto would pick now.
     const earlier = parsed.again ? handoffs.store.get(parsed.again) : null;
     if (parsed.again && (!earlier || earlier.sessionId !== sessionId)) return fail("failed", `Error: no hand-off ${parsed.again} in this chat. Start a new one without continue.`);
@@ -1242,6 +1244,34 @@ export class AgentEngine {
     } catch (error) {
       if (signal.aborted) throw error;
       return fail("failed", `Error: hand-off failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    }
+  }
+
+  /// hand_off with race (race.ts, pass 290 A): every agent tool makes the
+  /// change at once, each a hand-off of its own; the tests run on each and
+  /// the chat's own model (thinking off) judges the best. One card shows it all.
+  private async executeRace(toolCallId: string, parsed: { description: string; prompt: string }, available: AgentId[], workspaceRoot: string, turnId: string, sessionId: string, signal: AbortSignal, inference?: TurnInference): Promise<string> {
+    const handoffs = this.options.handoffs!;
+    const fail = (text: string) => { this.store.settleToolCall(toolCallId, "failed", text); return text; };
+    if (available.length < 2) return fail(`Error: a race needs at least two agent tools; ${available.length ? `only ${agentName(available[0]!)} is` : "none is"} installed. Hand it off without race.`);
+    const refused = await handoffs.store.refuse(workspaceRoot);
+    if (refused) return fail(`Error: ${refused}`);
+    this.store.startToolCall(toolCallId);
+    let judgeWith = inference ?? null;
+    if (inference && this.options.inferenceFor && !inference.external) try { judgeWith = this.options.inferenceFor(inference.modelId, false); } catch { /* the chat's own */ }
+    if (judgeWith?.external) judgeWith = null;
+    try {
+      const result = await runRace({ sessionId, root: workspaceRoot, agents: available, description: parsed.description, prompt: parsed.prompt, signal, store: handoffs.store, inference: judgeWith,
+        step: (agent, line) => this.store.appendToolProgress(turnId, toolCallId, { text: `agent:${agent} · ${subagentStep(line)}` }),
+        card: (race) => this.store.appendToolProgress(turnId, toolCallId, { race }) });
+      // Each run counts toward which agent Auto picks for fixes.
+      for (const run of result.runs) handoffs.book?.note(run.agent, "fix", tier(run) >= 2, run.error);
+      const text = raceResult(result, (id) => handoffs.store.patch(id));
+      this.store.settleToolCall(toolCallId, result.kept ? "completed" : "failed", text);
+      return text;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return fail(`Error: the race failed: ${error instanceof Error ? error.message : "unknown error"}`);
     }
   }
 
@@ -1455,7 +1485,7 @@ export class AgentEngine {
     }
     if (call.name === HANDOFF_TOOL) {
       if (planOnly) { const result = "Error: hand_off is not available in plan mode"; this.store.settleToolCall(toolCallId, "denied", result); return result; }
-      return this.executeHandoff(toolCallId, input, workspaceRoot, turnId, sessionId, signal);
+      return this.executeHandoff(toolCallId, input, workspaceRoot, turnId, sessionId, signal, inference);
     }
     if (call.name === SUBAGENT_TOOL && inference) return isRecord(input) && input.background === true
       ? this.startBackground(toolCallId, input, workspaceRoot, turnId, sessionId, inference, signal)

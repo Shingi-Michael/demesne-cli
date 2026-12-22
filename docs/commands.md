@@ -22,6 +22,7 @@ These commands are handled by the interface host. The canonical grammar is in [t
 | `/status`, `/context` | Session/model status and context budget |
 | `/export [md|json]` | Export the transcript |
 | `/foundry WHAT` | Make a mockup or page in this chat ([Foundry](foundry.md)) |
+| `/race CHANGE` | Have every agent tool make the change and keep the best ([races](subagents.md#races-every-agent-the-best-kept)) |
 | `/diff`, `/undo [PATH]` | Review or revert recorded changes |
 | `/plan PROMPT` | Submit a read-only planning turn |
 | `/compact [instructions]` | Summarize older context, retaining two recent turns |

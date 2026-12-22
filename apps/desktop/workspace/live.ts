@@ -32,7 +32,7 @@ import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsTab } from ".
 import { scheduledPage } from "./scheduled-page.ts";
 import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPage, unseenStories, whoName, type TodayUi } from "./today-page.ts";
 import { agentFace } from "@demesne/brand";
-import type { AgentRunsOn, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
+import type { AgentRunsOn, MemoryView, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
 import { dayLine } from "./assistant-chat.ts";
 import { codeWithFiles, foundryPage, savedLine, shelfKey, versionsOf as foundryVersionsOf, type FoundryOpen } from "./foundry-page.ts";
 import { galleryGrid, galleryPage, MAKE_KINDS, pageHead, type FoundryGallery, type GalleryView } from "./foundry-gallery.ts";
@@ -67,7 +67,7 @@ import { deferredChanges } from "./display-runs.ts";
 import { animate, spring, stagger } from "animejs";
 import { customizePage, type CustomizeUi } from "./customize-page.ts";
 import { tableCells, tableCsv, tableMarkdown } from "./md-table.ts";
-import { GLASS_DEFAULT, GLASS_SHARP_DEFAULT, glassAlphas, isInk, isSettingsSection, notifyKinds, parseNumber, settingsNav, settingsHome, settingsPage, SETTINGS_ORDER, type BrowserSigninsView, type Ink, type NotifyKind, type SettingsInfo, type SettingsSection, type SettingsView } from "./settings-page.ts";
+import { GLASS_DEFAULT, GLASS_SHARP_DEFAULT, glassAlphas, isInk, isSettingsSection, notifyKinds, parseNumber, settingsNav, settingsHome, settingsPage, SETTINGS_ORDER, type BrowserSigninsView, type Ink, type MemoryPageView, type NotifyKind, type SettingsInfo, type SettingsSection, type SettingsView } from "./settings-page.ts";
 import type { CustomizeView } from "./customize.ts";
 import type { ChatCache, FoundryArtifact, FoundryArtifactDetail, FoundryListResponse, FoundryShelfVersion, PlanLimits, ProjectLook, Routine } from "@demesne/protocol";
 import { cacheHalfHTML } from "./cache-line.ts";
@@ -86,7 +86,7 @@ import { GoogleAIForm } from "./google-ai-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
 import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-icons.ts";
-import { MemoryPill } from "./memory-pill.ts";
+import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
 import { pills, type PillSpec } from "./pill.ts";
 import { lightRows } from "./row-light.ts";
 import { CARD_LAP_MS, cardNews, cardWords } from "./card-light.ts";
@@ -3264,9 +3264,9 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // drawing itself is kept across repaints and dropped into this slot.
   const tree = tool.repo && tool.state === "done" ? repoSlot(tool) : "";
   // What a running sub-agent is on right now, on a quiet line under its row.
-  const last = isAgentStep(tool) && tool.state === "running" && !open ? tool.trace?.at(-1)?.text.replace(/^[^·]+ · /, "") : undefined;
+  const last = isAgentStep(tool) && tool.state === "running" && !open && !tool.race ? tool.trace?.at(-1)?.text.replace(/^[^·]+ · /, "") : undefined;
   const nowLine = last ? `<div class="agent-now">${h(nowWords(last))}</div>` : "";
-  const card = tool.handoff && tool.state !== "running" ? handoffCard(tool.handoff) : "";
+  const card = tool.race ? raceCard(tool.race, tool.state === "running") : tool.handoff && tool.state !== "running" ? handoffCard(tool.handoff) : "";
   // A window the chat captured stays as a small picture on its step, once the
   // answer is done and the pile on the right has gone (pass 247 A).
   const taken = active(run) ? null : stepPicture(tool);
@@ -3558,6 +3558,76 @@ function handoffCard(card: NonNullable<ToolEntry["handoff"]>) {
   </div>`;
 }
 
+/// A race's card (pass 290 A): one row per agent tool, what each is on
+/// while it works, then its tests, size and time, with Kept on the pick and
+/// one line on why. The kept one's files sit under it, as on a hand-off
+/// card; a click on another finished row keeps that one instead. Bring it
+/// in brings the kept change into your files and discards the others.
+const raceChoice = new Map<string, string>();
+const raceBusy = new Set<string>();
+function raceTime(ms: number) { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; }
+function raceTests(tests: NonNullable<ToolEntry["race"]>["entries"][number]["tests"]) {
+  if (!tests) return "";
+  if (!tests.ran) return '<span class="muted">No tests found</span>';
+  if (tests.timedOut) return '<span class="bad">✗ Tests timed out</span>';
+  const total = tests.passed !== null && tests.failed !== null ? tests.passed + tests.failed : null;
+  return tests.ok ? `<span class="ok">✓ ${tests.passed ?? "All"} tests pass</span>` : `<span class="bad">✗ ${tests.failed ?? "Some"}${total ? ` of ${total}` : ""} fail</span>`;
+}
+function handoffCardsSignature(run: { entries: readonly { type: string }[] }) {
+  return run.entries.flatMap((entry) => {
+    if (entry.type !== "tool") return [];
+    const tool = entry as ToolEntry;
+    const ids = tool.race ? tool.race.entries.flatMap((item) => item.handoffId ? [item.handoffId] : []) : tool.handoff ? [tool.handoff.id] : [];
+    if (!ids.length) return [];
+    return [ids.map((id) => [id, handoffNow.get(id)?.status ?? "", handoffNow.get(id)?.patch !== undefined, handoffOpenFile.get(id) ?? "", handoffBusy.has(id)]),
+      tool.race ? [raceChoice.get(tool.race.id) ?? "", raceBusy.has(tool.race.id)] : []];
+  });
+}
+function raceCard(race: NonNullable<ToolEntry["race"]>, running: boolean) {
+  const done = race.phase === "done" && !running;
+  const ready = race.entries.filter((entry) => entry.status === "ready" && entry.handoffId);
+  for (const entry of ready) handoffFetch(entry.handoffId!);
+  const live = (entry: (typeof race.entries)[number]) => entry.handoffId ? handoffNow.get(entry.handoffId)?.status ?? entry.status : entry.status;
+  const brought = ready.find((entry) => live(entry) === "applied");
+  const settled = Boolean(brought) || (ready.length > 0 && ready.every((entry) => live(entry) === "discarded"));
+  const keptAgent = brought?.agent ?? raceChoice.get(race.id) ?? race.kept;
+  const kept = done ? race.entries.find((entry) => entry.agent === keptAgent && entry.status === "ready") : undefined;
+  const busy = raceBusy.has(race.id);
+  const name = (agent: string) => CLI_NAMES[agent] ?? agent;
+  const faces = (kept ? [kept, ...race.entries.filter((entry) => entry !== kept)] : race.entries)
+    .map((entry) => `<span class="agent-face step-face" data-provider="${h(entry.agent)}" aria-hidden="true">${agentFace(entry.agent, !done ? "focus" : entry === kept ? "happy" : entry.status === "failed" || entry.tests?.ok === false ? "stuck" : "calm")}</span>`).join("");
+  const head = !done ? `Racing ${race.entries.length} agents on the same change`
+    : kept ? `Raced ${race.entries.length} agents · ${brought ? "brought in" : "keeping"} ${name(kept.agent)}'s` : `Raced ${race.entries.length} agents · none to keep`;
+  const state = !done ? (race.phase === "checking" ? "Running the tests" : race.phase === "judging" ? "Picking the best" : "Working…")
+    : brought ? '<span class="success">Brought in</span>' : settled ? "Discarded" : kept ? "Not in your files yet" : "";
+  const rows = race.entries.map((entry) => {
+    const face = `<span class="agent-face step-face" data-provider="${h(entry.agent)}" aria-hidden="true">${agentFace(entry.agent, entry === kept ? "happy" : "calm")}</span>`;
+    if (entry.now || (!done && entry.status === "working")) return `<div class="rc-row">${face}<b>${h(name(entry.agent))}</b><span class="now">${h(entry.now ? nowWords(entry.now) : "Starting")}</span></div>`;
+    if (entry.status === "failed" || !entry.files.length) return `<div class="rc-row">${face}<b>${h(name(entry.agent))}</b><span class="bad" title="${h(entry.error ?? "")}">${entry.status === "failed" ? "Didn't finish" : "Changed nothing"}</span><span></span><span class="t">${raceTime(entry.ms)}</span><span></span></div>`;
+    const cells = `${face}<b>${h(name(entry.agent))}</b>${raceTests(entry.tests) || '<span class="muted">Waiting for tests</span>'}<span class="n"><span class="add">+${entry.added}</span> <span class="del">−${entry.removed}</span></span><span class="t">${raceTime(entry.ms)}</span>${entry === kept ? `<span class="kept">${brought ? "In" : "Kept"}</span>` : "<span></span>"}`;
+    return done && !settled && entry.handoffId ? btn("race-row", cells, { race: race.id, agent: entry.agent }, `rc-row pick ${entry === kept ? "win" : ""}`, busy) : `<div class="rc-row ${entry === kept ? "win" : ""}">${cells}</div>`;
+  }).join("");
+  const why = !done ? `<div class="rc-why">Each works in its own copy of the project. When all are done, Demesne runs ${race.command ? `<code>${h(race.command)}</code>` : "the project's tests"} on each and keeps the best.</div>`
+    : kept && race.why && kept.agent === race.kept ? `<div class="rc-why"><b>Why ${h(name(kept.agent))}:</b> ${h(race.why)}</div>`
+    : kept ? `<div class="rc-why">You picked ${h(name(kept.agent))}'s.</div>` : "";
+  const open = kept?.handoffId ? handoffOpenFile.get(kept.handoffId) : undefined;
+  const patch = kept?.handoffId ? handoffNow.get(kept.handoffId)?.patch : undefined;
+  const files = kept && kept.handoffId ? kept.files.map((file) => btn("handoff-file", `${fileFirst(file.path)}<span class="sp"></span><small><span class="add">+${file.added}</span> <span class="del">−${file.removed}</span></small>`,
+    { id: kept.handoffId!, path: file.path }, `ho-file ${open === file.path ? "open" : ""}`) + (open === file.path ? patch !== undefined ? patchFor(patch, file.path) : '<div class="ho-diff muted">Loading…</div>' : "")).join("") : "";
+  const actions = !done ? "" : brought ? btn("race-act", `${ICON_UNDO}Undo`, { race: race.id, action: "undo", keep: brought.handoffId!, all: [] }, "ho-btn", busy)
+    : settled || !kept ? "" : btn("race-act", "Bring it in", { race: race.id, action: "apply", keep: kept.handoffId!, all: ready.map((entry) => entry.handoffId!) }, "ho-go", busy)
+      + btn("handoff-again", "Ask for changes", { id: kept.handoffId!, agent: kept.agent }, "ho-btn", busy)
+      + btn("race-act", "Discard all", { race: race.id, action: "discard", keep: "", all: ready.map((entry) => entry.handoffId!) }, "ho-btn quiet", busy)
+      + (ready.length > 1 ? '<span class="rc-hint">Click a row to keep another</span>' : "");
+  return `<div class="ho-card rc ${done ? "done" : "racing"}" data-race="${h(race.id)}">
+    <div class="ho-h"><span class="rc-faces">${faces}</span><b>${h(head)}</b><span class="sp"></span><small>${state}</small></div>
+    <div class="rc-rows">${rows}</div>
+    ${why}
+    ${files ? `<div class="ho-files">${files}</div>` : ""}
+    ${actions ? `<div class="ho-actions">${actions}</div>` : ""}
+  </div>`;
+}
+
 /// A sent message, its big pastes shown folded as they were in the composer.
 function requestText(content: string) {
   const { text, refs } = splitMockupRefs(content);
@@ -3630,7 +3700,8 @@ function runHTML(run: WorkspaceRun, index: number) {
       // So do lessons that came back: they say why the model did what it did.
       if (entry.type === "tool" && entry.lessons?.length && entry.state === "done") { flush(); body += `<div class="steps">${lessonLines(entry)}</div>`; }
       if (entry.type === "tool" && entry.name === "start_threads" && entry.state === "done") { flush(); body += threadsSlot(entry); }
-      if (entry.type === "tool" && entry.handoff) { flush(); body += handoffCard(entry.handoff); }
+      if (entry.type === "tool" && entry.race) { flush(); body += raceCard(entry.race, entry.state === "running"); }
+      else if (entry.type === "tool" && entry.handoff) { flush(); body += handoffCard(entry.handoff); }
       // Who this turn asked stays in sight, with how many have answered.
       if (entry.type === "tool" && firstSend(run, entry)) { flush(); body += `<div class="steps">${askStep(run)}</div>`; }
       // So does a research line: the work behind the report.
@@ -4201,7 +4272,9 @@ function renderChatTurns() {
   // of it changes, a turn whose record is the same object is left alone
   // without working out its signature (a long chat streams far cheaper).
   const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
-    state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id]);
+    state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id,
+    // Hand-off and race cards' own state, so a click on one redraws its turn.
+    [...handoffNow].map(([id, now]) => [id, now.status, now.patch !== undefined]), [...handoffOpenFile], [...handoffBusy], [...raceChoice], [...raceBusy]]);
   const sharedSame = shared === conversationShared && state.housed === conversationHoused && state.processes === conversationProcesses;
   conversationShared = shared; conversationHoused = state.housed; conversationProcesses = state.processes;
   for (const [place, { run, index, versions }] of visible.entries()) {
@@ -4245,6 +4318,9 @@ function renderChatTurns() {
       // A commit or merge step's tree: the turn redraws the moment it lands,
       // whatever else is streaming.
       run.entries.flatMap((entry) => entry.type === "tool" && (entry.repo || entry.changes?.length) && entry.state === "done" ? [entry.toolCallId] : []),
+      // A hand-off or race card: where its changes are now, the file open,
+      // the row kept and a button at work, so a click redraws the card.
+      handoffCardsSignature(run),
     ]);
     let saved = runNodes.get(run.id);
     if (!saved) {
@@ -4867,7 +4943,7 @@ async function editCustomizable(path: string) {
 }
 /// Settings: the section shown, the search, the row whose words are unfolded,
 /// and what the host read from config.toml and the daemon.
-const settingsUi = { section: "overview" as SettingsSection, query: "", fold: "", error: "" };
+const settingsUi = { section: "general" as SettingsSection, query: "", fold: "", error: "" };
 /// Settings › Browser (pass 261 A): sign-ins from your other browsers, for the project open now.
 const signins = { root: "", from: "", data: null as BrowserSigninsView["data"], picked: [] as string[], busy: "" as BrowserSigninsView["busy"], said: "" };
 const signinsRoot = () => { const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state?.workspace || ""; return isPlain() || !here ? "" : here; };
@@ -4884,6 +4960,35 @@ async function loadSignins(from?: string) {
   } catch (error) { signins.data = { sources: [], from: null, sites: [], kept: [], error: error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error) }; }
   signins.busy = ""; renderPage();
 }
+/// Settings › Memory (pass 291 A): both halves for the project open now.
+const memoryPage = { root: "", data: null as MemoryPageView["data"], editing: "", error: "" };
+async function loadMemoryPage() {
+  memoryPage.root = signinsRoot();
+  try {
+    const view = await api<MemoryView>("memory-read", { root: memoryPage.root });
+    memoryPage.data = { you: view.you, project: view.project ? { name: projectLabel(view.project.root), lines: view.project.lines, tidy: view.project.tidy } : null };
+    memoryPage.error = "";
+  } catch (error) { memoryPage.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+  renderPage();
+}
+/// A line's new words, saved on Enter or when the field loses focus; Esc keeps the old ones.
+async function saveMemoryEdit(input: HTMLInputElement, keep: boolean) {
+  if (!memoryPage.editing) return;
+  memoryPage.editing = "";
+  const to = input.value.trim(), text = input.dataset.text ?? "";
+  if (keep && to && to !== text) await api("memory-edit", { root: memoryPage.root, scope: input.dataset.scope, text, to }).catch((error) => { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); });
+  return loadMemoryPage();
+}
+document.addEventListener("keydown", (event) => {
+  const input = event.target instanceof HTMLInputElement && event.target.classList.contains("mem-edit") ? event.target : null;
+  if (!input || event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+  event.preventDefault(); event.stopPropagation();
+  void saveMemoryEdit(input, event.key === "Enter");
+}, true);
+document.addEventListener("focusout", (event) => {
+  const input = event.target instanceof HTMLInputElement && event.target.classList.contains("mem-edit") ? event.target : null;
+  if (input) void saveMemoryEdit(input, true);
+});
 let googleAIForm: GoogleAIForm | null = null;
 function clearGoogleAIForm() {
   if (!googleAIForm) return;
@@ -4985,6 +5090,7 @@ function settingsView(): SettingsView {
     online: s.connection === "online",
     plans: [...planLimits].sort((a, b) => Number(b.provider === s.model.provider) - Number(a.provider === s.model.provider)),
     browser: { project: signins.root ? projectLabel(signins.root) : "", root: signins.root || null, data: signins.data, picked: signins.picked, busy: signins.busy, said: signins.said },
+    memory: { data: memoryPage.data, editing: memoryPage.editing, error: memoryPage.error },
   };
 }
 /// The sidebar holds Settings' list while it is open; the search keeps the
@@ -5009,8 +5115,9 @@ function settingsSection(id: SettingsSection) {
   settingsUi.query = settingsUi.fold = "";
   const search = document.getElementById("settings-search") as HTMLInputElement | null;
   if (search) search.value = "";
-  if (id === "overview" || id === "permissions" || id === "data") loadSettings();
-  if (id === "browser") void loadSignins();
+  if (id === "general" || id === "providers" || id === "permissions" || id === "connectors" || id === "data") loadSettings();
+  if (id === "connectors") void loadSignins();
+  if (id === "memory") { memoryPage.editing = ""; void loadMemoryPage(); }
   renderPage();
   document.getElementById("page")?.scrollTo?.({ top: 0 });
 }
@@ -7139,6 +7246,18 @@ async function submitText(value = editor.value, wait = false) {
       clear();
       return;
     }
+    if (id === "race") {
+      // A race (pass 290 A): the chat hands the change to every agent tool
+      // with hand_off race, and keeps the best.
+      if (!argument) {
+        notice("Usage: /race <the change>");
+        return;
+      }
+      followLatest();
+      await api("submit", { text: `Race the agents on this: ${argument}` });
+      clear();
+      return;
+    }
     if (id === "plan") {
       if (!argument) {
         notice("Usage: /plan <prompt>");
@@ -7647,6 +7766,18 @@ async function dispatch(
     return renderPage();
   }
   if (action === "notify-kind") { setNotifyKind(args.kind as NotifyKind, args.on === true); return renderPage(); }
+  if (action === "mem-edit-start") {
+    memoryPage.editing = `${args.scope}:${args.text}`; renderPage();
+    const input = document.querySelector<HTMLInputElement>("#page .mem-edit");
+    input?.focus(); input?.select();
+    return;
+  }
+  if (action === "mem-forget" || action === "mem-put-back") {
+    try { await api(action === "mem-forget" ? "memory-forget" : "memory-put-back", { root: memoryPage.root, scope: args.scope, ...(action === "mem-forget" ? { text: args.text } : {}) }); }
+    catch (error) { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+    if (action === "mem-put-back") settingsUi.fold = "";
+    return loadMemoryPage();
+  }
   if (action === "signins-from") { signins.picked = []; signins.said = ""; return loadSignins(String(args.from)); }
   if (action === "signins-pick") { const site = String(args.site); signins.picked = signins.picked.includes(site) ? signins.picked.filter((one) => one !== site) : [...signins.picked, site]; signins.said = ""; return renderPage(); }
   if (action === "signins-bring") {
@@ -8053,6 +8184,45 @@ async function dispatch(
     handoffOpenFile.get(id) === path ? handoffOpenFile.delete(id) : handoffOpenFile.set(id, path);
     follow = false;
     renderConversation();
+    return;
+  }
+  if (action === "race-row") {
+    raceChoice.set(String(args.race), String(args.agent));
+    follow = false;
+    renderConversation();
+    return;
+  }
+  if (action === "race-act") {
+    // Bring it in: the kept change into your files, the others discarded.
+    // Discard all: every copy goes. Undo: the brought-in change comes out.
+    const race = String(args.race), verb = String(args.action), keep = String(args.keep ?? "");
+    const all = Array.isArray(args.all) ? args.all.map(String) : [];
+    if (raceBusy.has(race)) return;
+    raceBusy.add(race);
+    follow = false;
+    renderConversation();
+    const act = async (id: string, what: string) => {
+      const done = await api<{ handoff: { status: string } }>("handoff-act", { id, action: what });
+      handoffNow.set(id, { ...handoffNow.get(id), status: done.handoff.status, error: undefined });
+    };
+    try {
+      if (verb === "apply") {
+        await act(keep, "apply");
+        for (const id of all) if (id !== keep && handoffNow.get(id)?.status !== "discarded") await act(id, "discard").catch(() => {});
+        notice("The change is in your files", { seat: "right", mark: "tray" });
+      } else if (verb === "undo") {
+        await act(keep, "undo");
+        notice("Taken back out of your files", { seat: "right", mark: "tick" });
+      } else {
+        for (const id of all) if (handoffNow.get(id)?.status !== "discarded") await act(id, "discard").catch(() => {});
+        notice("Discarded", { seat: "right", mark: "tick" });
+      }
+    } catch (error) {
+      fail(error instanceof Error ? error.message.replace(/^.*?: /, "") : error, { seat: "right" });
+    } finally {
+      raceBusy.delete(race);
+      renderConversation();
+    }
     return;
   }
   if (action === "handoff-again") {
@@ -8506,10 +8676,28 @@ function threadPeek(): ThreadsLook["peek"] {
   });
 }
 /// The silver pill above the composer when a turn kept something in memory (pass 255).
-const memoryPill = new MemoryPill(() => document.getElementById("composer-slot"), (session, line) => api("memory-forget", { session, scope: line.scope, text: line.text }));
+const memoryPill = new MemoryPill(() => document.getElementById("composer-slot"), (session, line) => api("memory-forget", { session, scope: line.scope, text: line.text }),
+  (session, scope) => api("memory-put-back", { session, scope }));
+/// The morning pill (pass 291): the first chat shown after a night's tidy says
+/// what changed, once. Each chat is asked about at most once a day.
+const TIDY_SEEN_KEY = "demesne-memory-tidies-seen", tidyAsked = new Set<string>();
+async function morningTidy(session: string) {
+  const day = new Date().toDateString();
+  if (tidyAsked.has(`${day}:${session}`)) return;
+  tidyAsked.add(`${day}:${session}`);
+  let seen: string[] = [];
+  try { seen = JSON.parse(localStorage.getItem(TIDY_SEEN_KEY) ?? "[]") as string[]; } catch {}
+  const view = await api<MemoryView>("memory-read", { session }).catch(() => null);
+  if (!view || state?.session?.id !== session) return;
+  const tidies = tidiesToShow([...(view.you.tidy ? [{ scope: "you" as const, ...view.you.tidy }] : []), ...(view.project?.tidy ? [{ scope: "project" as const, ...view.project.tidy }] : [])], seen);
+  if (!tidies.length) return;
+  memoryPill.showTidy(session, tidies);
+  try { localStorage.setItem(TIDY_SEEN_KEY, JSON.stringify([...seen, ...tidies.map((tidy) => tidy.at)].slice(-20))); } catch {}
+}
 function renderMemoryPill() {
   const here = state && inSession(state) && !pageOpen && !inAssistant() ? state.session?.id ?? null : null;
   memoryPill.sync(here, here ? state!.runs : []);
+  if (here && !state!.activeTurnId) void morningTidy(here);
 }
 function renderThreads() {
   if (!state) return;

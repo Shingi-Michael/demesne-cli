@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_AGENT_LIMITS } from "@demesne/config";
-import { AGENT_DEFAULTS, ruleGroups, glassAlphas, GLASS_DEFAULT, homeWords, notifyKinds, parseNumber, ruleWords, settingsNav, settingsPage, settingsSearch, shortNumber, SETTINGS_ORDER, type SettingsInfo, type SettingsView } from "../settings-page.ts";
+import { AGENT_DEFAULTS, ruleGroups, glassAlphas, GLASS_DEFAULT, homeWords, notifyKinds, parseNumber, ruleWords, settingsNav, settingsPage, settingsSearch, shortNumber, SETTINGS_ORDER, tidyWords, type SettingsInfo, type SettingsSection, type SettingsView } from "../settings-page.ts";
 import { HOME_SKIES, PIECES } from "../milkyway.ts";
 
 const info: SettingsInfo = {
@@ -45,7 +45,7 @@ test("notifications carry over the old single choice", () => {
 test("notification settings describe native delivery on every desktop platform", () => {
   for (const mac of [true, false]) {
     const html = settingsPage(view({ section: "notifications", mac }));
-    expect(html).toContain('<h1 class="cp-title">Notifications</h1>');
+    expect(html).toContain('<h1 class="cp-title">General</h1>');
     expect(html).not.toContain('class="nt-banner"');
     expect(html).toContain("Linux, macOS and Windows");
     expect(html).toContain("out of focus");
@@ -80,25 +80,28 @@ test("numbers are typed as you would say them", () => {
   expect(homeWords("/Users/mike/projects/x", "/Users/mike")).toBe("~/projects/x");
 });
 
-test("every section draws, in four categories with Overview first, and Models joins Data and daemon", () => {
-  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "providers", "agents", "permissions", "connectors", "browser", "usage", "archived", "data"]);
+test("seven full pages in one plain list; every old section opens the page it joined (pass 292 A)", () => {
+  expect(SETTINGS_ORDER).toEqual(["general", "appearance", "providers", "permissions", "memory", "connectors", "data"]);
   for (const section of SETTINGS_ORDER) expect(settingsPage(view({ section }))).toContain('class="cp-title"');
-  expect(settingsPage(view({ section: "providers" }))).toContain('<h1 class="cp-title">Accounts</h1>');
-  expect(settingsPage(view({ section: "heartbeat" }))).toContain('<h1 class="cp-title">Connections</h1>');
-  // Chats: your chats first, then the archived ones; the daemon has its card.
-  const chats = settingsPage(view({ section: "archived" }));
-  expect(chats).toContain('<h1 class="cp-title">Chats</h1>');
-  expect(chats.indexOf("Your chats")).toBeLessThan(chats.indexOf("Archived"));
+  const joined: [SettingsSection, string][] = [["overview", "General"], ["notifications", "General"], ["keys", "General"], ["agents", "Models and agents"], ["browser", "Connections"], ["heartbeat", "Connections"], ["usage", "Chats and data"], ["archived", "Chats and data"], ["models", "Chats and data"]];
+  for (const [section, title] of joined) expect(settingsPage(view({ section }))).toContain(`<h1 class="cp-title">${title}</h1>`);
+  // General: starting, then what it tells you, then the shortcuts you use most.
+  const general = settingsPage(view({ section: "general" }));
+  expect(general.indexOf("Open on")).toBeLessThan(general.indexOf("A chat waits on you"));
+  expect(general.indexOf("A chat waits on you")).toBeLessThan(general.indexOf("New chat"));
+  expect(general).toContain("All 19 shortcuts");
+  expect(general).not.toContain("Steer the turn that is running");
+  expect(settingsPage(view({ section: "general", fold: "keys" }))).toContain("Steer the turn that is running");
+  // Chats and data: what you used, your chats, the archived ones, then the daemon and where it keeps things.
   const data = settingsPage(view({ section: "data" }));
-  expect(data).toContain('<h1 class="cp-title">Data and daemon</h1>');
-  expect(data).toContain('class="dm-card"');
-  expect(data).not.toContain("All conversations");
-  // Usage is its own page; the Overview keeps its tiles.
-  expect(settingsPage(view({ section: "overview" }))).not.toContain("Turns by model");
-  expect(settingsPage(view({ section: "usage" }))).toContain('<h1 class="cp-title">Usage</h1>');
+  expect(data.indexOf("Turns by model")).toBeLessThan(data.indexOf("Your chats"));
+  expect(data.indexOf("Your chats")).toBeLessThan(data.indexOf("Archived"));
+  expect(data.indexOf("Archived")).toBeLessThan(data.indexOf("Restart the daemon"));
+  expect(data.indexOf("Restart the daemon")).toBeLessThan(data.indexOf("Data folder"));
   const list = settingsNav({ section: "notifications", query: "", archived: [], info });
-  expect(list).toMatch(/st-nav on"[^>]*>.*Notifications<\/span>/);
-  for (const name of ["Personal", "How it works", "Integrations", "This computer"]) expect(list).toContain(`<div class="st-nav-group">${name}</div>`);
+  expect(list).toMatch(/st-nav on"[^>]*>.*General<\/span>/);
+  expect(list).not.toContain("st-nav-group");
+  expect(list.match(/class="st-nav[ "]/g)?.length).toBe(7);
   const nav = settingsNav({ section: "permissions", query: "", archived: [], info });
   expect(nav).toContain("Back to chats");
   expect(nav).toMatch(/st-nav on"[^>]*>.*Permissions<\/span><span class="st-nav-n">2</);
@@ -180,7 +183,7 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
   expect(html).toContain('data-action="google-ai-open"');
   expect(html).not.toContain("New chat");
   // One word still finds everything with it; the shortcuts are among them.
-  expect(settingsSearch(view({ query: "key", providers })).found.map(({ page }) => page.id)).toContain("keys");
+  expect(settingsSearch(view({ query: "key", providers })).found.map(({ page }) => page.id)).toContain("general");
 });
 
 test("themes are cards drawn in their own colours, with a live preview above", () => {
@@ -192,19 +195,17 @@ test("themes are cards drawn in their own colours, with a live preview above", (
   expect(html).toContain("Make one…");
 });
 
-test("the overview says how it's set up, what's worth a look and what the plan has left, without tiles", () => {
+test("what needs you sits at the top of General, and nothing shows when nothing does", () => {
   const plan = { provider: "ChatGPT", plan: "plus", at: new Date().toISOString(), primary: { usedPercent: 82, windowMinutes: 300, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }, secondary: { usedPercent: 18, windowMinutes: 10_080, resetsAt: null } };
-  const usage = [{ provider: "ChatGPT", model: "gpt-6.1-sol", local: false, turns: 3, finished: 3, failed: 0, toolCalls: 0, toolErrors: 0, tokensPerSecond: 50, firstTokenMs: 800, checkedTurns: 0, passingTurns: 0, lastUsed: "", daily: [...Array(29).fill(0), 3] }];
-  const html = settingsPage(view({ section: "overview", plans: [plan], usage, info: { ...info, restart: ["app.update"] }, connectors: { servers: [{ name: "linear", state: "failed", tools: 0 }], heartbeat: false } }));
-  expect(html).toContain("Answers come from");
-  expect(html).toContain("on your ChatGPT Plus plan");
-  expect(html).toContain("asks before edits and commands");
-  expect(html).not.toContain("ov-tile");
-  expect(html).toContain("82%");
+  const html = settingsPage(view({ section: "overview", plans: [plan], info: { ...info, restart: ["app.update"] }, connectors: { servers: [{ name: "linear", state: "failed", tools: 0 }], heartbeat: false } }));
+  expect(html).toContain('<h1 class="cp-title">General</h1>');
+  expect(html.indexOf("Worth a look")).toBeLessThan(html.indexOf("Open on"));
   expect(html).toContain("A newer daemon came with this app");
   expect(html).toContain("The linear connector didn&#39;t start");
   expect(html).toContain("is 82% used");
-  expect(settingsPage(view({ section: "overview" }))).toContain("Nothing needs you");
+  const calm = settingsPage(view({ section: "general" }));
+  expect(calm).not.toContain("Worth a look");
+  expect(calm).not.toContain("Answers come from");
 });
 
 test("usage draws each day stacked by model", () => {
@@ -280,7 +281,7 @@ test("System palette errors and paths are safely escaped in Settings",()=>{
 });
 test("composer shortcuts: Tab takes a suggestion, Shift+Tab moves focus back, Alt+M changes mode", () => {
   for (const mac of [true, false]) {
-    const html = settingsPage(view({ section: "keys", mac }));
+    const html = settingsPage(view({ section: "keys", fold: "keys", mac }));
     expect(html).toContain(mac ? "⌥M" : "Alt+M");
     expect(html).toContain(mac ? "⌥→" : "Alt+→");
     expect(html).toContain("Shift+Tab moves focus backward");
@@ -297,7 +298,7 @@ test("General labels the awake switch without assuming a Mac", () => {
     expect(html).not.toContain("Keep this Mac awake");
   }
   expect(settingsPage(view({ desktop: false }))).not.toContain("Keep this computer awake");
-  expect(settingsPage(view({ section: "keys" }))).toContain("Enter or Space opens the focused chat");
+  expect(settingsPage(view({ section: "keys", fold: "keys" }))).toContain("Enter or Space opens the focused chat");
 });
 test("Google API key setup stays separate from browser sign-in and never interpolates a key", () => {
   const html = settingsPage(view({ section: "providers", fold: "google:new:google", providers: { items: [{ key: "new:google", label: "Google AI Studio", kind: "google", status: "signed-out", detail: "No saved key" }], signingIn: null, message: null } }));
@@ -326,7 +327,7 @@ test("Settings › Agents: one switch, then each agent everywhere, some projects
     { id: "gemini", name: "Gemini", mode: "off" as const, projects: [] },
   ] };
   const html = settingsPage(view({ section: "agents", info: { ...info, trusted: ["/Users/mike/projects/demesne-cli", "/Users/mike/projects/acme-web"], agents } }));
-  expect(html).toContain('<h1 class="cp-title">Agents</h1>');
+  expect(html).toContain('<h1 class="cp-title">Models and agents</h1>');
   expect(html).toContain("On: Claude Code, Codex and Gemini were found on this computer");
   expect(html).toContain("In every project");
   expect(html).toContain("In demesne-cli");
@@ -380,4 +381,26 @@ test("Settings › Browser lists the sites to bring in, greys out email and mone
   expect(html).not.toContain("Bring in chase.com");
   expect(html).toContain("Full Disk Access");
   expect(settingsPage(view({ section: "browser", browser: { project: "", root: null, data: null, picked: [], busy: "", said: "" } }))).toContain("Open a project first");
+});
+
+test("Memory shows the last tidy in one line, then both halves newest first with where each came from", () => {
+  const at = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const tidy = { at, changes: [
+    { kind: "merged" as const, before: ["Keep PRs small", "One change per PR"], after: "Prefers small PRs" },
+    { kind: "dropped" as const, before: ["Tests run with vitest"], why: "package.json runs bun test" },
+  ] };
+  expect(tidyWords(tidy.changes)).toBe("Merged 2 lines, dropped 1 that no longer held");
+  const memory = { data: { you: { lines: [{ text: "Skip the summary", from: "Tidy the styles", day: "2026-12-02" }, { text: "Ask before pushing", from: "", day: "2026-12-04" }], tidy: null }, project: { name: "slow-pour", lines: [], tidy } }, editing: "", error: "" };
+  const html = settingsPage(view({ section: "memory", memory }));
+  expect(html).toContain("Last night");
+  expect(html).toContain("Merged 2 lines, dropped 1 that no longer held");
+  expect(html.indexOf("Ask before pushing")).toBeLessThan(html.indexOf("Skip the summary"));
+  expect(html).toContain("“Tidy the styles” · 2 Dec");
+  expect(html).toContain("Nothing learned yet");
+  expect(html).toContain("slow-pour · 0 lines");
+  expect(html).not.toContain("mem-changes");
+  expect(settingsPage(view({ section: "memory", memory, fold: "tidy:project" }))).toContain("<s>Tests run with vitest</s><small>package.json runs bun test</small>");
+  const editing = settingsPage(view({ section: "memory", memory: { ...memory, editing: "you:Skip the summary" } }));
+  expect(editing).toContain('class="mem-edit" data-scope="you" data-text="Skip the summary" value="Skip the summary"');
+  expect(settingsPage(view({ section: "memory", memory: { data: null, editing: "", error: "" } }))).toContain("Reading your memory…");
 });

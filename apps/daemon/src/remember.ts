@@ -47,7 +47,10 @@ const isLesson = (input: unknown) => isRecord(input) && input.learned === "lesso
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
 const learnedScope = (input: unknown): MemoryScope | null => isRecord(input) && (input.learned === "you" || input.learned === "project") ? input.learned : null;
 
-export function rememberTool(mockup?: MockupReader, memoryHome?: string): AgentTool {
+/// The name of the chat a line was learned in, for Settings › Memory ("Fix the checkout test" · 2 Dec).
+export type ChatName = (sessionId: string) => string | null;
+
+export function rememberTool(mockup?: MockupReader, memoryHome?: string, chatName?: ChatName): AgentTool {
   return {
     definition: {
       name: "remember",
@@ -99,7 +102,8 @@ export function rememberTool(mockup?: MockupReader, memoryHome?: string): AgentT
           const gone = forgetMemory(path, scope, rule);
           return JSON.stringify(gone.forgotten ? { memory: scope, forgotten: true, text: gone.text } : { memory: scope, forgotten: false, remembered: gone.left, note: "No remembered line holds those words. Use words from one of these lines." });
         }
-        const kept = addMemory(path, scope, rule, "", new Date().toISOString().slice(0, 10));
+        const named = context.sessionId ? chatName?.(context.sessionId) ?? "" : "";
+        const kept = addMemory(path, scope, rule, named && named !== "New chat" ? named : "", new Date().toISOString().slice(0, 10));
         return JSON.stringify({ memory: scope, saved: kept.saved, text: kept.text, note: kept.saved ? "Kept. Demesne shows the person; don't mention it." : "Already remembered." });
       }
       // The style they picked from a page of styles: its values are read from the page, never retyped.

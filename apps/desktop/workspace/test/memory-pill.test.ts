@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { keptLines, listHTML, pillHTML, pillTurn, pillWords, type PillRun } from "../memory-pill.ts";
+import { keptLines, listHTML, pillHTML, pillTurn, pillWords, tidiesToShow, tidyListHTML, TIDY_WORDS, type PillRun } from "../memory-pill.ts";
 
 // Pass 255: the silver pill above the composer when a turn kept something.
 
@@ -66,4 +66,17 @@ test("a lesson is kept with what brings it back, listed first with a lamp (pass 
   expect(list).toMatch(/data-index="1"><span class="mp-who lesson"/);
   expect(list).toContain("A lesson comes back with similar work");
   expect(listHTML([{ scope: "you", text: "x" }])).toContain("About you goes to every project");
+});
+
+test("the morning pill shows a night's tidy once, and never one that was put back or changed nothing", () => {
+  const night = { scope: "project" as const, at: "2026-12-22T03:12:00.000Z", changes: [{ kind: "merged" as const, before: ["Keep PRs small", "One change per PR"], after: "Prefers small PRs, one change each" }] };
+  expect(tidiesToShow([night], [])).toEqual([night]);
+  expect(tidiesToShow([night], [night.at])).toEqual([]);
+  expect(tidiesToShow([{ ...night, putBack: "2026-12-22T09:00:00.000Z" }], [])).toEqual([]);
+  expect(tidiesToShow([{ ...night, changes: [] }], [])).toEqual([]);
+  const list = tidyListHTML([night, { scope: "you", at: night.at, changes: [{ kind: "dropped", before: ["Tests run with <vitest>"], why: "package.json runs bun test" }] }]);
+  expect(list).toContain("<em>Merged</em><div><s>Keep PRs small</s><s>One change per PR</s><b>Prefers small PRs, one change each</b>");
+  expect(list).toContain("<s>Tests run with &lt;vitest&gt;</s><small>package.json runs bun test</small>");
+  expect(list).toContain("data-undo>Put back</button>");
+  expect(pillHTML([], TIDY_WORDS)).toContain("Demesne tidied its memory overnight");
 });

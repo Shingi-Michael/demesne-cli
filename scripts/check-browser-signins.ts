@@ -37,11 +37,11 @@ try {
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1180, height: 760 });
   await page.locator("#composer-model").waitFor({ timeout: 20_000 });
-  for (let tries = 0; tries < 5 && !await page.locator('.st-nav[data-args*="browser"]').isVisible(); tries++) {
+  for (let tries = 0; tries < 5 && !await page.locator('.st-nav[data-args*="connectors"]').isVisible(); tries++) {
     await page.locator('[data-action="page-open"][data-args*="settings"]').first().click().catch(() => {});
     await page.waitForTimeout(600);
   }
-  await page.locator('.st-nav[data-args*="browser"]').click();
+  await page.locator('.st-nav[data-args*="connectors"]').click();
   await page.getByText("Signed in, in Chrome").waitFor({ timeout: 10_000 });
   const text = await page.locator("#page").innerText();
   for (const site of ["vercel.com", "github.com", "figma.com", "slowpour.test"]) assert(text.includes(site), `${site} is listed`);

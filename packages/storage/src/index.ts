@@ -1239,7 +1239,7 @@ export class DemesneStore {
       const message = mapModelMessage(row);
       const stop = stops.get(row.id);
       if (stop) return [message, { id: row.id, turnId: row.turn_id, message: { role: "assistant",
-        content: `Recorded user rewind: the user rewound the conversation to this point. Everything after it was undone${stop.length ? ` and ${JSON.stringify(stop)} were put back as they were here` : ""}. Wait for the user's next message.` } }];
+        content: `Recorded user rewind: the user rewound the conversation to this point. Everything after it was undone${stop.length ? ` and ${JSON.stringify(stop)} were put back as they were here` : ""}. Wait for the user's next message. If it says why they undid it and the reason would hold for similar work, keep it as a lesson (remember with learned: "lesson").` } }];
       if (rows[index + 1]?.turn_id === row.turn_id) return [message];
       const paths = reverted.filter((file) => file.turn_id === row.turn_id).map((file) => file.file_path);
       return paths.length ? [message, { id: row.id, turnId: row.turn_id, message: { role: "assistant",

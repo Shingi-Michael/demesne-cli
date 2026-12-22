@@ -48,6 +48,7 @@ import { grounded, jobKind, pickAgent, type JobKind, type RouteBook } from "./su
 import type { InferenceSchedulers } from "./inference-scheduler.ts";
 import { composeSystemPrompt, loadProjectInstructions } from "./instructions.ts";
 import { MEMORY_GUIDANCE, memoryBlock } from "./memory.ts";
+import { LESSON_GUIDANCE, LessonTracker } from "./lessons.ts";
 import { loadSkills, skillsGuidance } from "./skills.ts";
 import {
   planCacheAwareContextRequest,
@@ -177,6 +178,9 @@ export class AgentEngine {
   /// What each chat was told it remembers, read once at its first request
   /// (memory.ts): learning something mid-chat never changes its start.
   private readonly memoryAtStart = new Map<string, string | null>();
+  /// Lessons from failures (lessons.ts): which checks failed in each chat, and which lessons came back.
+  private lessonsTracker: LessonTracker | null = null;
+  private get lessons(): LessonTracker { return this.lessonsTracker ??= new LessonTracker(this.options.designHome); }
 
   /// Words sent to a running turn, waiting for the end of its current step.
   private readonly steers = new Map<string, { id: string; text: string }[]>();
@@ -201,9 +205,11 @@ export class AgentEngine {
     return true;
   }
 
-  private rememberedAtStart(sessionId: string, workspaceRoot: string | undefined): string | null {
+  private rememberedAtStart(sessionId: string, workspaceRoot: string | undefined, ask: string): string | null {
     if (!this.memoryAtStart.has(sessionId)) {
-      this.memoryAtStart.set(sessionId, memoryBlock(workspaceRoot, this.options.designHome));
+      // Lessons whose words the first ask shares come with the memory, read once per chat like it.
+      const parts = [memoryBlock(workspaceRoot, this.options.designHome), this.lessons.atStart(sessionId, workspaceRoot, ask)].filter(Boolean);
+      this.memoryAtStart.set(sessionId, parts.length ? parts.join("\n\n") : null);
       for (const key of this.memoryAtStart.keys()) { if (this.memoryAtStart.size <= 256) break; this.memoryAtStart.delete(key); }
     }
     return this.memoryAtStart.get(sessionId) ?? null;
@@ -484,7 +490,7 @@ export class AgentEngine {
       // cut are shortened, and the cut moves when the cache is cold.
       const historyMessages = forgetThrough(history, forgetUpTo).flatMap((entry) => entry.messages);
       const systemPrompt = themefy ? THEMEFY_PROMPT : assistant ? assistantSystemPrompt({ home: session.workspace?.root, definitions, planOnly: turn.planOnly })
-        : agentSystemPrompt({ workspaceRoot: root, plain, definitions, orchestrate: orchestrating, memory: this.rememberedAtStart(session.id, root),
+        : agentSystemPrompt({ workspaceRoot: root, plain, definitions, orchestrate: orchestrating, memory: this.rememberedAtStart(session.id, root, turn.content),
         designing: sent.some((tool) => tool.name === "foundry_save"), home: this.options.designHome,
         delegate: { often: this.subagentOften, onAgents: Boolean(this.options.cliSubagents?.available(session.workspace?.root).length) && this.options.subagentModel !== "same" && !this.options.subagentModel?.includes("/") }, providerVision: this.options.providerVision, modelSees: inference.vision === true, configured: this.configuredSystemPrompt }) + moreToolsSection(deferrable);
       const unplannedMessages: ProviderMessage[] = [
@@ -1529,7 +1535,8 @@ export class AgentEngine {
         if (decision === "deny") {
           const result = "Permission denied by user";
           this.store.settleToolCall(toolCallId, "denied", result);
-          return result;
+          // A change turned down may hold a lesson; the model is asked once a chat.
+          return assistant ? result : result + this.lessons.denied(sessionId);
         }
       }
     }
@@ -1572,7 +1579,10 @@ export class AgentEngine {
       noteSeen(sessionId, call.name, input, result);
       if (repo) await this.recordRepoFlow(turnId, toolCallId, repo);
       this.store.settleToolCall(toolCallId, "completed", result, recordedToolChanges(workspaceRoot, snapshotTargets));
-      return result;
+      // Lessons ride only with what the model reads, never the stored result the window shows.
+      if (assistant) return result;
+      if (call.name === "remember" && isRecord(input) && input.learned === "lesson" && typeof input.rule === "string") this.lessons.kept(sessionId, input.rule);
+      return result + this.lessons.after(sessionId, workspaceRoot, call.name, input, touchedFiles(call.name, input), result);
     } catch (error) {
       if (signal.aborted) throw error;
       const result = `Error: ${error instanceof Error ? error.message : "tool execution failed"}`;
@@ -1760,6 +1770,7 @@ export function agentSystemPrompt(options: { workspaceRoot?: string; plain?: boo
     options.definitions.some((tool) => tool.name === "subagent") ? delegateGuidance(options.delegate ?? { often: "usual", onAgents: false }) : null,
     options.workspaceRoot && options.definitions.some((tool) => tool.name === "use_skill") ? skillsGuidance(loadSkills(options.workspaceRoot)) : null,
     options.definitions.some((tool) => tool.name === "remember") ? MEMORY_GUIDANCE : null,
+    options.definitions.some((tool) => tool.name === "remember") ? LESSON_GUIDANCE : null,
     options.memory ?? null,
     options.definitions.some((tool) => tool.name === "foundry_save") ? FOUNDRY_GUIDANCE : null,
     options.designing ?? options.definitions.some((tool) => tool.name === "foundry_save")

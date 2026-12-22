@@ -314,7 +314,8 @@ const verb = (tool: ToolEntry) =>
     search_files: "Search",
     web_search: "Searched the web",
     web_fetch: "Read",
-    remember: tool.input.design === true ? tool.input.forget === true ? "Taste forgotten" : (typeof tool.input.learned_from === "string" && tool.input.learned_from.trim() ? "Taste learned" : "Design rule kept") : "Remembered",
+    remember: tool.input.design === true ? tool.input.forget === true ? "Taste forgotten" : (typeof tool.input.learned_from === "string" && tool.input.learned_from.trim() ? "Taste learned" : "Design rule kept")
+      : tool.input.learned === "lesson" ? tool.input.forget === true ? "Lesson forgotten" : "Learned a lesson" : "Remembered",
     run_tests: "Ran tests",
     routine: ROUTINE_VERBS[String(tool.input.action)] ?? "Routines",
     update_plan: "Planned",
@@ -2938,6 +2939,15 @@ function toolTarget(run: WorkspaceRun, tool: ToolEntry) {
   if (tool.name === "foundry_edit") { const n = Array.isArray(tool.input.edits) ? tool.input.edits.length : 0; return h(String(tool.input.title || (n ? `${n} edit${n === 1 ? "" : "s"}` : "an artifact"))); }
   if (tool.name === "foundry_read") return "";
   if (tool.name === "read_source") return h(sourceName(tool));
+  // A lesson by what brings it back: its first file, then the check (pass 293 A).
+  if (tool.name === "remember" && tool.input.learned === "lesson") {
+    const files = Array.isArray(tool.input.files) ? tool.input.files.filter((file): file is string => typeof file === "string") : [];
+    const first = files[0] ? `<span class="name">${h(fileName(files[0]))}</span>${files.length > 1 ? `<span class="dir"> +${files.length - 1}</span>` : ""}` : "";
+    const check = typeof tool.input.check === "string" && tool.input.check ? `<span class="dir">${h(tool.input.check)}</span>` : "";
+    return [first, check].filter(Boolean).join(" ") || h(String(tool.input.rule ?? ""));
+  }
+  // Other things kept by their words, never by the tool's name.
+  if (tool.name === "remember") { const rule = String(tool.input.rule ?? "").trim(); return h(rule.length > 60 ? `${rule.slice(0, 59)}…` : rule); }
   // A try names its steps: click “Add”, type “Milk”, press Enter.
   if (tool.name === "use_skill") return `<span class="step-skill">${h(String(tool.input.name ?? ""))}</span>`;
   const base = (tool.detail ?? tool.name).replace(/^\$\s*/, "");
@@ -3000,6 +3010,7 @@ const stepIcon = (tool: ToolEntry, historical = false) => {
     : isAgentStep(tool) ? "agent"
     : tool.name === "ask_user" ? "ask"
     : tool.name === "heartbeat" ? "mail"
+    : tool.name === "remember" && tool.input.learned === "lesson" ? "lesson"
     : ["read_file", "read_files", "read_source", "web_fetch", "view_image", "git_diff", "git_status", "git_history", "github_pr", "github_check_log"].includes(tool.name) ? "read"
     : "other";
   return stepIconFor(kind);
@@ -3260,7 +3271,20 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // answer is done and the pile on the right has gone (pass 247 A).
   const taken = active(run) ? null : stepPicture(tool);
   const shot = taken ? stepShotHTML(taken, lookPicture) : "";
-  return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
+  return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + lessonLines(tool) + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
+}
+/// Lessons from earlier failures that came back with a step: a quiet line
+/// under its row, with when and why each was learned (pass 293 A).
+function lessonLines(tool: ToolEntry) {
+  if (!tool.lessons?.length || tool.state !== "done") return "";
+  return tool.lessons.map((lesson) => `<div class="lesson-line">${chatIcon("lesson", "lesson-ico")}<span class="lesson-text"><b>Lesson</b> · ${h(lesson.text)}</span>`
+    + `<span class="lesson-when">${h([lesson.day ? `from ${lessonDay(lesson.day)}` : "", lesson.after ? `after ${lesson.after}` : ""].filter(Boolean).join(", "))}</span></div>`).join("");
+}
+/// "2026-12-20" as "Dec 20", or "Dec 20, 2025" from another year.
+function lessonDay(day: string) {
+  const at = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(at.getTime())) return day;
+  return at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(at.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 }
 function retryRow(run: WorkspaceRun, group: EditAttempts) {
   const first = group.attempts[0]!, latest = group.attempts.at(-1)!;
@@ -3603,6 +3627,8 @@ function runHTML(run: WorkspaceRun, index: number) {
     if (fold && (entry.type === "reasoning" || entry.type === "tool")) {
       // Folded steps keep their trees: a commit or merge stays drawn.
       if (entry.type === "tool" && entry.repo && entry.state === "done") { flush(); body += repoSlot(entry); }
+      // So do lessons that came back: they say why the model did what it did.
+      if (entry.type === "tool" && entry.lessons?.length && entry.state === "done") { flush(); body += `<div class="steps">${lessonLines(entry)}</div>`; }
       if (entry.type === "tool" && entry.name === "start_threads" && entry.state === "done") { flush(); body += threadsSlot(entry); }
       if (entry.type === "tool" && entry.handoff) { flush(); body += handoffCard(entry.handoff); }
       // Who this turn asked stays in sight, with how many have answered.
@@ -3658,12 +3684,13 @@ function runHTML(run: WorkspaceRun, index: number) {
   steps += parkedLines(run);
   flush();
   const receipt = run.receipt,
-    checks = items.filter(
+    // A check run again after a fix counts by its last run, not its first.
+    checks = [...new Map(items.filter(
       (tool) =>
         tool.phase === "verify" &&
         tool.name === "run_command" &&
         tool.input.background !== true,
-    ),
+    ).map((tool) => [tool.detail ?? tool.toolCallId, tool] as const)).values()],
     passed =
       checks.length > 0 &&
       checks.every((tool) => tool.state === "done" && tool.exitCode === 0),
@@ -3928,7 +3955,7 @@ function draftOnly(entry: WorkspaceRun["entries"][number], previous: WorkspaceRu
 function runningRowOnly(entry: WorkspaceRun["entries"][number], previous: WorkspaceRun["entries"][number], runId: string) {
   return entry.type === "tool" && previous.type === "tool" && entry.id === previous.id && entry.name === previous.name &&
     entry.phase === previous.phase && entry.state === "running" && previous.state === "running" &&
-    !entry.drafting && !previous.drafting && !entry.waiting && !previous.waiting && !entry.repo && !previous.repo &&
+    !entry.drafting && !previous.drafting && !entry.waiting && !previous.waiting && !entry.repo && !previous.repo && !entry.lessons && !previous.lessons &&
     // A sub-agent's guide grows in place when open (patchAgentLines).
     (isAgentStep(entry) || !stepOpen.has(`${runId}:${entry.id}`));
 }

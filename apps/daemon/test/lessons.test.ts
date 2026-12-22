@@ -76,22 +76,29 @@ test("the tracker asks for a lesson when a failed check passes, and brings lesso
   const tracker = new LessonTracker(home);
   const failed = JSON.stringify({ command: "bun test", ok: false, failures: [{ name: "pill", message: "overlaps ribbon" }] });
   const passed = JSON.stringify({ command: "bun test", ok: true, failures: [] });
-  expect(tracker.after("s1", root, "run_tests", {}, [], failed)).toBe("");
-  const nudge = tracker.after("s1", root, "run_tests", {}, [], passed);
+  expect(tracker.after("s1", root, "run_tests", {}, [], failed).text).toBe("");
+  const nudge = tracker.after("s1", root, "run_tests", {}, [], passed).text;
   expect(nudge).toContain("bun test failed earlier in this chat (pill: overlaps ribbon) and passes now");
   expect(nudge).toContain('learned: "lesson"');
   // Passing again asks nothing more.
-  expect(tracker.after("s1", root, "run_tests", {}, [], passed)).toBe("");
+  expect(tracker.after("s1", root, "run_tests", {}, [], passed).text).toBe("");
 
   addLesson(lessonsFile(root), { text: "Keep the pill above the ribbon", files: ["apps/desktop/workspace/memory-pill.ts"], after: "bun test failed" }, "2026-12-22");
   const back = tracker.after("s2", root, "read_file", { path: "apps/desktop/workspace/memory-pill.ts" }, ["apps/desktop/workspace/memory-pill.ts"], "file text");
-  expect(back).toBe("\n\n<lesson>\nLesson from earlier work here:\n- Keep the pill above the ribbon (after bun test failed, 2026-12-22)\n</lesson>");
-  expect(tracker.after("s2", root, "edit_file", {}, ["apps/desktop/workspace/memory-pill.ts"], "{}")).toBe("");
+  expect(back.text).toBe("\n\n<lesson>\nLesson from earlier work here:\n- Keep the pill above the ribbon (after bun test failed, 2026-12-22)\n</lesson>");
+  expect(back.back.map((one) => one.text)).toEqual(["Keep the pill above the ribbon"]);
+  expect(tracker.after("s2", root, "edit_file", {}, ["apps/desktop/workspace/memory-pill.ts"], "{}").back).toEqual([]);
   // The chat that kept it doesn't get it back.
   tracker.kept("s3", "Keep the pill above the ribbon");
-  expect(tracker.after("s3", root, "read_file", {}, ["apps/desktop/workspace/memory-pill.ts"], "")).toBe("");
+  expect(tracker.after("s3", root, "read_file", {}, ["apps/desktop/workspace/memory-pill.ts"], "").text).toBe("");
   expect(tracker.denied("s4")).toContain("Lesson? The person turned this change down.");
   expect(tracker.denied("s4")).toBe("");
+  // A lesson a chat started with shows under its first step, without telling the model twice.
+  expect(tracker.atStart("s5", root, "Move the pill above the ribbon")).toContain("Keep the pill above the ribbon");
+  const first = tracker.after("s5", root, "list_files", {}, [], "a\nb");
+  expect(first.text).toBe("");
+  expect(first.back.map((one) => one.text)).toEqual(["Keep the pill above the ribbon"]);
+  expect(tracker.after("s5", root, "read_file", {}, ["apps/desktop/workspace/memory-pill.ts"], "").back).toEqual([]);
 });
 
 test("remember keeps a lesson quietly with its ties, and forgets it", async () => {
@@ -157,6 +164,9 @@ test("in a chat: a test that fails then passes asks for a lesson, and a later ch
     const { session: later } = store.createSession("Later", workspace);
     await engine.run(store.createTurn(later.id, "Change the sidebar", "allow").turn.id, script([{ name: "read_file", input: { path: "src/pill.ts" } }]), signal);
     expect(seen.at(-1)).toContain("Lesson from earlier work here:\n- The pill sits above the ribbon, never over it (after bun test failed");
+    // The window gets it as a line for the step; the stored result stays as the tool gave it.
+    const events = store.eventsAfter(later.id, 0, 1000).filter((event) => event.type === "tool.call_progress" && Array.isArray(event.payload.lessons));
+    expect(events.map((event) => (event.payload.lessons as { text: string }[])[0]!.text)).toEqual(["The pill sits above the ribbon, never over it"]);
 
     const prompts: string[] = [];
     const { session: third } = store.createSession("Third", workspace);

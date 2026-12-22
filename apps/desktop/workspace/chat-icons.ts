@@ -21,6 +21,8 @@ export const SHAPES = {
   list: both(`<path d="${FOLDER}"/>`),
   ask: both('<circle cx="8" cy="8" r="5.75"/>') + '<path d="M6.4 6.5a1.65 1.65 0 1 1 2.5 1.4c-.55.33-.9.7-.9 1.35"/><path d="M8 11.25h.01"/>',
   mail: both('<rect x="2" y="3.5" width="12" height="9" rx="2"/>') + '<path d="m2.75 5.25 5.25 3.75 5.25-3.75"/>',
+  // A lesson from an earlier failure (pass 293 A): a small lamp.
+  lesson: both('<path d="M5.6 10.4C4.4 9.6 3.75 8.3 3.75 6.9a4.25 4.25 0 0 1 8.5 0c0 1.4-.65 2.7-1.85 3.5v1.35H5.6z"/>') + '<path d="M6.2 13.75h3.6"/>',
   other: '<circle cx="4" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12" cy="8" r=".7"/>',
   warning: both('<circle cx="8" cy="8" r="5.75"/>') + '<path d="M8 5.5v3"/><path d="M8 10.75h.01"/>',
   copy: both('<rect x="5.75" y="5.75" width="8" height="8" rx="2"/>') + '<path d="M10.25 3.75a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5"/>',

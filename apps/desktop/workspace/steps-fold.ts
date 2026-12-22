@@ -6,7 +6,7 @@
 /// now, and anything failed, denied or waiting on you.
 import type { ToolEntry } from "@demesne/workbench/entries.ts";
 
-type Step = Pick<ToolEntry, "name" | "state" | "input" | "waiting" | "drafting" | "repo" | "detail" | "changes" | "created" | "durationMs">;
+type Step = Pick<ToolEntry, "name" | "state" | "input" | "waiting" | "drafting" | "repo" | "lessons" | "detail" | "changes" | "created" | "durationMs">;
 
 /// Tools that look: they read, search, list, or ask git.
 export const LOOK_TOOLS = new Set(["read_file", "read_files", "view_image", "git_diff", "git_status", "git_history", "search_files", "list_files", "session_tools", "recall_turn", "foundry_read", "web_search", "web_fetch", "github_pr", "github_check_log"]);
@@ -16,7 +16,7 @@ export const CHANGE_TOOLS = new Set(["edit_file", "write_file", "move_path", "de
 /// Whether a step can hide in a stretch: a finished look or change that
 /// nothing waits on. A commit keeps its row for the tree drawn under it.
 export const inStretch = (tool: Step) =>
-  tool.state === "done" && !tool.waiting && !tool.drafting && !tool.repo && (LOOK_TOOLS.has(tool.name) || CHANGE_TOOLS.has(tool.name));
+  tool.state === "done" && !tool.waiting && !tool.drafting && !tool.repo && !tool.lessons?.length && (LOOK_TOOLS.has(tool.name) || CHANGE_TOOLS.has(tool.name));
 
 export type StepGroup<T> = { kind: "one"; tool: T } | { kind: "stretch"; tools: T[] } | { kind: "looks"; tools: T[] };
 

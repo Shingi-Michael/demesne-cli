@@ -248,13 +248,15 @@ export class LessonTracker {
   private readonly failing = new Map<string, Map<string, string>>();
   private readonly shown = new Map<string, Set<string>>();
   private readonly asked = new Map<string, Set<string>>();
+  /// Lessons a chat started with, still to show under its first step.
+  private readonly startBack = new Map<string, Lesson[]>();
 
   constructor(private readonly home = homedir()) {}
 
   private seen(sessionId: string): Set<string> {
     let set = this.shown.get(sessionId);
     if (!set) { set = new Set(); this.shown.set(sessionId, set); }
-    for (const id of this.shown.keys()) { if (this.shown.size <= 256) break; this.shown.delete(id); this.failing.delete(id); this.asked.delete(id); }
+    for (const id of this.shown.keys()) { if (this.shown.size <= 256) break; this.shown.delete(id); this.failing.delete(id); this.asked.delete(id); this.startBack.delete(id); }
     return set;
   }
 
@@ -263,6 +265,7 @@ export class LessonTracker {
     const picked = lessonsForAsk(readLessons(lessonsFile(workspaceRoot, this.home)), ask);
     const seen = this.seen(sessionId);
     for (const lesson of picked) seen.add(key(lesson.text));
+    if (picked.length) this.startBack.set(sessionId, picked); else this.startBack.delete(sessionId);
     return lessonsBlock(picked);
   }
 
@@ -271,7 +274,7 @@ export class LessonTracker {
 
   /// What goes back to the model with a tool's result, after it: lessons tied
   /// to what it touched, and a nudge when a check that failed here passes now.
-  after(sessionId: string, workspaceRoot: string | undefined, toolName: string, input: unknown, paths: readonly string[], result: string): string {
+  after(sessionId: string, workspaceRoot: string | undefined, toolName: string, input: unknown, paths: readonly string[], result: string): { text: string; back: Lesson[] } {
     const parts: string[] = [];
     const run = checkRun(toolName, input, result);
     if (run) {
@@ -291,9 +294,14 @@ export class LessonTracker {
     const seen = this.seen(sessionId);
     const back = lessons.filter((lesson) => !seen.has(key(lesson.text))
       && (lesson.files.some((pattern) => paths.some((path) => pathMatches(pattern, path))) || (command && checkMatches(lesson.check, command))));
-    for (const lesson of back.slice(-3)) seen.add(key(lesson.text));
-    if (back.length) parts.push(`Lesson${back.length > 1 ? "s" : ""} from earlier work here:\n${back.slice(-3).map(lessonText).join("\n")}`);
-    return parts.length ? `\n\n<lesson>\n${parts.join("\n")}\n</lesson>` : "";
+    const shown = back.slice(-3);
+    for (const lesson of shown) seen.add(key(lesson.text));
+    if (shown.length) parts.push(`Lesson${shown.length > 1 ? "s" : ""} from earlier work here:\n${shown.map(lessonText).join("\n")}`);
+    // Lessons the chat started with show under its first step; the model
+    // already has them, so they ride only to the window.
+    const started = this.startBack.get(sessionId) ?? [];
+    this.startBack.delete(sessionId);
+    return { text: parts.length ? `\n\n<lesson>\n${parts.join("\n")}\n</lesson>` : "", back: [...started, ...shown].slice(0, 3) };
   }
 
   /// Said with a change the person turned down, once per chat.

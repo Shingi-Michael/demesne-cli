@@ -1578,11 +1578,13 @@ export class AgentEngine {
       if (workspaceRoot) this.noteFiles(sessionId, workspaceRoot, call.name === "run_command" ? [...this.seenFiles.get(sessionId)?.keys() ?? []] : touchedFiles(call.name, input));
       noteSeen(sessionId, call.name, input, result);
       if (repo) await this.recordRepoFlow(turnId, toolCallId, repo);
+      // Lessons ride with what the model reads, never the stored result; the
+      // window gets the ones that came back as a line under the step (pass 293 A).
+      if (!assistant && call.name === "remember" && isRecord(input) && input.learned === "lesson" && typeof input.rule === "string") this.lessons.kept(sessionId, input.rule);
+      const lesson = assistant ? null : this.lessons.after(sessionId, workspaceRoot, call.name, input, touchedFiles(call.name, input), result);
+      if (lesson?.back.length) this.store.appendToolProgress(turnId, toolCallId, { lessons: lesson.back.map(({ text, after, day }) => ({ text, after, day })) });
       this.store.settleToolCall(toolCallId, "completed", result, recordedToolChanges(workspaceRoot, snapshotTargets));
-      // Lessons ride only with what the model reads, never the stored result the window shows.
-      if (assistant) return result;
-      if (call.name === "remember" && isRecord(input) && input.learned === "lesson" && typeof input.rule === "string") this.lessons.kept(sessionId, input.rule);
-      return result + this.lessons.after(sessionId, workspaceRoot, call.name, input, touchedFiles(call.name, input), result);
+      return result + (lesson?.text ?? "");
     } catch (error) {
       if (signal.aborted) throw error;
       const result = `Error: ${error instanceof Error ? error.message : "tool execution failed"}`;

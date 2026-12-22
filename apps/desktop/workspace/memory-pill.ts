@@ -12,8 +12,9 @@
 /// a pop-up that leaves by itself stops while you rest on it).
 import type { ToolEntry } from "@demesne/workbench/entries.ts";
 
-export type MemoryScope = "you" | "project";
-export interface KeptLine { scope: MemoryScope; text: string }
+export type MemoryScope = "you" | "project" | "lesson";
+/// `back`: for a lesson, what brings it back ("src/brew.ts and bun test").
+export interface KeptLine { scope: MemoryScope; text: string; back?: string }
 /// The few facts about a turn the pill needs.
 export interface PillRun { id: string; status: string; completedAt: string | null; entries: readonly { type: string }[] }
 
@@ -29,9 +30,13 @@ export function keptLines(run: PillRun): KeptLine[] {
     const tool = entry as ToolEntry;
     if (tool.name !== "remember" || tool.state !== "done") continue;
     const scope = tool.input.learned;
-    if ((scope !== "you" && scope !== "project") || tool.input.forget === true || tool.input.design === true) continue;
+    if ((scope !== "you" && scope !== "project" && scope !== "lesson") || tool.input.forget === true || tool.input.design === true) continue;
     const text = typeof tool.input.rule === "string" ? tool.input.rule.replace(/\s+/g, " ").trim() : "";
-    if (text && !out.some((line) => line.text.toLowerCase() === text.toLowerCase())) out.push({ scope, text });
+    if (!text || out.some((line) => line.text.toLowerCase() === text.toLowerCase())) continue;
+    // A lesson says what brings it back: its files and the check that caught it (pass 293 A).
+    const ties = scope === "lesson" ? [...(Array.isArray(tool.input.files) ? tool.input.files.filter((file): file is string => typeof file === "string") : []),
+      ...(typeof tool.input.check === "string" && tool.input.check ? [tool.input.check] : [])] : [];
+    out.push(ties.length ? { scope, text, back: ties.length > 2 ? `${ties.slice(0, -1).join(", ")} and ${ties.at(-1)}` : ties.join(" and ") } : { scope, text });
   }
   return out;
 }
@@ -59,6 +64,7 @@ export function pillTurn(sessionId: string, runs: readonly PillRun[], seen: Map<
 
 const esc = (text: string) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const KNOT = '<span class="mp-knot" aria-hidden="true"><svg viewBox="0 0 18 18"><path d="M4 12.5c0-4 2.4-7.5 5-7.5s5 3.5 5 7.5"/><path d="M6.5 13c.6-2.6 1.4-4.5 2.5-4.5s1.9 1.9 2.5 4.5"/><circle cx="9" cy="14.2" r="1.2"/></svg></span>';
+const LAMP = '<svg class="mp-lamp" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.6 10.4C4.4 9.6 3.75 8.3 3.75 6.9a4.25 4.25 0 0 1 8.5 0c0 1.4-.65 2.7-1.85 3.5v1.35H5.6z"/><path d="M6.2 13.75h3.6"/></svg>';
 const FOLDER = '<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>';
 
 export function pillHTML(lines: readonly KeptLine[]): string {
@@ -66,11 +72,20 @@ export function pillHTML(lines: readonly KeptLine[]): string {
     + `<span class="mp-ring" aria-hidden="true"><svg viewBox="0 0 16 16"><circle class="mp-ring-bg" cx="8" cy="8" r="7"/><circle class="mp-ring-fg" cx="8" cy="8" r="7"/></svg></span></button>`;
 }
 
+const WHO: Record<MemoryScope, { title: string; mark: string }> = {
+  you: { title: "About you, every project", mark: "You" },
+  project: { title: "This project", mark: FOLDER },
+  lesson: { title: "A lesson from what went wrong", mark: LAMP },
+};
+
 export function listHTML(lines: readonly KeptLine[]): string {
-  return `<div class="mp-list" role="group" aria-label="What Demesne will remember">${lines.map((line, index) => `<div class="mp-line" data-index="${index}">`
-    + `<span class="mp-who${line.scope === "you" ? "" : " project"}" title="${line.scope === "you" ? "About you, every project" : "This project"}">${line.scope === "you" ? "You" : FOLDER}</span>`
-    + `<span class="mp-text">${esc(line.text)}</span><button type="button" class="mp-drop" data-drop="${index}" aria-label="Don't keep this">×</button></div>`).join("")}`
-    + `<div class="mp-foot"><button type="button" class="mp-undo" data-undo>${lines.length > 1 ? "Undo all" : "Undo"}</button><span>About you goes to every project</span></div></div>`;
+  const lesson = lines.some((line) => line.scope === "lesson");
+  // Lessons come first: they are what this turn learned the hard way.
+  const order = lines.map((line, index) => ({ line, index })).sort((a, b) => Number(b.line.scope === "lesson") - Number(a.line.scope === "lesson"));
+  return `<div class="mp-list${lesson ? " has-lesson" : ""}" role="group" aria-label="What Demesne will remember">${order.map(({ line, index }) => `<div class="mp-line${line.scope === "lesson" ? " lesson" : ""}" data-index="${index}">`
+    + `<span class="mp-who${line.scope === "you" ? "" : ` ${line.scope}`}" title="${WHO[line.scope].title}">${WHO[line.scope].mark}</span>`
+    + `<span class="mp-text">${esc(line.text)}${line.back ? `<span class="mp-back">Comes back with ${esc(line.back)}</span>` : ""}</span><button type="button" class="mp-drop" data-drop="${index}" aria-label="Don't keep this">×</button></div>`).join("")}`
+    + `<div class="mp-foot"><button type="button" class="mp-undo" data-undo>${lines.length > 1 ? "Undo all" : "Undo"}</button><span>${lesson ? "A lesson comes back with similar work" : "About you goes to every project"}</span></div></div>`;
 }
 
 /// The one pill on screen. `forget` drops a line from the memory (the daemon's Undo).

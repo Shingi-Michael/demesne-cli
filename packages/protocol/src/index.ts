@@ -83,6 +83,8 @@ export interface RepoResult {
   moreFiles: number;
   totals: { added: number; removed: number };
 }
+/// A lesson from an earlier failure that came back with a step (lessons.ts, pass 293 A).
+export interface LessonBack { text: string; after: string; day: string }
 export interface RepoFlow { command: "commit" | "merge"; before: RepoSnapshot; after: RepoSnapshot; result?: RepoResult }
 /// A hand-off's change card (pass 165 A): what one of your agent tools
 /// changed in its own worktree. `status` is as the turn left it; the card

@@ -4840,7 +4840,7 @@ async function editCustomizable(path: string) {
 }
 /// Settings: the section shown, the search, the row whose words are unfolded,
 /// and what the host read from config.toml and the daemon.
-const settingsUi = { section: "overview" as SettingsSection, query: "", fold: "", error: "" };
+const settingsUi = { section: "general" as SettingsSection, query: "", fold: "", error: "" };
 /// Settings › Browser (pass 261 A): sign-ins from your other browsers, for the project open now.
 const signins = { root: "", from: "", data: null as BrowserSigninsView["data"], picked: [] as string[], busy: "" as BrowserSigninsView["busy"], said: "" };
 const signinsRoot = () => { const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state?.workspace || ""; return isPlain() || !here ? "" : here; };
@@ -5012,8 +5012,8 @@ function settingsSection(id: SettingsSection) {
   settingsUi.query = settingsUi.fold = "";
   const search = document.getElementById("settings-search") as HTMLInputElement | null;
   if (search) search.value = "";
-  if (id === "overview" || id === "permissions" || id === "data") loadSettings();
-  if (id === "browser") void loadSignins();
+  if (id === "general" || id === "providers" || id === "permissions" || id === "connectors" || id === "data") loadSettings();
+  if (id === "connectors") void loadSignins();
   if (id === "memory") { memoryPage.editing = ""; void loadMemoryPage(); }
   renderPage();
   document.getElementById("page")?.scrollTo?.({ top: 0 });

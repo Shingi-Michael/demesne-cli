@@ -28,8 +28,8 @@ try {
 
   await page.locator(".sidebar-settings").click();
   await page.locator('#page[data-kind="settings"]').waitFor();
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Agents" }).click();
-  await page.locator('#page h1.cp-title', { hasText: "Agents" }).waitFor();
+  await page.locator("#settings-nav .st-nav").filter({ hasText: "Models and agents" }).click();
+  await page.locator('#page h1.cp-title', { hasText: "Models and agents" }).waitFor();
   const text = await page.locator("#page").innerText();
   expect(text.includes("On: Claude Code, Codex and Gemini were found on this computer"), "the switch says what it found");
   expect((text.match(/In every project/g) ?? []).length === 3, "each agent starts everywhere");

@@ -48,7 +48,7 @@ Auto picks the agent for a change the way it picks sub-agents, with the job kind
 
 ## Choosing the default
 
-Use a model ID that appears in your installation, or an agent tool's `agent:<id>`. `/subagent same` keeps sub-agents on the chat's own model; `/subagent auto` (or no setting) lets Demesne pick one of your agent tools. **Settings › Agents › Side work › Subagents run on** makes the same choice. The setting is saved under `[agent] subagent_model`; the tool's explicit model argument overrides it for that invocation. Main-model selection remains separate.
+Use a model ID that appears in your installation, or an agent tool's `agent:<id>`. `/subagent same` keeps sub-agents on the chat's own model; `/subagent auto` (or no setting) lets Demesne pick one of your agent tools. **Settings › Models and agents › Agents › Side work › Subagents run on** makes the same choice. The setting is saved under `[agent] subagent_model`; the tool's explicit model argument overrides it for that invocation. Main-model selection remains separate.
 
 ## Scheduling
 

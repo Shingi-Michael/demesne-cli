@@ -175,6 +175,12 @@ const YOU = (() => {
   try { return userInfo().username; } catch { return ""; }
 })();
 const HISTORY_CHATS = 4, HISTORY_EVENTS = 80_000;
+/// A chat, or a project folder (Settings), whose memory a call is about.
+function memoryWhere(args: Record<string, unknown>): { session: string } | { root: string } {
+  if (typeof args.session === "string" && args.session) return { session: args.session.slice(0, 200) };
+  return { root: typeof args.root === "string" ? args.root.slice(0, 4000) : "" };
+}
+
 export class WorkspaceHost {
   settings: CliSettings;
   setup: WorkspaceSetup | null = null;
@@ -2009,7 +2015,11 @@ export class WorkspaceHost {
     if (method === "socials-profile") return (await this.client.socialProfile(string(args.agent, "agent", 40))).profile;
     if (method === "socials-model") return (await this.client.setAgentModel(string(args.agent, "agent", 40), args.model ? string(args.model, "model", 80) : null, args.effort ? string(args.effort, "thinking level", 10) : null)).runs;
     if (method === "socials-remember") return (await this.client.socialRemember(string(args.agent, "agent", 40), string(args.text, "memory", 140))).remembers;
-    if (method === "memory-forget") return await this.client.forgetMemory(string(args.session, "session", 200), args.scope === "you" ? "you" : "project", string(args.text, "memory", 400));
+    if (method === "memory-forget") return await this.client.forgetMemory(memoryWhere(args), args.scope === "you" ? "you" : "project", string(args.text, "memory", 400));
+    // Settings › Memory and the morning pill (pass 291).
+    if (method === "memory-read") return await this.client.memory(memoryWhere(args));
+    if (method === "memory-edit") return await this.client.editMemory(memoryWhere(args), args.scope === "you" ? "you" : "project", string(args.text, "memory", 400), string(args.to, "memory", 400));
+    if (method === "memory-put-back") return await this.client.putBackMemory(memoryWhere(args), args.scope === "you" ? "you" : "project");
     if (method === "socials-forget") return (await this.client.socialForget(string(args.agent, "agent", 40), string(args.id, "memory", 80))).remembers;
     if (method === "socials-share") return (await this.client.sharePost(typeof args.text === "string" ? args.text.slice(0, 1000) : "", typeof args.image === "string" && args.image ? args.image : null)).post;
     if (method === "socials-comment") return (await this.client.commentOnPost(string(args.id, "post", 200), string(args.text, "comment", 1000))).post;

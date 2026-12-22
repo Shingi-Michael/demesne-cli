@@ -1319,6 +1319,24 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .st-word.open .ico { transform: rotate(180deg); }
 .st-word:hover { background: var(--tone2); }
 .st-fold { padding: 2px 16px 12px; box-shadow: inset 0 -1px 0 var(--hair); }
+/* Settings › Memory (pass 291 A): a line's words wrap; Change shows on hover; the tidy unfolds in place. */
+.st-row:has(.mem-forget) .st-tx b { white-space: normal; }
+.mem-ctl { display: flex; align-items: center; gap: 8px; }
+.mem-forget { width: 28px; padding: 0; font-size: 15px; }
+.mem-change-words { height: 28px; padding: 0 10px; border-radius: 99px; color: var(--t3); font-size: 12.5px; opacity: 0; }
+.st-row:hover .mem-change-words, .mem-change-words:focus-visible { opacity: 1; }
+.mem-change-words:hover { color: var(--t1); background: var(--tone2); }
+.st-row:has(.mem-edit) .st-tx { display: none; }
+.st-row:has(.mem-edit) .st-ctl { flex: 1; }
+.mem-edit { flex: 1; height: 32px; padding: 0 10px; border-radius: var(--r-sm); border: 0; outline: 0; background: var(--tone2); box-shadow: inset 0 0 0 1px var(--hair2); color: var(--t1); font: inherit; font-size: 13px; }
+.mem-edit:focus { box-shadow: inset 0 0 0 1px var(--acc); }
+.mem-change { display: flex; gap: 14px; padding: 8px 0; font-size: 13px; }
+.mem-change + .mem-change { box-shadow: inset 0 1px 0 var(--hair); }
+.mem-change em { flex: none; width: 64px; font-style: normal; font-size: 12px; color: var(--t3); padding-top: 1px; }
+.mem-change div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mem-change s { color: var(--t3); }
+.mem-change b { font-weight: 500; color: var(--t1); }
+.mem-change small { color: var(--t3); font-size: 12px; }
 .st-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 0; }
 .st-choice-head { width: 64px; color: var(--t4); font-size: 11.5px; }
 .st-choice { height: 26px; padding: 0 9px; border-radius: var(--r-sm); color: var(--t3); font-size: 12.5px; }

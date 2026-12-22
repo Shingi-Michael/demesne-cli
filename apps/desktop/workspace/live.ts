@@ -32,7 +32,7 @@ import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsTab } from ".
 import { scheduledPage } from "./scheduled-page.ts";
 import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPage, unseenStories, whoName, type TodayUi } from "./today-page.ts";
 import { agentFace } from "@demesne/brand";
-import type { AgentRunsOn, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
+import type { AgentRunsOn, MemoryView, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
 import { dayLine } from "./assistant-chat.ts";
 import { codeWithFiles, foundryPage, savedLine, shelfKey, versionsOf as foundryVersionsOf, type FoundryOpen } from "./foundry-page.ts";
 import { galleryGrid, galleryPage, MAKE_KINDS, pageHead, type FoundryGallery, type GalleryView } from "./foundry-gallery.ts";
@@ -67,7 +67,7 @@ import { deferredChanges } from "./display-runs.ts";
 import { animate, spring, stagger } from "animejs";
 import { customizePage, type CustomizeUi } from "./customize-page.ts";
 import { tableCells, tableCsv, tableMarkdown } from "./md-table.ts";
-import { GLASS_DEFAULT, GLASS_SHARP_DEFAULT, glassAlphas, isInk, isSettingsSection, notifyKinds, parseNumber, settingsNav, settingsHome, settingsPage, SETTINGS_ORDER, type BrowserSigninsView, type Ink, type NotifyKind, type SettingsInfo, type SettingsSection, type SettingsView } from "./settings-page.ts";
+import { GLASS_DEFAULT, GLASS_SHARP_DEFAULT, glassAlphas, isInk, isSettingsSection, notifyKinds, parseNumber, settingsNav, settingsHome, settingsPage, SETTINGS_ORDER, type BrowserSigninsView, type Ink, type MemoryPageView, type NotifyKind, type SettingsInfo, type SettingsSection, type SettingsView } from "./settings-page.ts";
 import type { CustomizeView } from "./customize.ts";
 import type { ChatCache, FoundryArtifact, FoundryArtifactDetail, FoundryListResponse, FoundryShelfVersion, PlanLimits, ProjectLook, Routine } from "@demesne/protocol";
 import { cacheHalfHTML } from "./cache-line.ts";
@@ -86,7 +86,7 @@ import { GoogleAIForm } from "./google-ai-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
 import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-icons.ts";
-import { MemoryPill } from "./memory-pill.ts";
+import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
 import { pills, type PillSpec } from "./pill.ts";
 import { lightRows } from "./row-light.ts";
 import { CARD_LAP_MS, cardNews, cardWords } from "./card-light.ts";
@@ -4857,6 +4857,35 @@ async function loadSignins(from?: string) {
   } catch (error) { signins.data = { sources: [], from: null, sites: [], kept: [], error: error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error) }; }
   signins.busy = ""; renderPage();
 }
+/// Settings › Memory (pass 291 A): both halves for the project open now.
+const memoryPage = { root: "", data: null as MemoryPageView["data"], editing: "", error: "" };
+async function loadMemoryPage() {
+  memoryPage.root = signinsRoot();
+  try {
+    const view = await api<MemoryView>("memory-read", { root: memoryPage.root });
+    memoryPage.data = { you: view.you, project: view.project ? { name: projectLabel(view.project.root), lines: view.project.lines, tidy: view.project.tidy } : null };
+    memoryPage.error = "";
+  } catch (error) { memoryPage.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+  renderPage();
+}
+/// A line's new words, saved on Enter or when the field loses focus; Esc keeps the old ones.
+async function saveMemoryEdit(input: HTMLInputElement, keep: boolean) {
+  if (!memoryPage.editing) return;
+  memoryPage.editing = "";
+  const to = input.value.trim(), text = input.dataset.text ?? "";
+  if (keep && to && to !== text) await api("memory-edit", { root: memoryPage.root, scope: input.dataset.scope, text, to }).catch((error) => { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); });
+  return loadMemoryPage();
+}
+document.addEventListener("keydown", (event) => {
+  const input = event.target instanceof HTMLInputElement && event.target.classList.contains("mem-edit") ? event.target : null;
+  if (!input || event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+  event.preventDefault(); event.stopPropagation();
+  void saveMemoryEdit(input, event.key === "Enter");
+}, true);
+document.addEventListener("focusout", (event) => {
+  const input = event.target instanceof HTMLInputElement && event.target.classList.contains("mem-edit") ? event.target : null;
+  if (input) void saveMemoryEdit(input, true);
+});
 let googleAIForm: GoogleAIForm | null = null;
 function clearGoogleAIForm() {
   if (!googleAIForm) return;
@@ -4958,6 +4987,7 @@ function settingsView(): SettingsView {
     online: s.connection === "online",
     plans: [...planLimits].sort((a, b) => Number(b.provider === s.model.provider) - Number(a.provider === s.model.provider)),
     browser: { project: signins.root ? projectLabel(signins.root) : "", root: signins.root || null, data: signins.data, picked: signins.picked, busy: signins.busy, said: signins.said },
+    memory: { data: memoryPage.data, editing: memoryPage.editing, error: memoryPage.error },
   };
 }
 /// The sidebar holds Settings' list while it is open; the search keeps the
@@ -4984,6 +5014,7 @@ function settingsSection(id: SettingsSection) {
   if (search) search.value = "";
   if (id === "overview" || id === "permissions" || id === "data") loadSettings();
   if (id === "browser") void loadSignins();
+  if (id === "memory") { memoryPage.editing = ""; void loadMemoryPage(); }
   renderPage();
   document.getElementById("page")?.scrollTo?.({ top: 0 });
 }
@@ -7620,6 +7651,18 @@ async function dispatch(
     return renderPage();
   }
   if (action === "notify-kind") { setNotifyKind(args.kind as NotifyKind, args.on === true); return renderPage(); }
+  if (action === "mem-edit-start") {
+    memoryPage.editing = `${args.scope}:${args.text}`; renderPage();
+    const input = document.querySelector<HTMLInputElement>("#page .mem-edit");
+    input?.focus(); input?.select();
+    return;
+  }
+  if (action === "mem-forget" || action === "mem-put-back") {
+    try { await api(action === "mem-forget" ? "memory-forget" : "memory-put-back", { root: memoryPage.root, scope: args.scope, ...(action === "mem-forget" ? { text: args.text } : {}) }); }
+    catch (error) { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+    if (action === "mem-put-back") settingsUi.fold = "";
+    return loadMemoryPage();
+  }
   if (action === "signins-from") { signins.picked = []; signins.said = ""; return loadSignins(String(args.from)); }
   if (action === "signins-pick") { const site = String(args.site); signins.picked = signins.picked.includes(site) ? signins.picked.filter((one) => one !== site) : [...signins.picked, site]; signins.said = ""; return renderPage(); }
   if (action === "signins-bring") {
@@ -8479,10 +8522,28 @@ function threadPeek(): ThreadsLook["peek"] {
   });
 }
 /// The silver pill above the composer when a turn kept something in memory (pass 255).
-const memoryPill = new MemoryPill(() => document.getElementById("composer-slot"), (session, line) => api("memory-forget", { session, scope: line.scope, text: line.text }));
+const memoryPill = new MemoryPill(() => document.getElementById("composer-slot"), (session, line) => api("memory-forget", { session, scope: line.scope, text: line.text }),
+  (session, scope) => api("memory-put-back", { session, scope }));
+/// The morning pill (pass 291): the first chat shown after a night's tidy says
+/// what changed, once. Each chat is asked about at most once a day.
+const TIDY_SEEN_KEY = "demesne-memory-tidies-seen", tidyAsked = new Set<string>();
+async function morningTidy(session: string) {
+  const day = new Date().toDateString();
+  if (tidyAsked.has(`${day}:${session}`)) return;
+  tidyAsked.add(`${day}:${session}`);
+  let seen: string[] = [];
+  try { seen = JSON.parse(localStorage.getItem(TIDY_SEEN_KEY) ?? "[]") as string[]; } catch {}
+  const view = await api<MemoryView>("memory-read", { session }).catch(() => null);
+  if (!view || state?.session?.id !== session) return;
+  const tidies = tidiesToShow([...(view.you.tidy ? [{ scope: "you" as const, ...view.you.tidy }] : []), ...(view.project?.tidy ? [{ scope: "project" as const, ...view.project.tidy }] : [])], seen);
+  if (!tidies.length) return;
+  memoryPill.showTidy(session, tidies);
+  try { localStorage.setItem(TIDY_SEEN_KEY, JSON.stringify([...seen, ...tidies.map((tidy) => tidy.at)].slice(-20))); } catch {}
+}
 function renderMemoryPill() {
   const here = state && inSession(state) && !pageOpen && !inAssistant() ? state.session?.id ?? null : null;
   memoryPill.sync(here, here ? state!.runs : []);
+  if (here && !state!.activeTurnId) void morningTidy(here);
 }
 function renderThreads() {
   if (!state) return;

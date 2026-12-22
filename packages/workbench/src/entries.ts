@@ -10,13 +10,15 @@ const TRACE_LIMIT = 64 * 1024;
 /// lines (starting, writing report) and any thinking an old event carries
 /// are dropped. Live updates and history replay share this, so a reopened
 /// session shows the same steps.
-export function applyToolProgress(tool: { trace?: TraceSegment[]; report?: string; asked?: string[]; crew?: "working" | "reported" | "stopped"; subagentModel?: string; subagentWhy?: string; repo?: import("@demesne/protocol").RepoFlow; handoff?: import("@demesne/protocol").HandoffCard; research?: import("@demesne/protocol").ResearchState }, payload: Record<string, unknown>): void {
+export function applyToolProgress(tool: { trace?: TraceSegment[]; report?: string; asked?: string[]; crew?: "working" | "reported" | "stopped"; subagentModel?: string; subagentWhy?: string; repo?: import("@demesne/protocol").RepoFlow; handoff?: import("@demesne/protocol").HandoffCard; race?: import("@demesne/protocol").RaceCard; research?: import("@demesne/protocol").ResearchState }, payload: Record<string, unknown>): void {
   if (isResearch(payload.research)) { tool.research = payload.research; return; }
   if (typeof payload.report === "string" && payload.report) tool.report = payload.report;
   // A sub-agent in the background (crew.ts): how it stands, and follow-ups from the chat.
   if (payload.crew === "working" || payload.crew === "reported" || payload.crew === "stopped") tool.crew = payload.crew;
   if (typeof payload.asked === "string" && payload.asked) (tool.asked ??= []).push(payload.asked);
   if (isHandoffCard(payload.handoff)) tool.handoff = payload.handoff;
+  // A race's card replaces the last one; its agents' steps still come as text.
+  if (isRaceCard(payload.race)) tool.race = payload.race;
   if (typeof payload.why === "string" && payload.why) tool.subagentWhy = payload.why;
   if (isRepoFlow(payload.repo)) tool.repo = payload.repo;
   if (typeof payload.text !== "string" || !payload.text) return;
@@ -39,6 +41,12 @@ function isHandoffCard(value: unknown): value is import("@demesne/protocol").Han
   if (!value || typeof value !== "object") return false;
   const card = value as Record<string, unknown>;
   return typeof card.id === "string" && typeof card.agent === "string" && typeof card.status === "string" && Array.isArray(card.files) && Array.isArray(card.checks);
+}
+
+function isRaceCard(value: unknown): value is import("@demesne/protocol").RaceCard {
+  if (!value || typeof value !== "object") return false;
+  const card = value as Record<string, unknown>;
+  return typeof card.id === "string" && typeof card.phase === "string" && Array.isArray(card.entries);
 }
 
 /// A commit or merge step's tree, as the daemon recorded it.
@@ -78,6 +86,7 @@ export interface ToolEntry {
   subagentWhy?: string;
   /// A hand-off's change card: what the agent changed in its own copy.
   handoff?: import("@demesne/protocol").HandoffCard;
+  race?: import("@demesne/protocol").RaceCard;
   /// A `git commit` or `git merge` step's tree, drawn under its row.
   repo?: import("@demesne/protocol").RepoFlow;
 }

@@ -3253,9 +3253,9 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // drawing itself is kept across repaints and dropped into this slot.
   const tree = tool.repo && tool.state === "done" ? repoSlot(tool) : "";
   // What a running sub-agent is on right now, on a quiet line under its row.
-  const last = isAgentStep(tool) && tool.state === "running" && !open ? tool.trace?.at(-1)?.text.replace(/^[^·]+ · /, "") : undefined;
+  const last = isAgentStep(tool) && tool.state === "running" && !open && !tool.race ? tool.trace?.at(-1)?.text.replace(/^[^·]+ · /, "") : undefined;
   const nowLine = last ? `<div class="agent-now">${h(nowWords(last))}</div>` : "";
-  const card = tool.handoff && tool.state !== "running" ? handoffCard(tool.handoff) : "";
+  const card = tool.race ? raceCard(tool.race, tool.state === "running") : tool.handoff && tool.state !== "running" ? handoffCard(tool.handoff) : "";
   // A window the chat captured stays as a small picture on its step, once the
   // answer is done and the pile on the right has gone (pass 247 A).
   const taken = active(run) ? null : stepPicture(tool);
@@ -3534,6 +3534,76 @@ function handoffCard(card: NonNullable<ToolEntry["handoff"]>) {
   </div>`;
 }
 
+/// A race's card (pass 290 A): one row per agent tool, what each is on
+/// while it works, then its tests, size and time, with Kept on the pick and
+/// one line on why. The kept one's files sit under it, as on a hand-off
+/// card; a click on another finished row keeps that one instead. Bring it
+/// in brings the kept change into your files and discards the others.
+const raceChoice = new Map<string, string>();
+const raceBusy = new Set<string>();
+function raceTime(ms: number) { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; }
+function raceTests(tests: NonNullable<ToolEntry["race"]>["entries"][number]["tests"]) {
+  if (!tests) return "";
+  if (!tests.ran) return '<span class="muted">No tests found</span>';
+  if (tests.timedOut) return '<span class="bad">✗ Tests timed out</span>';
+  const total = tests.passed !== null && tests.failed !== null ? tests.passed + tests.failed : null;
+  return tests.ok ? `<span class="ok">✓ ${tests.passed ?? "All"} tests pass</span>` : `<span class="bad">✗ ${tests.failed ?? "Some"}${total ? ` of ${total}` : ""} fail</span>`;
+}
+function handoffCardsSignature(run: { entries: readonly { type: string }[] }) {
+  return run.entries.flatMap((entry) => {
+    if (entry.type !== "tool") return [];
+    const tool = entry as ToolEntry;
+    const ids = tool.race ? tool.race.entries.flatMap((item) => item.handoffId ? [item.handoffId] : []) : tool.handoff ? [tool.handoff.id] : [];
+    if (!ids.length) return [];
+    return [ids.map((id) => [id, handoffNow.get(id)?.status ?? "", handoffNow.get(id)?.patch !== undefined, handoffOpenFile.get(id) ?? "", handoffBusy.has(id)]),
+      tool.race ? [raceChoice.get(tool.race.id) ?? "", raceBusy.has(tool.race.id)] : []];
+  });
+}
+function raceCard(race: NonNullable<ToolEntry["race"]>, running: boolean) {
+  const done = race.phase === "done" && !running;
+  const ready = race.entries.filter((entry) => entry.status === "ready" && entry.handoffId);
+  for (const entry of ready) handoffFetch(entry.handoffId!);
+  const live = (entry: (typeof race.entries)[number]) => entry.handoffId ? handoffNow.get(entry.handoffId)?.status ?? entry.status : entry.status;
+  const brought = ready.find((entry) => live(entry) === "applied");
+  const settled = Boolean(brought) || (ready.length > 0 && ready.every((entry) => live(entry) === "discarded"));
+  const keptAgent = brought?.agent ?? raceChoice.get(race.id) ?? race.kept;
+  const kept = done ? race.entries.find((entry) => entry.agent === keptAgent && entry.status === "ready") : undefined;
+  const busy = raceBusy.has(race.id);
+  const name = (agent: string) => CLI_NAMES[agent] ?? agent;
+  const faces = (kept ? [kept, ...race.entries.filter((entry) => entry !== kept)] : race.entries)
+    .map((entry) => `<span class="agent-face step-face" data-provider="${h(entry.agent)}" aria-hidden="true">${agentFace(entry.agent, !done ? "focus" : entry === kept ? "happy" : entry.status === "failed" || entry.tests?.ok === false ? "stuck" : "calm")}</span>`).join("");
+  const head = !done ? `Racing ${race.entries.length} agents on the same change`
+    : kept ? `Raced ${race.entries.length} agents · ${brought ? "brought in" : "keeping"} ${name(kept.agent)}'s` : `Raced ${race.entries.length} agents · none to keep`;
+  const state = !done ? (race.phase === "checking" ? "Running the tests" : race.phase === "judging" ? "Picking the best" : "Working…")
+    : brought ? '<span class="success">Brought in</span>' : settled ? "Discarded" : kept ? "Not in your files yet" : "";
+  const rows = race.entries.map((entry) => {
+    const face = `<span class="agent-face step-face" data-provider="${h(entry.agent)}" aria-hidden="true">${agentFace(entry.agent, entry === kept ? "happy" : "calm")}</span>`;
+    if (entry.now || (!done && entry.status === "working")) return `<div class="rc-row">${face}<b>${h(name(entry.agent))}</b><span class="now">${h(entry.now ? nowWords(entry.now) : "Starting")}</span></div>`;
+    if (entry.status === "failed" || !entry.files.length) return `<div class="rc-row">${face}<b>${h(name(entry.agent))}</b><span class="bad" title="${h(entry.error ?? "")}">${entry.status === "failed" ? "Didn't finish" : "Changed nothing"}</span><span></span><span class="t">${raceTime(entry.ms)}</span><span></span></div>`;
+    const cells = `${face}<b>${h(name(entry.agent))}</b>${raceTests(entry.tests) || '<span class="muted">Waiting for tests</span>'}<span class="n"><span class="add">+${entry.added}</span> <span class="del">−${entry.removed}</span></span><span class="t">${raceTime(entry.ms)}</span>${entry === kept ? `<span class="kept">${brought ? "In" : "Kept"}</span>` : "<span></span>"}`;
+    return done && !settled && entry.handoffId ? btn("race-row", cells, { race: race.id, agent: entry.agent }, `rc-row pick ${entry === kept ? "win" : ""}`, busy) : `<div class="rc-row ${entry === kept ? "win" : ""}">${cells}</div>`;
+  }).join("");
+  const why = !done ? `<div class="rc-why">Each works in its own copy of the project. When all are done, Demesne runs ${race.command ? `<code>${h(race.command)}</code>` : "the project's tests"} on each and keeps the best.</div>`
+    : kept && race.why && kept.agent === race.kept ? `<div class="rc-why"><b>Why ${h(name(kept.agent))}:</b> ${h(race.why)}</div>`
+    : kept ? `<div class="rc-why">You picked ${h(name(kept.agent))}'s.</div>` : "";
+  const open = kept?.handoffId ? handoffOpenFile.get(kept.handoffId) : undefined;
+  const patch = kept?.handoffId ? handoffNow.get(kept.handoffId)?.patch : undefined;
+  const files = kept && kept.handoffId ? kept.files.map((file) => btn("handoff-file", `${fileFirst(file.path)}<span class="sp"></span><small><span class="add">+${file.added}</span> <span class="del">−${file.removed}</span></small>`,
+    { id: kept.handoffId!, path: file.path }, `ho-file ${open === file.path ? "open" : ""}`) + (open === file.path ? patch !== undefined ? patchFor(patch, file.path) : '<div class="ho-diff muted">Loading…</div>' : "")).join("") : "";
+  const actions = !done ? "" : brought ? btn("race-act", `${ICON_UNDO}Undo`, { race: race.id, action: "undo", keep: brought.handoffId!, all: [] }, "ho-btn", busy)
+    : settled || !kept ? "" : btn("race-act", "Bring it in", { race: race.id, action: "apply", keep: kept.handoffId!, all: ready.map((entry) => entry.handoffId!) }, "ho-go", busy)
+      + btn("handoff-again", "Ask for changes", { id: kept.handoffId!, agent: kept.agent }, "ho-btn", busy)
+      + btn("race-act", "Discard all", { race: race.id, action: "discard", keep: "", all: ready.map((entry) => entry.handoffId!) }, "ho-btn quiet", busy)
+      + (ready.length > 1 ? '<span class="rc-hint">Click a row to keep another</span>' : "");
+  return `<div class="ho-card rc ${done ? "done" : "racing"}" data-race="${h(race.id)}">
+    <div class="ho-h"><span class="rc-faces">${faces}</span><b>${h(head)}</b><span class="sp"></span><small>${state}</small></div>
+    <div class="rc-rows">${rows}</div>
+    ${why}
+    ${files ? `<div class="ho-files">${files}</div>` : ""}
+    ${actions ? `<div class="ho-actions">${actions}</div>` : ""}
+  </div>`;
+}
+
 /// A sent message, its big pastes shown folded as they were in the composer.
 function requestText(content: string) {
   const { text, refs } = splitMockupRefs(content);
@@ -3604,7 +3674,8 @@ function runHTML(run: WorkspaceRun, index: number) {
       // Folded steps keep their trees: a commit or merge stays drawn.
       if (entry.type === "tool" && entry.repo && entry.state === "done") { flush(); body += repoSlot(entry); }
       if (entry.type === "tool" && entry.name === "start_threads" && entry.state === "done") { flush(); body += threadsSlot(entry); }
-      if (entry.type === "tool" && entry.handoff) { flush(); body += handoffCard(entry.handoff); }
+      if (entry.type === "tool" && entry.race) { flush(); body += raceCard(entry.race, entry.state === "running"); }
+      else if (entry.type === "tool" && entry.handoff) { flush(); body += handoffCard(entry.handoff); }
       // Who this turn asked stays in sight, with how many have answered.
       if (entry.type === "tool" && firstSend(run, entry)) { flush(); body += `<div class="steps">${askStep(run)}</div>`; }
       // So does a research line: the work behind the report.
@@ -4174,7 +4245,9 @@ function renderChatTurns() {
   // of it changes, a turn whose record is the same object is left alone
   // without working out its signature (a long chat streams far cheaper).
   const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
-    state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id]);
+    state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id,
+    // Hand-off and race cards' own state, so a click on one redraws its turn.
+    [...handoffNow].map(([id, now]) => [id, now.status, now.patch !== undefined]), [...handoffOpenFile], [...handoffBusy], [...raceChoice], [...raceBusy]]);
   const sharedSame = shared === conversationShared && state.housed === conversationHoused && state.processes === conversationProcesses;
   conversationShared = shared; conversationHoused = state.housed; conversationProcesses = state.processes;
   for (const [place, { run, index, versions }] of visible.entries()) {
@@ -4218,6 +4291,9 @@ function renderChatTurns() {
       // A commit or merge step's tree: the turn redraws the moment it lands,
       // whatever else is streaming.
       run.entries.flatMap((entry) => entry.type === "tool" && (entry.repo || entry.changes?.length) && entry.state === "done" ? [entry.toolCallId] : []),
+      // A hand-off or race card: where its changes are now, the file open,
+      // the row kept and a button at work, so a click redraws the card.
+      handoffCardsSignature(run),
     ]);
     let saved = runNodes.get(run.id);
     if (!saved) {
@@ -7143,6 +7219,18 @@ async function submitText(value = editor.value, wait = false) {
       clear();
       return;
     }
+    if (id === "race") {
+      // A race (pass 290 A): the chat hands the change to every agent tool
+      // with hand_off race, and keeps the best.
+      if (!argument) {
+        notice("Usage: /race <the change>");
+        return;
+      }
+      followLatest();
+      await api("submit", { text: `Race the agents on this: ${argument}` });
+      clear();
+      return;
+    }
     if (id === "plan") {
       if (!argument) {
         notice("Usage: /plan <prompt>");
@@ -8069,6 +8157,45 @@ async function dispatch(
     handoffOpenFile.get(id) === path ? handoffOpenFile.delete(id) : handoffOpenFile.set(id, path);
     follow = false;
     renderConversation();
+    return;
+  }
+  if (action === "race-row") {
+    raceChoice.set(String(args.race), String(args.agent));
+    follow = false;
+    renderConversation();
+    return;
+  }
+  if (action === "race-act") {
+    // Bring it in: the kept change into your files, the others discarded.
+    // Discard all: every copy goes. Undo: the brought-in change comes out.
+    const race = String(args.race), verb = String(args.action), keep = String(args.keep ?? "");
+    const all = Array.isArray(args.all) ? args.all.map(String) : [];
+    if (raceBusy.has(race)) return;
+    raceBusy.add(race);
+    follow = false;
+    renderConversation();
+    const act = async (id: string, what: string) => {
+      const done = await api<{ handoff: { status: string } }>("handoff-act", { id, action: what });
+      handoffNow.set(id, { ...handoffNow.get(id), status: done.handoff.status, error: undefined });
+    };
+    try {
+      if (verb === "apply") {
+        await act(keep, "apply");
+        for (const id of all) if (id !== keep && handoffNow.get(id)?.status !== "discarded") await act(id, "discard").catch(() => {});
+        notice("The change is in your files", { seat: "right", mark: "tray" });
+      } else if (verb === "undo") {
+        await act(keep, "undo");
+        notice("Taken back out of your files", { seat: "right", mark: "tick" });
+      } else {
+        for (const id of all) if (handoffNow.get(id)?.status !== "discarded") await act(id, "discard").catch(() => {});
+        notice("Discarded", { seat: "right", mark: "tick" });
+      }
+    } catch (error) {
+      fail(error instanceof Error ? error.message.replace(/^.*?: /, "") : error, { seat: "right" });
+    } finally {
+      raceBusy.delete(race);
+      renderConversation();
+    }
     return;
   }
   if (action === "handoff-again") {

@@ -98,6 +98,17 @@ export interface ResearchState {
   agree?: number; disagree?: number; judge: "claude" | "codex" | "gemini" | null;
 }
 
+/// A race (race.ts, pass 290 A): the same change by every agent tool, each
+/// a hand-off of its own, the tests run on each, and the one kept.
+export interface RaceEntryCard {
+  agent: string; status: "working" | "ready" | "failed"; handoffId?: string;
+  /// What it's on right now, while it works.
+  now?: string;
+  tests?: { ran: boolean; ok: boolean; passed: number | null; failed: number | null; timedOut?: boolean };
+  added: number; removed: number; files: { path: string; added: number; removed: number }[]; ms: number; error?: string;
+}
+export interface RaceCard { id: string; phase: "racing" | "checking" | "judging" | "done"; entries: RaceEntryCard[]; command?: string; kept?: string; why?: string }
+
 export interface HandoffCard { id: string; agent: string; status: string; files: { path: string; added: number; removed: number }[]; checks: string[]; error?: string }
 
 export interface ToolFileChange {

@@ -61,8 +61,8 @@ const esc = (text: string) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const KNOT = '<span class="mp-knot" aria-hidden="true"><svg viewBox="0 0 18 18"><path d="M4 12.5c0-4 2.4-7.5 5-7.5s5 3.5 5 7.5"/><path d="M6.5 13c.6-2.6 1.4-4.5 2.5-4.5s1.9 1.9 2.5 4.5"/><circle cx="9" cy="14.2" r="1.2"/></svg></span>';
 const FOLDER = '<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>';
 
-export function pillHTML(lines: readonly KeptLine[]): string {
-  return `<button type="button" class="mp-pill" aria-expanded="false" aria-label="${esc(pillWords(lines.length))}. Show what">${KNOT}<span class="mp-words">${esc(pillWords(lines.length))}</span>`
+export function pillHTML(lines: readonly KeptLine[], words = pillWords(lines.length)): string {
+  return `<button type="button" class="mp-pill" aria-expanded="false" aria-label="${esc(words)}. Show what">${KNOT}<span class="mp-words">${esc(words)}</span>`
     + `<span class="mp-ring" aria-hidden="true"><svg viewBox="0 0 16 16"><circle class="mp-ring-bg" cx="8" cy="8" r="7"/><circle class="mp-ring-fg" cx="8" cy="8" r="7"/></svg></span></button>`;
 }
 
@@ -71,6 +71,23 @@ export function listHTML(lines: readonly KeptLine[]): string {
     + `<span class="mp-who${line.scope === "you" ? "" : " project"}" title="${line.scope === "you" ? "About you, every project" : "This project"}">${line.scope === "you" ? "You" : FOLDER}</span>`
     + `<span class="mp-text">${esc(line.text)}</span><button type="button" class="mp-drop" data-drop="${index}" aria-label="Don't keep this">×</button></div>`).join("")}`
     + `<div class="mp-foot"><button type="button" class="mp-undo" data-undo>${lines.length > 1 ? "Undo all" : "Undo"}</button><span>About you goes to every project</span></div></div>`;
+}
+
+/// The night's tidy of memory (pass 291), as the morning pill shows it.
+export interface TidyChange { kind: "merged" | "dated" | "dropped"; before: string[]; after?: string; why?: string }
+export interface TidyShown { scope: MemoryScope; at: string; changes: TidyChange[] }
+export const TIDY_WORDS = "Demesne tidied its memory overnight";
+const KIND_WORDS: Record<TidyChange["kind"], string> = { merged: "Merged", dated: "Dated", dropped: "Dropped" };
+
+export function tidyListHTML(tidies: readonly TidyShown[]): string {
+  const rows = tidies.flatMap((tidy) => tidy.changes).map((change) => `<div class="mp-change"><em>${KIND_WORDS[change.kind]}</em><div>${change.before.map((text) => `<s>${esc(text)}</s>`).join("")}${change.after ? `<b>${esc(change.after)}</b>` : ""}${change.why ? `<small>${esc(change.why)}</small>` : ""}</div></div>`).join("");
+  return `<div class="mp-list mp-tidy" role="group" aria-label="What the tidy changed">${rows}<div class="mp-foot"><button type="button" class="mp-undo" data-undo>Put back</button><span>Settings › Memory has the rest</span></div></div>`;
+}
+
+/// Which tidies the morning pill should show: newer than any it showed,
+/// not put back, and with something changed. `seen` holds the times shown.
+export function tidiesToShow(tidies: readonly (TidyShown & { putBack?: string })[], seen: readonly string[]): TidyShown[] {
+  return tidies.filter((tidy) => tidy.changes.length && !tidy.putBack && !seen.includes(tidy.at));
 }
 
 /// The one pill on screen. `forget` drops a line from the memory (the daemon's Undo).
@@ -84,7 +101,17 @@ export class MemoryPill {
   private sessionId = "";
   private readonly seen = new Map<string, Set<string>>();
 
-  constructor(private readonly slot: () => HTMLElement | null, private readonly forget: (session: string, line: KeptLine) => Promise<unknown>) {}
+  /// The tidies the pill shows when it's the morning one (pass 291), else null.
+  private tidies: TidyShown[] | null = null;
+
+  constructor(private readonly slot: () => HTMLElement | null, private readonly forget: (session: string, line: KeptLine) => Promise<unknown>, private readonly putBack?: (session: string, scope: MemoryScope) => Promise<unknown>) {}
+
+  /// The morning pill: what last night's tidy changed. A pill already up stays.
+  showTidy(sessionId: string, tidies: TidyShown[]): void {
+    if (this.host || !tidies.length) return;
+    this.show(sessionId, [], TIDY_WORDS);
+    this.tidies = tidies;
+  }
 
   /// Called on every redraw with the chat on screen (null: no chat, or a page is open).
   sync(sessionId: string | null, runs: readonly PillRun[], now = Date.now()): void {
@@ -94,17 +121,18 @@ export class MemoryPill {
     if (next) this.show(sessionId, next.lines);
   }
 
-  private show(sessionId: string, lines: KeptLine[]): void {
+  private show(sessionId: string, lines: KeptLine[], words?: string): void {
     const slot = this.slot();
     if (!slot) return;
     this.close();
     this.sessionId = sessionId;
     this.lines = lines;
+    this.tidies = null;
     this.dropped.clear();
     const host = document.createElement("div");
     host.className = "memory-pill";
     host.setAttribute("role", "status");
-    host.innerHTML = pillHTML(lines);
+    host.innerHTML = pillHTML(lines, words);
     host.style.setProperty("--mp-seconds", `${PILL_SECONDS}s`);
     host.addEventListener("pointerenter", () => this.hold(true));
     host.addEventListener("pointerleave", () => { if (!host.querySelector(".mp-list")) this.hold(false); });
@@ -134,7 +162,7 @@ export class MemoryPill {
     if (target.closest(".mp-pill")) {
       const open = host.querySelector(".mp-list");
       if (open) { open.remove(); host.querySelector(".mp-pill")?.setAttribute("aria-expanded", "false"); return; }
-      host.insertAdjacentHTML("afterbegin", listHTML(this.lines));
+      host.insertAdjacentHTML("afterbegin", this.tidies ? tidyListHTML(this.tidies) : listHTML(this.lines));
       host.querySelector(".mp-pill")?.setAttribute("aria-expanded", "true");
       this.hold(true);
       return;
@@ -147,6 +175,15 @@ export class MemoryPill {
       void this.forget(this.sessionId, line).catch(() => {});
       drop.closest(".mp-line")?.classList.add("gone");
       drop.remove();
+      return;
+    }
+    if (target.closest("[data-undo]") && this.tidies) {
+      for (const tidy of this.tidies) void this.putBack?.(this.sessionId, tidy.scope).catch(() => {});
+      const words = host.querySelector(".mp-words");
+      if (words) words.textContent = "Put back as it was";
+      host.querySelector(".mp-list")?.remove();
+      this.held = false;
+      this.left = 1200;
       return;
     }
     if (target.closest("[data-undo]")) {

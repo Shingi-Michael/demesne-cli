@@ -1177,14 +1177,14 @@ function rememberedFrom(posts: SocialPost[]): Partial<Record<AgentId, Remembered
 }
 
 /// Ask the writer once; a slow or failed call writes nothing.
-export async function writeOnce(stream: (messages: ProviderMessage[], signal: AbortSignal) => AsyncIterable<{ type: string; delta?: string }>, messages: ProviderMessage[], timeoutMs = 25_000): Promise<string | null> {
+export async function writeOnce(stream: (messages: ProviderMessage[], signal: AbortSignal) => AsyncIterable<{ type: string; delta?: string }>, messages: ProviderMessage[], timeoutMs = 25_000, maxChars = 1200): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("Writing the post took too long")), timeoutMs);
   let text = "";
   try {
     for await (const event of stream(messages, controller.signal)) {
       if (event.type === "text_delta" && typeof event.delta === "string") text += event.delta;
-      if (text.length > 1200 || event.type === "tool_call_delta") break;
+      if (text.length > maxChars || event.type === "tool_call_delta") break;
     }
   } catch { return null; } finally { clearTimeout(timer); }
   return text.trim() || null;

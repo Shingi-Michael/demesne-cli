@@ -44,7 +44,7 @@ export interface SettingsInfo {
   restart: string[];
 }
 
-export type SettingsSection = "overview" | "general" | "notifications" | "appearance" | "keys" | "archived" | "usage" | "permissions" | "models" | "agents" | "providers" | "connectors" | "browser" | "heartbeat" | "data";
+export type SettingsSection = "overview" | "general" | "notifications" | "appearance" | "keys" | "archived" | "usage" | "permissions" | "models" | "agents" | "providers" | "connectors" | "browser" | "heartbeat" | "data" | "memory";
 const icon = (path: string) => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true">${path}</svg>`;
 /// Settings › the list: Overview, then the pages in four groups. A section
 /// that lives inside another page (Heartbeat, on Connections) keeps its id,
@@ -62,6 +62,7 @@ export const SETTINGS_GROUPS: [string, [SettingsSection, string, string][]][] = 
   ["How it works", [
     ["providers", "Accounts", '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1-3.5 3.8-5 7-5s6 1.5 7 5"/>'],
     ["agents", "Agents", '<circle cx="9" cy="9" r="3.5"/><circle cx="16.5" cy="10.5" r="2.5"/><path d="M3 19c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5M15 15.2c2.6-.3 4.8.9 5.5 3.3"/>'],
+    ["memory", "Memory", '<path d="M5.5 16.5c0-5.5 3.1-10 6.5-10s6.5 4.5 6.5 10"/><path d="M8.8 17.2c.8-3.4 1.9-5.9 3.2-5.9s2.4 2.5 3.2 5.9"/><circle cx="12" cy="18.8" r="1.5"/>'],
     ["permissions", "Permissions", '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/>'],
   ]],
   ["Integrations", [
@@ -79,13 +80,13 @@ export const SETTINGS_GROUPS: [string, [SettingsSection, string, string][]][] = 
 export const PAGE_TONES: Record<SettingsSection, string> = {
   overview: "#c9d2f5", general: "#9fb4c8", notifications: "#ef8b8b", appearance: "#b79cf0", keys: "#9fb4c8",
   models: "#7eaef0", providers: "#71c994", agents: "#c9d2f5", permissions: "#e7b96a",
-  connectors: "#a488ee", browser: "#9fb4c8", heartbeat: "#a488ee", usage: "#71c994", archived: "#7eaef0", data: "#9fb4c8",
+  connectors: "#a488ee", browser: "#9fb4c8", heartbeat: "#a488ee", usage: "#71c994", archived: "#7eaef0", data: "#9fb4c8", memory: "#c9ccd6",
 };
 export const SETTINGS_HOME: Partial<Record<SettingsSection, SettingsSection>> = { heartbeat: "connectors", models: "data" };
 /// The page a section is drawn on.
 export const settingsHome = (id: SettingsSection): SettingsSection => SETTINGS_HOME[id] ?? id;
 export const SETTINGS_ORDER = SETTINGS_GROUPS.flatMap(([, items]) => items.map(([id]) => id));
-const ALL_SECTIONS: SettingsSection[] = ["overview", "general", "notifications", "appearance", "keys", "archived", "usage", "permissions", "models", "agents", "providers", "connectors", "browser", "heartbeat", "data"];
+const ALL_SECTIONS: SettingsSection[] = ["overview", "general", "notifications", "appearance", "keys", "archived", "usage", "permissions", "models", "agents", "providers", "connectors", "browser", "heartbeat", "data", "memory"];
 export const isSettingsSection = (value: unknown): value is SettingsSection => ALL_SECTIONS.includes(value as SettingsSection);
 
 /// Native desktop notifications, each kind with its own switch.
@@ -195,7 +196,18 @@ export interface SettingsView {
   plans: PlanLimits[];
   /// Settings › Browser: sign-ins from your other browsers, for the project open now.
   browser: BrowserSigninsView;
+  /// Settings › Memory (pass 291 A): both halves, for the project open now.
+  memory?: MemoryPageView;
 }
+
+/// Settings › Memory: `data` is null while it reads; `editing` is the line
+/// whose words are being changed ("you:Skip the summary").
+export interface MemoryPageView {
+  data: { you: MemoryHalf; project: (MemoryHalf & { name: string }) | null } | null;
+  editing: string;
+  error: string;
+}
+interface MemoryHalf { lines: { text: string; from: string; day: string }[]; tidy: { at: string; changes: { kind: "merged" | "dated" | "dropped"; before: string[]; after?: string; why?: string }[]; putBack?: string } | null }
 
 /// Settings › Browser. `data` is null while it reads; `picked` are the sites ticked to bring in.
 export interface BrowserSigninsView {
@@ -450,6 +462,7 @@ function pages(view: SettingsView): Page[] {
     ] },
   ] });
   out.push(browserPage(view));
+  out.push(memoryPage(view));
   if (view.connectors.heartbeat || view.agents.length) out.push({ id: "heartbeat", title: "Heartbeat", sub: "Agents on this computer and paired ones, like Claude Code and Codex, can message your chats.", note: restartNote(["heartbeat."]), groups: [
     { name: "Heartbeat", rows: [
       { title: "Talk to agents nearby", line: view.connectors.heartbeat ? "On: each chat has an address and mail arrives as a turn" : info?.heartbeat ? "On, but the Heartbeat daemon isn't answering" : "Off", control: info ? toggle(info.heartbeat, "settings-config", { key: "heartbeat.enabled", value: !info.heartbeat }, "Talk to agents nearby") : "", keywords: "heartbeat agents mail claude code codex" },
@@ -505,6 +518,69 @@ function browserPage(view: SettingsView): Page {
     ? data.kept.map((one) => ({ title: one.site, line: `From ${data.sources.find((source) => source.id === one.from)?.label ?? one.from} · ${agoWords(one.at)}`, control: link("signins-remove", "Remove", { site: one.site }, " quiet"), keywords: `${keywords} ${one.site}` }))
     : [{ title: "Nothing brought in yet", line: "Its chats share whatever you bring in, and it stays after a restart" }], hint: "Another project doesn't get these. Remove one to sign the browser out of that site." });
   return { id: "browser", title: "Browser", sub, groups };
+}
+
+const shortDay = (day: string) => {
+  const date = new Date(`${day}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? day : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+};
+const KIND_WORDS = { merged: "Merged", dated: "Dated", dropped: "Dropped" } as const;
+/// A tidy's changes, unfolded in place under its row.
+export function tidyChangesHtml(changes: NonNullable<MemoryHalf["tidy"]>["changes"]): string {
+  return changes.map((change) => `<div class="mem-change"><em>${KIND_WORDS[change.kind]}</em><div>${change.before.map((text) => `<s>${h(text)}</s>`).join("")}${change.after ? `<b>${h(change.after)}</b>` : ""}${change.why ? `<small>${h(change.why)}</small>` : ""}</div></div>`).join("");
+}
+/// What a tidy did, in one line: "Merged 2 lines, dated 1, dropped 1 that no longer held".
+export function tidyWords(changes: NonNullable<MemoryHalf["tidy"]>["changes"]): string {
+  const count = (kind: keyof typeof KIND_WORDS) => changes.filter((change) => change.kind === kind).reduce((sum, change) => sum + (kind === "merged" ? change.before.length : 1), 0);
+  const merged = count("merged"), dated = count("dated"), dropped = count("dropped");
+  const parts = [merged && `merged ${merged} lines`, dated && `dated ${dated}`, dropped && `dropped ${dropped} that no longer held`].filter(Boolean) as string[];
+  const said = parts.join(", ");
+  return said ? said[0]!.toUpperCase() + said.slice(1) : "Nothing changed";
+}
+
+/// Settings › Memory (pass 291 A): one quiet row for the last tidy (What
+/// changed unfolds in place, Put back restores the night before), then both
+/// halves as rows: the line, where it came from and when. Clicking a line
+/// changes its words; × forgets it.
+function memoryPage(view: SettingsView): Page {
+  const memory = view.memory, sub = "What Demesne learned from you, in two halves. About you goes to every project; This project stays here. Each night it tidies both and keeps the night before, so a bad tidy can be put back.";
+  const keywords = "memory remember learned forget tidy dream about you project";
+  if (!memory?.data) return { id: "memory", title: "Memory", sub, groups: [{ name: "About you", rows: [{ title: memory?.error ? "Couldn't read your memory" : "Reading your memory…", line: memory?.error || "", ...(memory?.error ? { tone: "bad" as const } : {}), keywords }] }] };
+  const { you, project } = memory.data, groups: Group[] = [];
+  const halves: ["you" | "project", string, MemoryHalf][] = [["you", "About you", you], ...(project ? [["project", "This project", project] as ["project", string, MemoryHalf]] : [])];
+  const tidied = halves.filter(([, , half]) => half.tidy && half.tidy.changes.length);
+  if (tidied.length) {
+    const lately = tidied.every(([, , half]) => Date.now() - Date.parse(half.tidy!.at) < 30 * 3_600_000);
+    groups.push({ name: lately ? "Last night" : "Last tidy", rows: tidied.map(([scope, name, half]) => {
+      const tidy = half.tidy!, fold = `tidy:${scope}`, open = view.fold === fold, at = new Date(tidy.at);
+      const recent = Date.now() - at.getTime() < 30 * 3_600_000;
+      const when = Number.isNaN(at.getTime()) ? "" : recent ? `at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase()}` : `on ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+      return {
+        title: tidied.length > 1 ? `${name}, tidied ${when}` : `Tidied ${when}`,
+        line: tidy.putBack ? "Put back: it's as it was before the tidy" : tidyWords(tidy.changes),
+        control: `<span class="mem-ctl">${word(fold, "What changed", open)}${tidy.putBack ? "" : link("mem-put-back", "Put back", { scope }, " quiet")}</span>`,
+        ...(open ? { fold: `<div class="mem-changes">${tidyChangesHtml(tidy.changes)}</div>` } : {}),
+        keywords: `${keywords} last night put back`,
+      };
+    }) });
+  }
+  for (const [scope, name, half] of halves) {
+    const rows: SettingsRow[] = [...half.lines].reverse().map((line) => {
+      const key = `${scope}:${line.text}`, editing = memory.editing === key;
+      const where = [line.from && `“${line.from}”`, line.day && shortDay(line.day)].filter(Boolean).join(" · ");
+      return {
+        title: editing ? "" : line.text,
+        line: editing ? "" : where,
+        control: editing ? `<input class="mem-edit" data-scope="${scope}" data-text="${h(line.text)}" value="${h(line.text)}" maxlength="200" aria-label="Change its words" spellcheck="true">` : `${btn("mem-edit-start", "Change", { scope, text: line.text }, "mem-change-words")}${btn("mem-forget", "×", { scope, text: line.text }, "st-link quiet mem-forget")}`,
+        keywords: `${keywords} ${line.text}`,
+      };
+    });
+    if (!rows.length) rows.push({ title: "Nothing learned yet", line: scope === "you" ? "When you correct the model or show how you like to work, it keeps a line here" : "Facts about this project the code doesn't show land here", keywords });
+    const count = half.lines.length;
+    groups.push({ name, right: [scope === "project" && project ? project.name : "", `${count} ${count === 1 ? "line" : "lines"}`, scope === "you" ? "every project" : ""].filter(Boolean).join(" · "), rows });
+  }
+  groups.at(-1)!.hint = "Change rewrites a line, × forgets it. Both halves are plain files: ~/.demesne/memory and .demesne/memory in the project.";
+  return { id: "memory", title: "Memory", sub, groups };
 }
 
 /// Each row on the page it's about. Side work joins Agents, your

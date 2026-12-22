@@ -653,6 +653,15 @@
 .mp-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-drop { all: unset; cursor: pointer; opacity: 0; color: rgba(235, 236, 239, .45); font-size: 12px; padding: 0 3px; }
 .mp-line:hover .mp-drop, .mp-drop:focus-visible { opacity: 1; }
+/* The morning pill's list (pass 291): what last night's tidy changed. */
+.mp-tidy { width: min(440px, 80vw); }
+.mp-change { display: flex; gap: 12px; padding: 6px 6px; font-size: 12.5px; }
+.mp-change + .mp-change { border-top: 1px solid rgba(255, 255, 255, .05); }
+.mp-change em { flex: none; width: 58px; font-style: normal; font-size: 11.5px; color: rgba(235, 236, 239, .45); padding-top: 1px; }
+.mp-change div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mp-change s { color: rgba(235, 236, 239, .4); }
+.mp-change b { font-weight: 500; color: rgba(235, 236, 239, .92); }
+.mp-change small { font-size: 11.5px; color: rgba(235, 236, 239, .45); }
 .mp-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 6px 4px 0; border-top: 1px solid rgba(255, 255, 255, .06); font-size: 11.5px; color: rgba(235, 236, 239, .4); }
 .mp-undo { all: unset; cursor: pointer; padding: 2px 9px; border-radius: 99px; font-size: 12px; color: rgba(235, 236, 239, .75); }
 .mp-undo:hover, .mp-undo:focus-visible { background: rgba(255, 255, 255, .08); color: rgba(235, 236, 239, .95); }

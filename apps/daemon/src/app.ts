@@ -11,7 +11,8 @@ import { useSkillTool } from "./skills.ts";
 import { assertPublic, webFetchTool, webSearchTool } from "./web.ts";
 import { fileText, linkTitle, MAX_COPY_BYTES, SourceError, SourceStore } from "./sources.ts";
 import { rememberTool } from "./remember.ts";
-import { forgetMemory, memoryFile, scopeFor } from "./memory.ts";
+import { editMemory, forgetMemory, memoryFile, readMemory, scopeFor } from "./memory.ts";
+import { lastTidy, MemoryTidy, putBackTidy } from "./dream.ts";
 import { routineTool } from "./routine-tool.ts";
 import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
@@ -254,6 +255,10 @@ export function createDaemonApp(options: {
   plainChatsHome?: string;
   /// Agent socials: the agents post about the day (the daemon on; tests off).
   socials?: boolean;
+  /// The nightly tidy of Demesne's memory (dream.ts; the daemon on, tests off).
+  tidyMemory?: boolean;
+  /// Where the "About you" half of memory lives (its .demesne/memory): your home folder unless a test says.
+  memoryHome?: string;
   agent?: AgentConfig;
   /// Persists the sub-agent default chosen at runtime (null clears it).
   saveSubagentModel?: (model: string | null) => void;
@@ -395,7 +400,7 @@ export function createDaemonApp(options: {
   // Search the web and read pages: in every chat, projectless ones too.
   if (options.web !== false) { tools.register(webSearchTool()); tools.register(webFetchTool()); }
   // "Always …": a standing rule, saved to the project's DEMESNE.md.
-  tools.register(rememberTool((id) => { const found = store.getFoundryArtifact(id); return found ? { title: found.title, source: found.source } : null; }));
+  tools.register(rememberTool((id) => { const found = store.getFoundryArtifact(id); return found ? { title: found.title, source: found.source } : null; }, options.memoryHome, (id) => store.getSession(id)?.title ?? null));
   // "Every morning, check my PRs": a routine made from the chat, in its project.
   let routinesRef: Routines | undefined;
   tools.register(routineTool(() => routinesRef, (context) => {
@@ -728,6 +733,20 @@ export function createDaemonApp(options: {
   // folders Settings lists.
   const worktrees = options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees");
   const inWorktree = (root: string) => root === worktrees || root.startsWith(`${worktrees}/`) || root.split(/[\\/]/).includes(".demesne-worktrees");
+  // The nightly tidy of memory (dream.ts): the "you" half and each project
+  // used in the last three days, when it changed since its last tidy. One
+  // short call each, on the default model with thinking off.
+  const memoryTidy = options.tidyMemory ? new MemoryTidy({
+    ...(options.memoryHome ? { home: options.memoryHome } : {}),
+    roots: () => store.listSessions(200).filter((session) => session.workspace && Date.now() - Date.parse(session.updatedAt) < 3 * 86_400_000 && !inWorktree(session.workspace.root)).map((session) => session.workspace!.root),
+    call: async (messages) => {
+      const inference = snapshotTurnInference(processor, false, { light: true });
+      const lease = await scheduler.for(inference.providerId).acquire(`memory-tidy:${randomUUID()}`, new AbortController().signal);
+      try { return await writeOnce((items, signal) => inference.stream(items, [], signal), messages, 90_000, 8000); } finally { lease.release(); }
+    },
+  }) : null;
+  const tidyTimer = memoryTidy ? setInterval(() => { void memoryTidy.tick().catch(() => {}); }, 5 * 60_000) : undefined;
+  tidyTimer?.unref?.();
   // The folders you said you trust, as Settings lists them: real projects
   // only. Worktrees, folders that are gone, and throwaway temp folders stay
   // trusted but unlisted. A daemon whose own data lives in temp (a test copy)
@@ -1334,13 +1353,32 @@ export function createDaemonApp(options: {
         catch (error) { return apiError("bad_request", error instanceof Error ? error.message : "Can't pick that model", 400); }
         return json({ runs: agentCli.runsOn(agent, await codexPlan(agent)) });
       }
+      // Settings › Memory and the morning pill (pass 291): both halves, each
+      // with its last tidy; a line's words changed; the night before put back.
+      if (url.pathname === "/v1/memory" && request.method === "GET") {
+        const root = store.getSession(url.searchParams.get("session") ?? "")?.workspace?.root ?? url.searchParams.get("root") ?? undefined;
+        const youPath = memoryFile("you", root, options.memoryHome), inProject = scopeFor("project", root, options.memoryHome) === "project", projectPath = inProject ? memoryFile("project", root, options.memoryHome) : null;
+        return json({
+          you: { lines: readMemory(youPath), tidy: lastTidy(youPath) },
+          project: inProject && root ? { name: root.split(/[\\/]/).filter(Boolean).at(-1) ?? root, root, lines: readMemory(projectPath), tidy: lastTidy(projectPath) } : null,
+        });
+      }
+      if ((url.pathname === "/v1/memory/edit" || url.pathname === "/v1/memory/put-back") && request.method === "POST") {
+        const body = await readJson(request) as { session?: unknown; root?: unknown; scope?: unknown; text?: unknown; to?: unknown };
+        if (body.scope !== "you" && body.scope !== "project") return apiError("bad_request", "Say which half", 400);
+        const root = (typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined) ?? (typeof body.root === "string" && body.root ? body.root : undefined);
+        const scope = scopeFor(body.scope, root, options.memoryHome);
+        if (url.pathname.endsWith("/put-back")) return json({ putBack: putBackTidy(memoryFile(scope, root, options.memoryHome)) });
+        if (typeof body.text !== "string" || typeof body.to !== "string" || !body.to.trim()) return apiError("bad_request", "Say which line and its new words", 400);
+        return json(editMemory(memoryFile(scope, root, options.memoryHome), scope, body.text, body.to));
+      }
       // Undo on the memory pill (pass 254): drop a line the model just kept.
       if (url.pathname === "/v1/memory/forget" && request.method === "POST") {
-        const body = await readJson(request) as { session?: unknown; scope?: unknown; text?: unknown };
+        const body = await readJson(request) as { session?: unknown; root?: unknown; scope?: unknown; text?: unknown };
         if ((body.scope !== "you" && body.scope !== "project") || typeof body.text !== "string" || !body.text.trim()) return apiError("bad_request", "Say which line to forget", 400);
-        const root = typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined;
-        const scope = scopeFor(body.scope, root);
-        return json(forgetMemory(memoryFile(scope, root), scope, body.text));
+        const root = (typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined) ?? (typeof body.root === "string" && body.root ? body.root : undefined);
+        const scope = scopeFor(body.scope, root, options.memoryHome);
+        return json(forgetMemory(memoryFile(scope, root, options.memoryHome), scope, body.text));
       }
       // What an agent remembers about you: add a line, or forget one (pass 142 B).
       const rememberMatch = url.pathname.match(/^\/v1\/socials\/agents\/([^/]+)\/remember(?:\/([^/]+))?$/);
@@ -2416,6 +2454,7 @@ export function createDaemonApp(options: {
       for (const timer of awayTimers.values()) clearTimeout(timer);
       clearInterval(routinesTimer);
       clearInterval(socialsTimer);
+      clearInterval(tidyTimer);
       clearInterval(personalIndexTimer);
       personalIndexing.abort();
       for (const close of [...activeStreamClosers]) close();

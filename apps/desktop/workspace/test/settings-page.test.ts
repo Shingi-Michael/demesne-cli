@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_AGENT_LIMITS } from "@demesne/config";
-import { AGENT_DEFAULTS, ruleGroups, glassAlphas, GLASS_DEFAULT, homeWords, notifyKinds, parseNumber, ruleWords, settingsNav, settingsPage, settingsSearch, shortNumber, SETTINGS_ORDER, type SettingsInfo, type SettingsView } from "../settings-page.ts";
+import { AGENT_DEFAULTS, ruleGroups, glassAlphas, GLASS_DEFAULT, homeWords, notifyKinds, parseNumber, ruleWords, settingsNav, settingsPage, settingsSearch, shortNumber, SETTINGS_ORDER, tidyWords, type SettingsInfo, type SettingsView } from "../settings-page.ts";
 import { HOME_SKIES, PIECES } from "../milkyway.ts";
 
 const info: SettingsInfo = {
@@ -81,7 +81,7 @@ test("numbers are typed as you would say them", () => {
 });
 
 test("every section draws, in four categories with Overview first, and Models joins Data and daemon", () => {
-  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "providers", "agents", "permissions", "connectors", "browser", "usage", "archived", "data"]);
+  expect(SETTINGS_ORDER).toEqual(["overview", "general", "notifications", "appearance", "keys", "providers", "agents", "memory", "permissions", "connectors", "browser", "usage", "archived", "data"]);
   for (const section of SETTINGS_ORDER) expect(settingsPage(view({ section }))).toContain('class="cp-title"');
   expect(settingsPage(view({ section: "providers" }))).toContain('<h1 class="cp-title">Accounts</h1>');
   expect(settingsPage(view({ section: "heartbeat" }))).toContain('<h1 class="cp-title">Connections</h1>');
@@ -380,4 +380,26 @@ test("Settings › Browser lists the sites to bring in, greys out email and mone
   expect(html).not.toContain("Bring in chase.com");
   expect(html).toContain("Full Disk Access");
   expect(settingsPage(view({ section: "browser", browser: { project: "", root: null, data: null, picked: [], busy: "", said: "" } }))).toContain("Open a project first");
+});
+
+test("Memory shows the last tidy in one line, then both halves newest first with where each came from", () => {
+  const at = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const tidy = { at, changes: [
+    { kind: "merged" as const, before: ["Keep PRs small", "One change per PR"], after: "Prefers small PRs" },
+    { kind: "dropped" as const, before: ["Tests run with vitest"], why: "package.json runs bun test" },
+  ] };
+  expect(tidyWords(tidy.changes)).toBe("Merged 2 lines, dropped 1 that no longer held");
+  const memory = { data: { you: { lines: [{ text: "Skip the summary", from: "Tidy the styles", day: "2026-12-02" }, { text: "Ask before pushing", from: "", day: "2026-12-04" }], tidy: null }, project: { name: "slow-pour", lines: [], tidy } }, editing: "", error: "" };
+  const html = settingsPage(view({ section: "memory", memory }));
+  expect(html).toContain("Last night");
+  expect(html).toContain("Merged 2 lines, dropped 1 that no longer held");
+  expect(html.indexOf("Ask before pushing")).toBeLessThan(html.indexOf("Skip the summary"));
+  expect(html).toContain("“Tidy the styles” · 2 Dec");
+  expect(html).toContain("Nothing learned yet");
+  expect(html).toContain("slow-pour · 0 lines");
+  expect(html).not.toContain("mem-changes");
+  expect(settingsPage(view({ section: "memory", memory, fold: "tidy:project" }))).toContain("<s>Tests run with vitest</s><small>package.json runs bun test</small>");
+  const editing = settingsPage(view({ section: "memory", memory: { ...memory, editing: "you:Skip the summary" } }));
+  expect(editing).toContain('class="mem-edit" data-scope="you" data-text="Skip the summary" value="Skip the summary"');
+  expect(settingsPage(view({ section: "memory", memory: { data: null, editing: "", error: "" } }))).toContain("Reading your memory…");
 });

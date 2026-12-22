@@ -50,6 +50,7 @@ export async function fixture(
     app = createDaemonApp({
       databasePath: join(root, "data/state.sqlite"),
       authToken: token,
+      memoryHome: home,
       providerVision: options.vision,
       // Breakage signals never call the machine's own `gh` here. That command
       // can take seconds (it looks for a sign-in, then the network), longer

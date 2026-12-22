@@ -1373,9 +1373,6 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .st-note.foot { margin: 18px 16px 0; color: var(--t4); font-size: 12px; }
 
 /* Settings, pass 116 A: Overview first, then sections with pictures. */
-.ov-say { margin: 2px 0 20px; color: var(--t2); font-size: 15px; line-height: 25px; }
-.ov-link { padding: 0; color: var(--t1); font: inherit; text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 4px; }
-.ov-link:hover { text-decoration-color: var(--acc); }
 .ov-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--t4); font-size: 11.5px; }
 .ov-top > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .us-plan small { color: var(--t3); font-size: 12px; line-height: 17px; }
@@ -2945,17 +2942,6 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 .nt-when { align-self: flex-start; color: var(--t4); font-size: 11px; }
 
 /* Data and daemon: the daemon's state at the top, green while it runs. */
-.dm-card { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 16px; border-radius: 14px; background: color-mix(in srgb, #6cc68e 7%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, #6cc68e 28%, transparent); }
-.dm-card.off { background: color-mix(in srgb, #ef8a84 7%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, #ef8a84 30%, transparent); }
-.dm-pulse { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, #6cc68e 16%, transparent); }
-.dm-pulse i { width: 9px; height: 9px; border-radius: 50%; background: #6cc68e; box-shadow: 0 0 0 0 #6cc68e88; animation: dm-pulse 2.4s ease-out infinite; }
-.dm-card.off .dm-pulse { background: color-mix(in srgb, #ef8a84 16%, transparent); }
-.dm-card.off .dm-pulse i { background: #ef8a84; animation: none; }
-@keyframes dm-pulse { 70%, 100% { box-shadow: 0 0 0 8px #6cc68e00; } }
-@media (prefers-reduced-motion: reduce) { .dm-pulse i { animation: none; } }
-.dm-words { flex: 1; min-width: 0; line-height: 19px; }
-.dm-words b { display: block; color: var(--t1); font-size: 15px; font-weight: 600; }
-.dm-words small { display: block; color: var(--t3); font-size: 12.5px; }
 /* Customize's closing note starts on its rows' text, as Scheduled's starts on its field's. */
 #page[data-kind="customize"] .sp-hint { margin-inline: 10px; }
 /* A question under the chat sits on the answers' grid: its dot in the mark's column, its words, choices and foot on the text's line. */

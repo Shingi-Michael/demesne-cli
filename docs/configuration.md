@@ -50,7 +50,7 @@ A configured model needs a context capacity and output allowance, either explici
 
 ## Connect an OpenAI API key from the desktop
 
-Open **Settings › Accounts › API keys**. Choose **Add API key** beside **OpenAI or compatible endpoint** (or beside an already configured endpoint). Leave the base URL as `https://api.openai.com/v1` for OpenAI, or enter your provider’s API base URL. This is separate from ChatGPT plan sign-in.
+Open **Settings › Models and agents › API keys**. Choose **Add API key** beside **OpenAI or compatible endpoint** (or beside an already configured endpoint). Leave the base URL as `https://api.openai.com/v1` for OpenAI, or enter your provider’s API base URL. This is separate from ChatGPT plan sign-in.
 
 Enter the key in the password field and choose **Check key**. This sends it to that endpoint’s `/models` route; it does not send a chat. Select a model that supports streamed Chat Completions and tools, opt in to storing the key in your private local config (not encrypted), then choose **Save & connect**. New endpoints do not replace an existing primary provider. Choose the model in the model picker. **Remove saved key** removes the local copy, not the key issued by the provider.
 
@@ -82,7 +82,7 @@ HTTP is accepted on loopback. Other endpoints require HTTPS unless the exact Tai
 
 ## Codex provider
 
-[Sign in first](authentication.md#codex-your-codex-plan) under **Settings › Accounts**. The entry names only the plan route; its models are `codex/<slug>` from the live catalog:
+[Sign in first](authentication.md#codex-your-codex-plan) under **Settings › Models and agents**. The entry names only the plan route; its models are `codex/<slug>` from the live catalog:
 
 ```toml
 [provider]
@@ -97,7 +97,7 @@ Tokens come from `<data_dir>/auth/codex.json`, never from the config. A `url`, `
 
 ## ChatGPT provider
 
-[Sign in first](authentication.md#continue-with-chatgpt) under **Settings › Accounts**. Signing in writes an account-bound provider entry while preserving existing local providers. A typical entry has this shape; use the issued account ID from login rather than inventing one:
+[Sign in first](authentication.md#continue-with-chatgpt) under **Settings › Models and agents**. Signing in writes an account-bound provider entry while preserving existing local providers. A typical entry has this shape; use the issued account ID from login rather than inventing one:
 
 ```toml
 [additional_providers.chatgpt]
@@ -207,7 +207,7 @@ When [Heartbeat](heartbeat.md) runs on the machine, demesne joins it at startup.
 
 - `theme`: `auto`, `system`, `demesne`, `demesne-light`, `dracula`, `tokyo-night`, `tokyo-night-storm`, `nord`, `gruvbox-dark`, `catppuccin-mocha`, `catppuccin-latte`, `github-light`. `system` uses Demesne's own colours, or a palette file you point it at under **Settings › Appearance**. This supplies the initial palette. `/theme` persists a live selection in the daemon's `themes.json`; that selection takes precedence on subsequent launches. [`/themefy`](themes.md) creates custom palettes through an interview and adds them to the picker.
 - `[permissions] allow`: scoped rules such as `edit_file:src` or `run_command:git status`. Command rules match exact argv; a terminal ` *` explicitly permits additional arguments. Avoid broad execution grants.
-- `[notifications] enabled` and `minimum_duration_ms`, `[ui] intro` and `hyperlinks`, and `DEMESNE_NO_INTRO` and `DEMESNE_NO_HYPERLINKS` are still accepted but have no effect: they belonged to the removed terminal app. Desktop notifications are set per kind under **Settings › Notifications** and kept in the window, not in this file. Interface motion uses `prefers-reduced-motion` in the webview.
+- `[notifications] enabled` and `minimum_duration_ms`, `[ui] intro` and `hyperlinks`, and `DEMESNE_NO_INTRO` and `DEMESNE_NO_HYPERLINKS` are still accepted but have no effect: they belonged to the removed terminal app. Desktop notifications are set per kind under **Settings › General › Tell me when** and kept in the window, not in this file. Interface motion uses `prefers-reduced-motion` in the webview.
 
 ## Environment overrides
 
@@ -244,7 +244,7 @@ These are read outside the config file, by the daemon or the desktop app:
 
 ## Apply changes
 
-The daemon watches the user config file and, about a second after it changes, reloads providers and the theme without a restart (`POST /v1/daemon/reload` does the same on request). Some settings are read only when the daemon starts, such as `inference_slots` and the ones Settings marks with "applies when the daemon restarts"; use **Settings › Data and daemon › Restart**, which waits until nothing is working. `/model`, reasoning selection, and `/subagent` have runtime routes. Reopen the desktop window after replacing its build. [Troubleshooting](troubleshooting.md#rebuilds-and-running-processes) explains binary resolution and background-service caveats.
+The daemon watches the user config file and, about a second after it changes, reloads providers and the theme without a restart (`POST /v1/daemon/reload` does the same on request). Some settings are read only when the daemon starts, such as `inference_slots` and the ones Settings marks with "applies when the daemon restarts"; use **Settings › Chats and data › Restart**, which waits until nothing is working. `/model`, reasoning selection, and `/subagent` have runtime routes. Reopen the desktop window after replacing its build. [Troubleshooting](troubleshooting.md#rebuilds-and-running-processes) explains binary resolution and background-service caveats.
 
 ### Thinking controls for compatible providers
 

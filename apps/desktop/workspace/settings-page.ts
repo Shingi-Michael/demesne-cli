@@ -46,33 +46,19 @@ export interface SettingsInfo {
 
 export type SettingsSection = "overview" | "general" | "notifications" | "appearance" | "keys" | "archived" | "usage" | "permissions" | "models" | "agents" | "providers" | "connectors" | "browser" | "heartbeat" | "data" | "memory";
 const icon = (path: string) => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true">${path}</svg>`;
-/// Settings › the list: Overview, then the pages in four groups. A section
-/// that lives inside another page (Heartbeat, on Connections) keeps its id,
-/// which still opens that page (SETTINGS_HOME), so links and search keep working.
+/// Settings › the list: seven full pages in one plain list, no group labels
+/// (pass 292 A). A section that lives inside another page (Notifications on
+/// General, Agents on Models and agents…) keeps its id, which still opens that
+/// page (SETTINGS_HOME), so links and search keep working.
 export const SETTINGS_GROUPS: [string, [SettingsSection, string, string][]][] = [
   ["", [
-    ["overview", "Overview", '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>'],
-  ]],
-  ["Personal", [
     ["general", "General", '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'],
-    ["notifications", "Notifications", '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>'],
     ["appearance", "Appearance", '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z"/>'],
-    ["keys", "Keyboard shortcuts", '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>'],
-  ]],
-  ["How it works", [
-    ["providers", "Accounts", '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1-3.5 3.8-5 7-5s6 1.5 7 5"/>'],
-    ["agents", "Agents", '<circle cx="9" cy="9" r="3.5"/><circle cx="16.5" cy="10.5" r="2.5"/><path d="M3 19c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5M15 15.2c2.6-.3 4.8.9 5.5 3.3"/>'],
-    ["memory", "Memory", '<path d="M5.5 16.5c0-5.5 3.1-10 6.5-10s6.5 4.5 6.5 10"/><path d="M8.8 17.2c.8-3.4 1.9-5.9 3.2-5.9s2.4 2.5 3.2 5.9"/><circle cx="12" cy="18.8" r="1.5"/>'],
+    ["providers", "Models and agents", '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>'],
     ["permissions", "Permissions", '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/>'],
-  ]],
-  ["Integrations", [
+    ["memory", "Memory", '<path d="M5.5 16.5c0-5.5 3.1-10 6.5-10s6.5 4.5 6.5 10"/><path d="M8.8 17.2c.8-3.4 1.9-5.9 3.2-5.9s2.4 2.5 3.2 5.9"/><circle cx="12" cy="18.8" r="1.5"/>'],
     ["connectors", "Connections", '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>'],
-    ["browser", "Browser", '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z"/>'],
-  ]],
-  ["This computer", [
-    ["usage", "Usage", '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>'],
-    ["archived", "Chats", '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4 3v-3h-.5A2.5 2.5 0 0 1 4 14.5z"/>'],
-    ["data", "Data and daemon", '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'],
+    ["data", "Chats and data", '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'],
   ]],
 ];
 /// Each page's own colour (the Settings facelift): its light at the top of
@@ -82,7 +68,12 @@ export const PAGE_TONES: Record<SettingsSection, string> = {
   models: "#7eaef0", providers: "#71c994", agents: "#c9d2f5", permissions: "#e7b96a",
   connectors: "#a488ee", browser: "#9fb4c8", heartbeat: "#a488ee", usage: "#71c994", archived: "#7eaef0", data: "#9fb4c8", memory: "#c9ccd6",
 };
-export const SETTINGS_HOME: Partial<Record<SettingsSection, SettingsSection>> = { heartbeat: "connectors", models: "data" };
+export const SETTINGS_HOME: Partial<Record<SettingsSection, SettingsSection>> = {
+  overview: "general", notifications: "general", keys: "general",
+  agents: "providers",
+  browser: "connectors", heartbeat: "connectors",
+  usage: "data", archived: "data", models: "data",
+};
 /// The page a section is drawn on.
 export const settingsHome = (id: SettingsSection): SettingsSection => SETTINGS_HOME[id] ?? id;
 export const SETTINGS_ORDER = SETTINGS_GROUPS.flatMap(([, items]) => items.map(([id]) => id));
@@ -499,7 +490,7 @@ function browserPage(view: SettingsView): Page {
   const otherRows: SettingsRow[] = other.map((one) => one.state === "disk"
     ? { title: one.label, line: "Its sign-ins sit in a protected folder: turn on Full Disk Access for Demesne, then come back", control: link("open-link", "Open ↗", { url: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" }, " quiet"), keywords }
     : { title: one.label, line: "On Windows it locks its sign-ins to itself, so they can't be brought in", keywords });
-  groups.push({ name: "Sign-ins", rows: [sourceRow, ...otherRows] });
+  groups.push({ name: "Browser sign-ins", rows: [sourceRow, ...otherRows] });
   if (from) {
     const kept = new Set(data.kept.map((one) => one.site));
     // Email and money sites sit at the end, greyed: they show so you know why they never come in.
@@ -620,29 +611,32 @@ function sorted(out: Page[], view: SettingsView): Page[] {
       { name: "Theme", hidden: true, rows: theme },
     ];
   }
-  if (data) {
-    data.html = daemonCard(view);
-    // The card says it now; its rows stay for search.
-    for (const group of data.groups) if (group.name === "The daemon") group.hidden = true;
+  // General shows the shortcuts you use most; the rest unfold in place.
+  const keys = page("keys");
+  if (keys?.groups.length) {
+    const open = view.fold === "keys", total = keys.groups.reduce((sum, group) => sum + group.rows.length, 0);
+    keys.groups = keys.groups.map((group, i) => i === 0 ? { ...group, name: open ? `Shortcuts · ${group.name}` : "Shortcuts", rows: [...group.rows, ...(open ? [] : [{ title: `All ${total} shortcuts`, line: "On a tab, in the composer and while answering", control: link("settings-fold", "Show", { fold: "keys" }), keywords: "shortcut key keyboard all" }])] } : { ...group, hidden: !open });
+    if (open) keys.groups.at(-1)!.rows.push({ title: "Fewer shortcuts", control: link("settings-fold", "Fewer", { fold: "keys" }, " quiet") });
   }
+  const notifications = page("notifications");
+  if (notifications?.groups[0]) notifications.groups[0].hint = view.desktop ? "System notifications on Linux, macOS and Windows, while the app is out of focus." : "Banners come from the desktop app.";
   return out;
-}
-
-/// Data and daemon: whether the daemon runs, at the top, with its restart.
-function daemonCard(view: SettingsView): string {
-  const info = view.info, waiting = info?.restart.includes("app.update") ? "A newer daemon came with this app. It restarts by itself once nothing is working" : info?.restart.length ? "Settings you changed wait for a restart" : "";
-  const where = info ? info.server.replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
-  return `<div class="dm-card${view.online ? "" : " off"}"><span class="dm-pulse" aria-hidden="true"><i></i></span><span class="dm-words"><b>${view.online ? "The daemon is running" : "The daemon isn’t answering"}</b><small>${h(waiting || (view.online ? `It runs your chats, and keeps going when you close the window${where ? ` · ${where}` : ""}` : "Chats wait until it’s back"))}</small></span>${link("restart-daemon", "Restart")}</div>`;
 }
 
 /// A section kept inside another page joins it (SETTINGS_HOME); then the
 /// pages take the list's order and their final titles.
 const RENAME: Partial<Record<SettingsSection, { title: string; sub: string }>> = {
-  models: { title: "Models", sub: "Which model answers, and how far one turn may go." },
-  providers: { title: "Accounts", sub: "Where models come from: sign-ins, API keys and model servers on this computer." },
-  connectors: { title: "Connections", sub: "Things outside Demesne that it talks to: servers that add tools to every chat, and agents nearby that can message your chats." },
-  archived: { title: "Chats", sub: "Every conversation on this computer, and the ones you put away." },
-  data: { title: "Data and daemon", sub: "The background program that runs your chats, and where Demesne keeps things." },
+  general: { title: "General", sub: "Where Demesne opens, what it tells you, and the keys you use most." },
+  providers: { title: "Models and agents", sub: "Where answers come from: your sign-ins and keys, and the agent tools on this computer." },
+  connectors: { title: "Connections", sub: "Servers that add tools to every chat, the sign-ins the model's browser uses, and agents nearby." },
+  data: { title: "Chats and data", sub: "What you've used, your chats, and the program that runs them." },
+};
+/// The order of the groups on a page that others joined; a group not named
+/// here keeps its place after these.
+const GROUP_ORDER: Partial<Record<SettingsSection, string[]>> = {
+  general: ["Starting", "Tell me when", "While it works", "Updates"],
+  providers: ["Signed in", "API keys", "Sign in with your browser", "Configured providers", "Agents", "All agents", "Each agent", "Side work"],
+  data: ["Your plan", "Turns by model", "Your chats", "Archived", "The daemon", "Where it keeps things", "Pictures", "Limits for one turn"],
 };
 function merged(out: Page[]): Page[] {
   for (const [from, to] of Object.entries(SETTINGS_HOME) as [SettingsSection, SettingsSection][]) {
@@ -652,10 +646,15 @@ function merged(out: Page[]): Page[] {
     if (source.html) target.html = (target.html ?? "") + source.html;
     if (source.note && source.note !== target.note) target.note = target.note ? `${target.note} ${source.note}` : source.note;
   }
-  return SETTINGS_ORDER.map((id) => out.find((page) => page.id === id)!).filter(Boolean).map((page) => ({ ...page, ...RENAME[page.id] }));
+  const arranged = (page: Page): Page => {
+    const order = GROUP_ORDER[page.id];
+    if (!order) return page;
+    const rank = (group: Group) => { const at = order.indexOf(group.name); return at < 0 ? order.length : at; };
+    return { ...page, groups: page.groups.map((group, i) => ({ group, i })).sort((a, b) => rank(a.group) - rank(b.group) || a.i - b.i).map(({ group }) => group) };
+  };
+  return SETTINGS_ORDER.map((id) => out.find((page) => page.id === id)!).filter(Boolean).map((page) => arranged({ ...page, ...RENAME[page.id] }));
 }
 
-const ov = (id: SettingsSection) => `data-action="settings-section" data-args="${h(JSON.stringify({ id }))}"`;
 const pct = (value: number) => `${Math.round(value)}%`;
 /// A ring for one share, 0 to 100.
 const ring = (used: number, size = 30) => {
@@ -672,22 +671,14 @@ const resetAt = (at: string | null) => {
 };
 const planTitle = (plan: PlanLimits) => `${plan.provider[0]!.toUpperCase()}${plan.provider.slice(1)}${plan.plan ? ` ${plan.plan[0]!.toUpperCase()}${plan.plan.slice(1)}` : ""}`;
 const MODES = [["ask", "Ask", "Asks before edits and commands", ["read"]], ["edits", "Accept edits", "Edits freely, asks before commands", ["read", "edit"]], ["plan", "Plan", "Reads and proposes, changes nothing", ["read"]], ["auto", "Auto", "Does everything without asking", ["read", "edit", "run"]]] as const;
-const modeWords = (mode: SettingsView["permissions"]["mode"]) => mode === "edits" ? "edits freely and asks before commands" : mode === "plan" ? "only reads and proposes" : mode === "auto" ? "does everything without asking" : mode === "ask" ? "asks before edits and commands" : "lets each chat choose what it asks about";
 /// Turns a day over the window, all models together.
 const dailyTotal = (scores: ModelScore[]) => scores.reduce<number[]>((sum, score) => (score.daily ?? []).map((n, i) => n + (sum[i] ?? 0)), []);
 
-/// Settings › Overview: one sentence on how it's set up, what's worth a look, and what your plan has left.
+/// What needs you, at the top of General: restarts, failing connectors, a filling plan.
 function overview(view: SettingsView): string {
-  const info = view.info, own = view.plans.find((item) => item.provider === view.model.provider), plan = own ?? view.plans[0], mode = view.permissions.mode;
-  const linkTo = (id: SettingsSection, text: string) => `<button type="button" class="ov-link" ${ov(id)}>${h(text)}</button>`;
-  const source = own ? ` on your ${h(planTitle(own))} plan` : view.model.provider ? ` from ${h(view.model.provider)}` : "";
-  const sentence = `<p class="ov-say">Answers come from <button type="button" class="ov-link" data-action="overlay" data-args='{"name":"models"}'>${h(view.model.words || "your model")}</button>${source} and it ${linkTo("permissions", modeWords(mode))}.</p>`;
-
+  const info = view.info, own = view.plans.find((item) => item.provider === view.model.provider), plan = own ?? view.plans[0];
   const windows = plan ? planWindows(plan) : [];
   const fullest = windows.reduce<number>((top, item) => Math.max(top, item.window.usedPercent), 0);
-  // What your plan has left is the one thing no other page says at a glance.
-  const planCard = windows.length ? `<div class="st-head"><span>Your ${h(planTitle(plan!))} plan</span></div><div class="st-group"><div class="st-row"><div class="ov-rings">${windows.map(({ name, window }) => `<div>${ring(window.usedPercent)}<span><b>${pct(window.usedPercent)}</b><small>${h(windowWords(name))}</small></span></div>`).join("")}</div><div class="st-tx"><small>${h(resetAt(windows[0]!.window.resetsAt).replace(/^r/, "R"))}${resetAt(windows[0]!.window.resetsAt) ? "." : ""}</small></div></div></div>` : "";
-
   const looks: { icon: string; title: string; line: string; action: string }[] = [];
   if (info?.restart.includes("app.update")) looks.push({ icon: "↻", title: "A newer daemon came with this app", line: "It restarts by itself once nothing is working, or now", action: link("restart-daemon", "Restart") });
   else if (info?.restart.length) looks.push({ icon: "↻", title: "Settings you changed wait for a restart", line: info.restart.join(", "), action: link("restart-daemon", "Restart") });
@@ -700,7 +691,8 @@ function overview(view: SettingsView): string {
   const look = `<div class="st-head"><span>Worth a look</span></div><div class="st-group">${looks.length
     ? looks.map((item) => `<div class="st-row"><span class="ov-icon" aria-hidden="true">${h(item.icon)}</span><div class="st-tx"><b>${h(item.title)}</b><small>${words(item.line, [])}</small></div><div class="st-ctl">${item.action}</div></div>`).join("")
     : `<div class="st-row"><span class="ov-icon" aria-hidden="true">✓</span><div class="st-tx"><b>Nothing needs you</b><small>Restarts, failing connectors and a filling plan show here</small></div></div>`}</div>`;
-  return `${sentence}${look}${planCard}`;
+  // On General's top, and only when something needs you (pass 292 A).
+  return looks.length ? look : "";
 }
 
 /// Appearance: a small window drawn with the app's own colours, then the themes as cards.

@@ -1869,6 +1869,8 @@ export function publishesOutside(toolName: string, input: unknown): boolean {
   if (toolName === "heartbeat") return isRecord(input) && input.action === "approve";
   // ship pushes, opens pull requests and merges (ship.ts).
   if (toolName === "ship") return true;
+  // Trying a change on a database writes to it (then undoes it): it asks every time (database.ts).
+  if (toolName === "database") return isRecord(input) && input.action === "try";
   // A browser press the page said sends, buys or posts (pass 289).
   if (toolName === "browser") return isRecord(input) && confirmOf(input) !== "";
   if (toolName !== "run_command" || !isRecord(input) || !Array.isArray(input.argv)) return false;

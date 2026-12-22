@@ -168,6 +168,8 @@ function sessionRulesCover(rules: SessionRule[], toolName: string, input: unknow
   if (toolName === "computer") { const key = computerAppKey(input); return key !== null && toolRules.some((rule) => rule.pathPrefix === key); }
   // Its browser is granted per site.
   if (toolName === "browser") { const site = browserSiteKey(input); return site !== null && toolRules.some((rule) => rule.pathPrefix === ANY_SITE || siteCovers(rule.pathPrefix, site)); }
+  // Reading a database is granted per database; trying a change on one asks every time (database.ts).
+  if (toolName === "database") { const key = databaseKey(input); return key !== null && toolRules.some((rule) => rule.pathPrefix === key); }
   const paths = pathsOf(input);
   if (paths.length === 0) return true;
   return paths.every((path) => toolRules.some((rule) => pathMatchesRule(path, rule)));
@@ -197,6 +199,7 @@ function deriveRules(toolName: string, argsJson: string | undefined): SessionRul
   if (toolName === "open") { const key = openAppKey(input); return key ? [{ tool: toolName, pathPrefix: key }] : []; }
   if (toolName === "computer") { const key = computerAppKey(input); return key ? [{ tool: toolName, pathPrefix: key }] : []; }
   if (toolName === "browser") { const site = browserSiteKey(input); return site ? [{ tool: toolName, pathPrefix: site }] : []; }
+  if (toolName === "database") { const key = databaseKey(input); return key ? [{ tool: toolName, pathPrefix: key }] : []; }
   const paths = pathsOf(input);
   if (paths.length === 0) return [{ tool: toolName, pathPrefix: "" }];
   return paths.map((path) => {
@@ -204,6 +207,12 @@ function deriveRules(toolName: string, argsJson: string | undefined): SessionRul
     segments.pop();
     return { tool: toolName, pathPrefix: segments.join("/") };
   });
+}
+
+/// What reading a database is granted by: the database's name. A try has none, so it always asks.
+function databaseKey(input: unknown): string | null {
+  if (!isRecord(input) || input.action === "try") return null;
+  return `database:${typeof input.database === "string" ? input.database.trim() : ""}`;
 }
 
 /// A command's argv and working directory, normalized so `./`, `.` and an

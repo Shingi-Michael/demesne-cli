@@ -564,8 +564,10 @@ static class Apps {
     var theirs = front != IntPtr.Zero ? Native.Thread(front) : 0;
     var attached = theirs != 0 && theirs != mine && Native.AttachThreadInput(mine, theirs, true);
     try {
-      // A lone Alt press, marked as Demesne's, lifts the foreground lock.
-      Input.Keys(new[] { Input.Key(0x12, false), Input.Key(0x12, true) });
+      // Windows lets the process that sent the last input take the front.
+      // A press of an unassigned key (0xE8), marked as Demesne's, counts
+      // without doing anything; a lone Alt would show apps' key tips.
+      Input.Keys(new[] { Input.Key(0xE8, false), Input.Key(0xE8, true) });
       Native.BringWindowToTop(h);
       Native.SetForegroundWindow(h);
     } finally { if (attached) Native.AttachThreadInput(mine, theirs, false); }

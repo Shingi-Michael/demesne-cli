@@ -26,7 +26,7 @@ import { browserAddress, BrowserHandovers, browserProfile, BrowserReplays, brows
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
-import { COMPUTER, computerTool, macComputer, type ComputerDriver } from "./computer.ts";
+import { COMPUTER, computerTool, macComputer, windowsComputer, type ComputerDriver } from "./computer.ts";
 import { ComputerBridge } from "./computer-bridge.ts";
 import { AskLimits, askOnce } from "./foundry-ask.ts";
 import {
@@ -454,8 +454,9 @@ export function createDaemonApp(options: {
   if (browser && browser.frame && outsideSignins) browser.onOutside = (chat, site) => outsideSignins.start(chat, site, browserProfile(store.getSession(chat)?.workspace?.root));
   // Open it behind Demesne, and show it on the right (pass 210 A).
   if (options.openShow !== false) { tools.register(openTool()); tools.register(showTool(pageLook)); }
-  // Using an app on the Mac (pass 283): asked per app, Esc stops the turn.
-  const computer = options.computer === false ? null : options.computer ?? (process.platform === "darwin" && options.openShow !== false ? macComputer() : null);
+  // Using an app on the Mac or a Windows PC (pass 283): asked per app, Esc stops the turn.
+  const computer = options.computer === false ? null : options.computer ?? (options.openShow === false ? null
+    : process.platform === "darwin" ? macComputer() : process.platform === "win32" ? windowsComputer() : null);
   if (computer) tools.register(computerTool(computer, {
     turnActive: (turnId) => activeControllers.has(turnId),
     stopTurn: (turnId) => {

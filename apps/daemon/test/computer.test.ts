@@ -198,3 +198,26 @@ test("a locked Mac says so instead of no window", async () => {
   const tool = computerTool(fakeMac().driver, options);
   await expect(run(tool, { app: "Locked", action: "look" })).rejects.toThrow("the Mac is locked");
 });
+
+test("on Windows the tool speaks of a PC, Ctrl and the Start menu", async () => {
+  const pc = fakeMac();
+  const tool = computerTool({ ...pc.driver, system: "windows" }, options);
+  expect(tool.definition.description).toContain("person's PC");
+  expect(tool.definition.description).toContain("ctrl+b");
+  expect(tool.definition.description).not.toContain("cmd+");
+  expect(JSON.stringify(tool.definition.inputSchema)).toContain("Start menu");
+  const mac = computerTool(fakeMac().driver, options);
+  expect(mac.definition.description).toContain("person's Mac");
+  expect(mac.definition.description).toContain("cmd+b");
+  await expect(run(tool, { app: "Locked", action: "look" })).rejects.toThrow("unlock their PC");
+});
+
+test("Windows apps are sorted like Mac ones", () => {
+  expect(appKind("Microsoft Edge")).toBe("look");
+  expect(appKind("Windows Terminal")).toBe("click");
+  expect(appKind("PowerShell")).toBe("click");
+  expect(appKind("KeePass")).toBe("never");
+  expect(appKind("Credential Manager")).toBe("never");
+  expect(appKind("Notepad")).toBe("full");
+  expect(computerTool(fakeMac().driver, options).permission({ app: "File Explorer", action: "look" })?.summary).toBe("Use File Explorer on your computer · File Explorer can open, move or delete any file");
+});

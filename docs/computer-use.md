@@ -1,6 +1,6 @@
 # Computer use
 
-Demesne can use an app on your Mac the way you would: look at its window, press its buttons, type, press keys, scroll and drag. The model gets one tool, `computer`, and uses it only when nothing more precise (files, commands, the model's browser, a connector) can do the job.
+Demesne can use an app on your Mac or Windows PC the way you would: look at its window, press its buttons, type, press keys, scroll and drag. The model gets one tool, `computer`, and uses it only when nothing more precise (files, commands, the model's browser, a connector) can do the job.
 
 ## How it works
 
@@ -16,6 +16,19 @@ Demesne can use an app on your Mac the way you would: look at its window, press 
 - **Seeing from behind.** The picture is of the app's window by its number (`screencapture -l`), so it shows the app even when other windows cover it. The arrow and the edge are never in it.
 - **In front, when needed.** A few apps ignore events they didn't get from the system. If an action changes nothing, the model repeats it with `in_front`, which brings the app forward and borrows your real pointer and keyboard for that one action. Afterwards the app you were in comes back to the front and your pointer returns to where it was.
 - **The helper.** One small Swift program (`packages/screen/src/hands.ts`) is compiled the first time and stays running while a chat holds the computer. The daemon sends it one JSON command per line.
+
+## On Windows
+
+The same tool, the same asks and the same commands work on a Windows PC. A small C# program (`packages/screen/src/hands-windows.ts`) answers the same JSON lines as the Mac's Swift helper. It is compiled once, the first time, with the `csc.exe` that the .NET Framework puts in every Windows 10 and 11, so nothing has to be installed and there are no permissions to grant.
+
+- **Seeing.** The outline comes from [UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/entry-uiauto-win32), read in one pass with a cache request. The picture is the window drawn by [`PrintWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow), which works behind other windows. Windows works in real pixels, so the picture is only scaled down for very large windows.
+- **Apps by name.** An app is found by its process name, its description or its product name (WINWORD, Microsoft Word or Word). Store apps like Calculator live inside an ApplicationFrameHost window and are found by the app inside it. `open` starts an app from its Start menu shortcut, then from the apps folder (`shell:AppsFolder`, for Store apps), then by the name Windows knows (`notepad`). A new app takes the front when it starts, so Demesne hands the front back to the app you were in.
+- **Acting from behind.** A control in the outline acts through its UI Automation pattern: buttons are invoked, checkboxes toggled, list items selected, menus expanded. A click on a point asks the part under it to do the same, puts a text cursor there through the text pattern, or else posts the click straight to the app's window as a message, so your pointer never moves. Typing posts characters to the focused control and checks that its text changed. Scrolling uses the scroll pattern or a posted wheel.
+- **Shortcuts.** Apps read Ctrl, Alt and Win from the real keyboard, so a shortcut can't be sent to an app behind. Ctrl+A in a text control selects its text through UI Automation; other shortcuts bring the app forward for just that key press and then give your app and pointer back. Escape and Return in a dialog press its Cancel or OK button. `cmd` in a shortcut means Ctrl on Windows.
+- **Dialogs.** A window that is blocked by its own dialog (Save As, a message box) is looked at through the dialog, like a sheet on the Mac.
+- **The sign.** The soft grey edge breathes around every screen, and a grey dot sits in the notification area naming the app, with Esc to stop. A click on the dot stops too. The edge and Demesne's own pointer are left out of every picture ([`WDA_EXCLUDEFROMCAPTURE`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity), Windows 10 2004 and later). Esc is caught with a low-level keyboard hook and swallowed.
+- **Never touched.** Windows keeps an app that runs as administrator out of reach of apps that don't ([UIPI](https://learn.microsoft.com/en-us/windows/win32/winmsg/about-messages-and-message-queues#user-interface-privilege-isolation)), and Demesne says so instead of trying. Sign-in and UAC prompts sit on a secure desktop it can't see. A locked PC is reported as locked.
+- **Check on a PC:** `bun scripts/check-computer-windows.ts` drives Notepad and Calculator from behind and saves the pictures it took.
 
 ## Safety
 
@@ -40,7 +53,8 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 
 ## Not yet
 
-- Windows (UI Automation and `SendInput`) and Linux.
+- Linux.
+- Windows apps that draw everything themselves (games, some Electron and Chromium apps) share little through UI Automation, and some ignore posted clicks: those work with `in_front`.
 
 ## Read more
 
@@ -58,6 +72,16 @@ The first time, macOS asks you to allow Demesne under **System Settings › Priv
 - [Apple: kAXSelectedTextAttribute](https://developer.apple.com/documentation/applicationservices/kaxselectedtextattribute): how text goes into a field without key presses
 - [Codex background computer use](https://learn.chatgpt.com/docs/computer-use): the same idea, apps used while you keep working
 - [Apple: CGEvent taps](https://developer.apple.com/documentation/coregraphics/1454426-cgeventtapcreate): how Esc is caught everywhere
+- [Microsoft: UI Automation overview](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-overview): the tree of controls and patterns Windows shares with assistive tools
+- [Microsoft: UI Automation control patterns](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-control-patterns-overview): Invoke, Toggle, SelectionItem, Text, Scroll, how a control acts without a click
+- [Microsoft: caching in UI Automation clients](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/caching-in-ui-automation-clients): reading a whole window's controls in one call
+- [Microsoft: SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput): real mouse and key input, used only in front
+- [Microsoft: PostMessage](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew) and [keyboard input messages](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-keyboard-input): how clicks and keys reach a window that isn't in front
+- [Raymond Chen: you can't simulate keyboard input with PostMessage](https://devblogs.microsoft.com/oldnewthing/20050530-11/?p=35513): why shortcuts borrow the front
+- [Microsoft: SetForegroundWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow): the rules for which app may take the front
+- [Microsoft: low-level keyboard hook](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc): Esc anywhere
+- [Microsoft: layered windows](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#layered-windows): the see-through edge and pointer
+- [Microsoft: Store app IDs and shell:AppsFolder](https://learn.microsoft.com/en-us/windows/configuration/store/find-aumid): starting Store apps by name
 - [MCP: Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): how Claude Code talks to the bridge
 - [Claude Code: MCP](https://code.claude.com/docs/en/mcp): `--mcp-config` and remote HTTP servers
 - [Codex: MCP](https://learn.chatgpt.com/docs/extend/mcp?set=cli): `mcp_servers` and tool approval modes

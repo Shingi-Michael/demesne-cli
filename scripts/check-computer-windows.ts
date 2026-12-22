@@ -7,8 +7,11 @@
 ///   bun scripts/check-computer-windows.ts [--keep]
 ///
 /// Needs only bun: the helper is compiled with the .NET Framework's csc.exe.
-/// It types into a new Notepad window and leaves it open with --keep;
-/// otherwise it closes what it opened without saving.
+/// Notepad on Windows 11 opens files as tabs in a window you may already
+/// have, so the check opens its own scratch file (a new tab) and only types
+/// into that tab; at the end it saves the scratch file and closes just that
+/// tab (left open with --keep). Calculator is closed.
+import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,9 +52,18 @@ console.log(`Pictures: ${out}`);
 await step("access", { do: "access", ask: true });
 await step("sign on (edge, tray dot, Esc)", { do: "sign", on: true, app: "Notepad" });
 
-// Notepad: open behind, type from behind, select, select all.
-await step("open Notepad behind", { do: "open", app: "Notepad" });
+// Notepad: its own scratch file (a tab of its own), typed into from behind.
+const scratch = join(out, "demesne-check.txt");
+await writeFile(scratch, "");
+spawn("notepad.exe", [scratch], { detached: true, stdio: "ignore" }).unref();
+await new Promise((done) => setTimeout(done, 2_500));
 let look = await step("look at Notepad", { do: "look", app: "Notepad" });
+if (!String(look.title ?? "").includes("demesne-check")) {
+  console.log(`FAIL Notepad's front tab is "${look.title}", not the scratch file; stopping before typing into someone's document.`);
+  await hands.call({ do: "sign", on: false }).catch(() => {});
+  hands.close();
+  process.exit(1);
+}
 await picture("notepad-1", look);
 const area = number(look, /text (area|field)/);
 if (area) await step(`focus the text [${area}]`, { do: "focus", app: "Notepad", element: area });
@@ -85,18 +97,18 @@ const screen = await step("screen", { do: "screen", display: 1 });
 if (Array.isArray(screen.windows)) console.log(`     windows: ${(screen.windows as { app: string; title: string }[]).slice(0, 12).map((w) => `${w.app} "${w.title}"`).join(" | ")}`);
 try { const shot = await hands.picture({ display: 1 }); await writeFile(join(out, "screen.png"), shot.png); console.log(`     picture screen: ${shot.width}x${shot.height} (the grey edge and pointer must NOT be in it)`); } catch (error) { failures++; console.log(`FAIL screen picture: ${(error as Error).message}`); }
 
-// In front, borrowing the real keyboard for one shortcut, then giving it back.
-await step("key ctrl+n in front (borrowed)", { do: "key", app: "Notepad", keys: "ctrl+n", front: true });
+// A shortcut from behind borrows the front for one key press: save the scratch file.
+look = await step("look at Notepad", { do: "look", app: "Notepad" });
+if (String(look.title ?? "").includes("demesne-check")) await step("key ctrl+s (borrowed)", { do: "key", app: "Notepad", keys: "ctrl+s" });
 
 console.log("Press Esc within 6 seconds to check that it stops (optional).");
 await new Promise((done) => setTimeout(done, 6_000));
 await step("sign off", { do: "sign", on: false });
 if (!keep) {
-  for (const app of ["Notepad", "Calculator"]) await step(`close ${app}`, { do: "key", app, keys: "alt+f4", front: true }).catch(() => {});
-  // Notepad asks to save: answer Don't save.
-  const asked = await hands.call({ do: "look", app: "Notepad" }).catch(() => ({}) as Record<string, unknown>);
-  const dont = number(asked as Record<string, unknown>, /button "Don.t save"/i);
-  if (dont) await step("Don't save", { do: "press", app: "Notepad", element: dont });
+  // Only the scratch tab is closed (it was just saved), never the window.
+  look = await step("look at Notepad", { do: "look", app: "Notepad" });
+  if (String(look.title ?? "").includes("demesne-check") && !String(look.title).startsWith("*")) await step("close the scratch tab", { do: "key", app: "Notepad", keys: "ctrl+w" });
+  await step("close Calculator", { do: "key", app: "Calculator", keys: "alt+f4", front: true });
 }
 hands.close();
 console.log(failures ? `${failures} step(s) failed.` : "All steps passed.");

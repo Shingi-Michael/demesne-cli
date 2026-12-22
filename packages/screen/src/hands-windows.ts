@@ -478,7 +478,9 @@ static class Apps {
     var all = Names(pid);
     if (all.Length == 0) return "";
     if (all[0].Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return Native.Title(h);
-    return all.Length > 1 ? all[1] : all[0];
+    var name = all.Length > 1 ? all[1] : all[0];
+    // Some apps describe themselves by their file name (Notepad.exe).
+    return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name;
   }
 
   /// The process of a Store app hosted in an ApplicationFrameHost window.
@@ -1003,7 +1005,15 @@ static class Commands {
     if (window != IntPtr.Zero) {
       if (front) Apps.Activate(window);
       // A newly started app takes the front; Demesne works behind, so give it back.
-      else if (started && before != IntPtr.Zero && Native.GetForegroundWindow() != before) { Thread.Sleep(300); Apps.Activate(before); }
+      // Some apps (Calculator) activate themselves again a moment later, so watch for a second and a half.
+      else if (started && before != IntPtr.Zero) {
+        var settled = DateTime.Now.AddMilliseconds(1500);
+        while (DateTime.Now < settled) {
+          var taken = Native.GetForegroundWindow();
+          if (taken == window || (taken != before && taken != IntPtr.Zero && Native.Pid(taken) == Native.Pid(window))) Apps.Activate(before);
+          Thread.Sleep(150);
+        }
+      }
     }
     var now = Native.GetForegroundWindow();
     return Reply("started", started, "window", window != IntPtr.Zero, "app", window != IntPtr.Zero ? Apps.Display(window) : name,

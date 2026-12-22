@@ -28,6 +28,7 @@ These guides describe the current implementation. They were last audited on **20
 | [GitHub tools](github-tools.md) | Following a chat's pull request through `gh` |
 | [The plan checklist](checklist.md) | `update_plan` and the checklist ribbon |
 | [The model's own browser](browser.md) | The `browser` tool, its window, sign-ins |
+| [Live state](live-state.md) | What the app holds: components and stores in the browser, the project's database, production errors |
 | [Threads](threads.md) | An orchestrator chat and the threads it splits a job into, side by side |
 | [Questions and interviews](questions.md) | Typed composer answers, adaptive follow-ups, saved drafts, pause and recovery |
 | [Themefy and themes](themes.md) | LLM color interviews, instant palettes, saved themes, contrast validation and undo |

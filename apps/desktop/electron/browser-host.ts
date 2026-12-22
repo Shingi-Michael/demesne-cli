@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { PAGE_MARKS, Shields } from "./adblock.ts";
+import { APP_STATE_RUNTIME } from "./app-state.ts";
 import { BROWSER_RUNTIME, OUTLINE_MAX_LINES, PAGE_TEXT_CHARS } from "./browser-runtime.ts";
 import { wentTo } from "./foundry-look.ts";
 import { changed, TRY_RUNTIME, TRY_WIDTHS, type Fingerprint } from "./foundry-try.ts";
@@ -835,6 +836,20 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       if (!seen.found) return page(false, { ok: false, did: `${command.ref} is no longer on the page; read it again` });
       const { found: _found, ...rest } = seen;
       return page(false, { inspected: rest });
+    }
+    // Live app state: the components behind the page, their props, state and stores (app-state.ts).
+    if (action === "state") {
+      if (!tab.local) return { error: "App state is read only on this computer's own pages." };
+      await loaded();
+      await js(APP_STATE_RUNTIME).catch(() => {});
+      const options = JSON.stringify({ component: typeof command.component === "string" ? command.component : undefined, depth: command.depth, max: command.max });
+      const ref = command.ref === undefined ? "null" : String(Number(command.ref));
+      type Read = { found: boolean; said?: string } & Record<string, unknown>;
+      const read = await js<Read>(`(() => { const o = ${options}; if (${ref} !== null) { o.el = window.__demesneBrowser.element(${ref}); if (!o.el) return { found: false, said: "${Number(command.ref) || 0} is no longer on the page; read it again" }; } return window.__demesneState.read(o); })()`)
+        .catch((error: unknown): Read => ({ found: false, said: `the page could not be read: ${error instanceof Error ? error.message : String(error)}` }));
+      if (!read.found) return page(false, { ok: false, did: read.said });
+      const { found: _found, ...rest } = read;
+      return page(false, { app_state: rest });
     }
     // A project file into the page's file field: set on the field, as a person choosing it would.
     if (action === "upload") {

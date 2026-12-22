@@ -223,6 +223,8 @@ export const BROWSER_RUNTIME = String.raw`(() => {
     const form = el.form || el.closest("form"), submits = el.tagName === "INPUT" ? el.type !== "button" : el.tagName === "BUTTON" && el.type === "submit";
     return submits && sending(form) ? words(el) || "Send the form" : "";
   }
-  window.__demesneBrowser = { outline, locate, text, markFile, inspect, choose, option, extract, risky, dialogs: () => dialogs.splice(0) };
+  window.__demesneBrowser = { outline, locate, text, markFile, inspect, choose, option, extract, risky, dialogs: () => dialogs.splice(0),
+    // The element behind a number, for app-state.ts.
+    element: (n) => { const el = byNumber.get(Number(n))?.deref(); return el && el.isConnected ? el : null; } };
   return true;
 })()`;

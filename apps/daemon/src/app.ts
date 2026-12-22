@@ -18,6 +18,8 @@ import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
 import { githubTools } from "./github.ts";
 import { shipTool } from "./ship.ts";
+import { databaseTool } from "./database.ts";
+import { productionTool } from "./production.ts";
 import { foundryEditTool, foundryReadTool, searchFoundry, foundrySaveTool, foundryTryTool } from "./foundry.ts";
 import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
@@ -407,6 +409,10 @@ export function createDaemonApp(options: {
     const root = context.sessionId ? store.getSession(context.sessionId)?.workspace?.root : undefined;
     try { return root && workspaceTrust.isTrusted(canonicalWorkspace(root)) ? canonicalWorkspace(root) : null; } catch { return null; }
   }));
+  // The project's own database, read-only; a change tried and undone (database.ts).
+  tools.register(databaseTool());
+  // What real people hit in production: Sentry issues and Vercel logs, through their own set-up (production.ts).
+  tools.register(productionTool());
   // Run some tests, get back only the failures.
   tools.register(runTestsTool());
   // The plan checklist the chat shows as a ribbon on a turn of several steps.

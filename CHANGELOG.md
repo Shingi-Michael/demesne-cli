@@ -20,6 +20,8 @@ Everything from after 0.1.0 up to v0.10.26 (the 0.2 to 0.10 lines, 2026-10-08 to
 
 ### Added
 
+- The model sees live state ([docs](docs/live-state.md)). The browser's `state` action reads a running React or Vue app's components, props, hooks and stores (Redux, TanStack Query, Pinia). The `database` tool reads the project's SQLite or Postgres database read-only (schema, a query, a plan) and tries a migration where it is undone, saying what it would change. The `production` tool brings Sentry issues with mapped stack traces and Vercel runtime logs into the chat, through the project's own Sentry and Vercel set-up.
+
 - Computer use on the Mac (#747, #749, #751, #752, #763). A chat can use the Mac's apps with the computer tool: it has its own glass pointer, a soft edge around the screen and a sign in the menu bar while it works, and it asks per app. It opens and switches apps, sees the whole screen, other windows and sheets, says when the Mac is locked, and can select and style the text it types. Claude Code, Codex and Antigravity chats get the same tool through a local bridge. See [docs/computer-use.md](docs/computer-use.md).
 - Claude and Gemini in the model picker, on your plans through Claude Code and Antigravity (pass 281, #737). Claude and Gemini by API key offer every model the key can use, each with its own name and limits.
 - OpenAI-compatible API key connections in Accounts (#736).

@@ -2478,6 +2478,41 @@ button:disabled {
 .ho-card .ho-actions .ico { width: 13px; height: 13px; }
 .ho-card.discarded, .ho-card.failed { opacity: 0.8; }
 
+/* A race (pass 290 A): one row per agent tool, then the tests, size and
+   time of each, Kept on the pick and one line on why. Greys; colour only
+   on the pass and fail marks. */
+.ho-card.rc .rc-faces { display: inline-flex; }
+.ho-card.rc .rc-faces .step-face { width: 18px; height: 18px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px var(--surface); }
+.ho-card.rc .rc-faces .step-face + .step-face { margin-left: -6px; }
+.ho-card.rc .rc-faces .step-face svg, .ho-card.rc .rc-row .step-face svg { width: 100%; height: 100%; display: block; }
+.ho-card.rc .rc-rows { border-top: 1px solid var(--rule); display: flex; flex-direction: column; }
+.ho-card.rc .rc-row {
+  all: unset;
+  display: grid;
+  grid-template-columns: 18px 96px minmax(0, 1fr) 70px 54px 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.ho-card.rc .rc-row .step-face { width: 18px; height: 18px; border-radius: 50%; overflow: hidden; }
+.ho-card.rc .rc-row b { font-weight: 500; color: var(--strong); }
+.ho-card.rc .rc-row .now { grid-column: 3 / 7; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ho-card.rc .rc-row .n, .ho-card.rc .rc-row .t { text-align: right; font-variant-numeric: tabular-nums; }
+.ho-card.rc .rc-row .t { color: var(--muted); }
+.ho-card.rc .rc-row .ok { color: var(--citron, #3f9e68); }
+.ho-card.rc .rc-row .bad { color: var(--signal); }
+.ho-card.rc .rc-row .muted { color: var(--muted); }
+.ho-card.rc .rc-row.pick { cursor: pointer; }
+.ho-card.rc .rc-row.pick:hover { background: color-mix(in srgb, var(--paper) 3%, transparent); }
+.ho-card.rc .rc-row.win { background: color-mix(in srgb, var(--paper) 5%, transparent); }
+.ho-card.rc .rc-row .kept { justify-self: end; font-size: 11px; line-height: 17px; padding: 0 8px; border-radius: 99px; background: color-mix(in srgb, var(--paper) 10%, transparent); color: var(--strong); }
+.ho-card.rc .rc-why { padding: 7px 12px; border-top: 1px solid var(--rule); color: var(--secondary); font-size: 12px; line-height: 17px; }
+.ho-card.rc .rc-why b { font-weight: 500; color: var(--strong); }
+.ho-card.rc .rc-why code { color: var(--strong); }
+.ho-card.rc .rc-hint { margin-left: auto; align-self: center; color: var(--muted); font-size: 11.5px; }
+
 .edit-retries .retry-note {
   margin: 3px 0 6px 24px;
   color: var(--muted);

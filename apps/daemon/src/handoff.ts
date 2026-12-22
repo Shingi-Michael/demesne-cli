@@ -313,7 +313,8 @@ export function handoffDefinition(available: readonly AgentId[]) {
       + "Nothing reaches the person's files: a change card shows the files and diff, and they bring it in, ask for changes, or discard it. "
       + "Use it when the person asks for an agent to do it, or for a change that needs reading and editing many files you haven't seen. Make the edit yourself when it's small or you already have the files in view. "
       + "The agent sees nothing of this conversation: put the whole task in prompt (what to change, where, how to check it). "
-      + "The result has its report and the diff: review them for the person. To revise a hand-off, call again with continue set to its id and the person's note.",
+      + "The result has its report and the diff: review them for the person. To revise a hand-off, call again with continue set to its id and the person's note."
+      + (available.length > 1 ? " When the person asks to race it (\"race the agents\", \"/race\", \"best of\"), set race: every agent makes the same change in its own copy, Demesne runs the project's tests on each and keeps the best." : ""),
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -323,12 +324,13 @@ export function handoffDefinition(available: readonly AgentId[]) {
         prompt: { type: "string", minLength: 1, maxLength: 16_000, description: "The complete task, or with continue, what to change about the last attempt." },
         agent: { type: "string", enum: [...available], description: "Optional: the agent to use when the person names one. Omit it to let Auto pick." },
         continue: { type: "string", maxLength: 40, description: "Optional: the id of an earlier hand-off of this chat to send back with changes (the same agent, its session and copy)." },
+        ...(available.length > 1 ? { race: { type: "boolean", description: "Optional: race it. Every agent tool makes the same change at once; the tests run on each and the best is kept. Only when the person asks for a race. Not with agent or continue." } } : {}),
       },
     },
   };
 }
 
-export function parseHandoffInput(input: unknown): { description: string; prompt: string; agent?: AgentId; again?: string } {
+export function parseHandoffInput(input: unknown): { description: string; prompt: string; agent?: AgentId; again?: string; race?: boolean } {
   const value = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
   const description = typeof value.description === "string" ? value.description.trim() : "";
   const prompt = typeof value.prompt === "string" ? value.prompt.trim() : "";
@@ -337,5 +339,7 @@ export function parseHandoffInput(input: unknown): { description: string; prompt
   const agent = (["claude", "codex", "gemini"] as const).find((id) => id === value.agent);
   if (value.agent !== undefined && !agent) throw new Error("agent must be claude, codex or gemini");
   const again = typeof value.continue === "string" && value.continue.trim() ? value.continue.trim() : undefined;
-  return { description, prompt, ...(agent ? { agent } : {}), ...(again ? { again } : {}) };
+  const race = value.race === true;
+  if (race && (agent || again)) throw new Error("race runs every agent on a new change: leave out agent and continue");
+  return { description, prompt, ...(agent ? { agent } : {}), ...(again ? { again } : {}), ...(race ? { race } : {}) };
 }

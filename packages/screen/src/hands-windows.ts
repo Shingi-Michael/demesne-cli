@@ -512,7 +512,11 @@ static class Apps {
   /// on another desktop, not tiny.
   public static bool Usable(IntPtr h, bool minimisedToo) {
     if (!Native.IsWindowVisible(h) || Native.Cloaked(h)) return false;
-    if ((Native.ExStyle(h) & Native.WS_EX_TOOLWINDOW) != 0 && Native.GetWindow(h, Native.GW_OWNER) == IntPtr.Zero) return false;
+    // Tool windows are palettes and the popup hosts newer apps use for
+    // tooltips and menus (Notepad's PopupHost); a dialog in front of its
+    // owner is found through the owner instead.
+    if ((Native.ExStyle(h) & Native.WS_EX_TOOLWINDOW) != 0) return false;
+    if (Native.Title(h) == "PopupHost") return false;
     if (Native.IsIconic(h)) return minimisedToo;
     var f = Native.Frame(h);
     return f.Width >= 40 && f.Height >= 40;
@@ -526,7 +530,9 @@ static class Apps {
     return list;
   }
 
+  /// The app's main window in front: an owned dialog is reached through its owner.
   public static IntPtr Front(string app) {
+    foreach (var h in Windows(app)) if (!Native.IsIconic(h) && Native.GetWindow(h, Native.GW_OWNER) == IntPtr.Zero) return h;
     foreach (var h in Windows(app)) if (!Native.IsIconic(h)) return h;
     var all = Windows(app);
     return all.Count > 0 ? all[0] : IntPtr.Zero;
@@ -813,9 +819,28 @@ static class Commands {
     } finally { Native.CloseDesktop(desk); }
   }
 
+  static readonly HashSet<string> BEHIND = new HashSet<string> { "look", "press", "focus", "click", "move", "drag", "scroll", "type", "select", "key" };
+
   public static Dictionary<string, object> Handle(Dictionary<string, object> c) {
     var action = Str(c, "do") ?? "";
     if (action != "access" && action != "sign" && Locked()) throw new Fail("LOCKED: the PC is locked, so nothing on it can be seen or used; ask the person to unlock it");
+    if (!BEHIND.Contains(action) || Bool(c, "front")) return Run(action, c);
+    // Some apps come forward when one of their controls is used (Calculator
+    // does on Invoke). Work meant to happen behind gives the front back.
+    var before = Native.GetForegroundWindow();
+    var reply = Run(action, c);
+    object borrowed;
+    if (reply.TryGetValue("borrowed", out borrowed) || before == IntPtr.Zero) return reply;
+    var app = Str(c, "app") ?? "";
+    for (var i = 0; i < 4; i++) {
+      var now = Native.GetForegroundWindow();
+      if (now != before && now != IntPtr.Zero && Apps.Matches(now, app)) { Apps.Activate(before); reply["front"] = false; }
+      if (i < 3) Thread.Sleep(60);
+    }
+    return reply;
+  }
+
+  static Dictionary<string, object> Run(string action, Dictionary<string, object> c) {
     switch (action) {
       case "access": return Reply("screen", true, "accessibility", true);
       case "sign":

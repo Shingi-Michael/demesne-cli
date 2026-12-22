@@ -73,7 +73,7 @@ export class ComputerBridge {
       case "initialize": {
         const asked = typeof message.params?.protocolVersion === "string" ? message.params.protocolVersion : MCP_PROTOCOL_VERSION;
         return ok(id, { protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "demesne", version: "1" },
-          instructions: "Demesne's computer tool: use an app on this Mac. Demesne asks the person before each new app, and Esc stops it." });
+          instructions: "Demesne's computer tool: use an app on this computer. Demesne asks the person before each new app, and Esc stops it." });
       }
       case "ping": return ok(id, {});
       case "tools/list": {

@@ -320,7 +320,7 @@ export const HANDOFF_CHECKS: readonly string[] = [
 /// What one line of a tool's output means for the turn.
 export interface AgentLine { session?: string; step?: string; said?: string; answer?: string; error?: string }
 
-function short(text: string, max = 80): string {
+export function short(text: string, max = 80): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
@@ -485,7 +485,7 @@ export function agentPrompt(messages: ProviderMessage[], withTranscript: boolean
   return transcript ? `Earlier in this chat:\n\n${transcript.trim()}\n\nNow:\n${asked}` : asked;
 }
 
-async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffered = "";
   for await (const chunk of stream) {
@@ -500,7 +500,7 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
   if (buffered.trim()) yield buffered.trim();
 }
 
-async function tail(stream: ReadableStream<Uint8Array>): Promise<string> {
+export async function tail(stream: ReadableStream<Uint8Array>): Promise<string> {
   try { return (await new Response(stream).text()).trim().slice(-600); } catch { return ""; }
 }
 

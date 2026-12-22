@@ -9,6 +9,8 @@ They show when the tool is installed on this machine and Settings › Agents all
 
 Model ids are `claude-code/<model>` and `antigravity/<model>`. Picking one doesn't change the providers' own selection, so sub-agents, chat names and compaction keep using your provider.
 
+OpenCode's models run the same way through `opencode run`; see [opencode.md](opencode.md).
+
 ## Why through their own tools
 
 Anthropic's Consumer Terms allow Claude Free, Pro and Max sign-ins only in Claude Code and claude.ai, not in other harnesses or the Agent SDK, and Google offers no plan sign-in for other apps. Running the vendors' own command-line tools is the way a plan reaches Demesne. For Demesne's own tools on Claude or Gemini, add an API key under Settings › Accounts instead (see [anthropic.md](anthropic.md)).

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { codesign, signBackends, signWith } from "./sign-backends.ts";
+import { codesign, hardened, signAppHardened, signBackends, signWith } from "./sign-backends.ts";
 const args = process.argv.slice(2).filter(arg => arg !== "--");
 const platformFlags = { "--mac": "darwin", "-m": "darwin", "--linux": "linux", "-l": "linux", "--win": "win32", "-w": "win32" };
 for (const arg of args) {
@@ -19,7 +19,11 @@ process.exitCode = await child.exited;
 // re-signed files, and every signature is checked before the build is done.
 if (process.exitCode === 0 && process.platform === "darwin") {
   const app = resolve(import.meta.dir, "../apps/desktop/release/mac-arm64/Demesne.app");
-  if (existsSync(app)) {
+  if (existsSync(app) && hardened()) {
+    // Developer ID: everything inside, hardened, for notarization.
+    await signAppHardened(app);
+    console.log("Signed Demesne.app for Developer ID (hardened runtime, inside out).");
+  } else if (existsSync(app)) {
     await signBackends(join(app, "Contents/Resources/backend"));
     await codesign(["--force", ...signWith(), app]);
     await codesign(["--verify", app]);

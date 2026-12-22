@@ -1,4 +1,11 @@
-# macOS release signing readiness
+# macOS release signing
+
+A Mac app downloaded from the internet opens without a warning only if it is
+signed with an Apple **Developer ID** certificate and **notarized** (checked by
+Apple's notary service). The release workflow can do both; it needs the
+release owner's Apple Developer account, set up once as described below.
+Until then, releases are signed with the project's own self-signed
+certificate.
 
 ## Today: the Demesne self-signed certificate
 
@@ -17,96 +24,83 @@ given to the last one (Screen Recording, Accessibility). With the certificate
 the requirement is `identifier "com.demesne.desktop" and certificate root = H"020e…"`,
 the same for every release, so permissions survive updates.
 
-**Keep the certificate.** Replacing it changes the requirement once more, and
-every Mac has to grant its permissions again. It is not trusted by Gatekeeper
-(that needs Developer ID, below), so first-launch warnings are unchanged.
+It is not trusted by Gatekeeper, so someone who downloads the app sees "Apple
+could not verify Demesne is free of malware" and has to open it from System
+Settings › Privacy & Security › Open Anyway. The installer script and the
+in-app updater remove the quarantine flag, so they don't hit the warning.
 Local builds stay ad hoc unless `DEMESNE_SIGN_IDENTITY` is set.
 
-## Assessment
+## Developer ID and notarization (ready, waiting on an Apple account)
 
-**Not ready for signed public distribution.** This is a source-level assessment;
-repository/organization secrets, Apple membership, certificates and private keys
-have not been inspected or assumed available. No signing or notarization was run.
-Existing releases must not be described as Developer ID signed or notarized.
+When the secrets below exist, the release workflow:
 
-The current path is:
+1. Imports the Developer ID Application certificate into a temporary keychain
+   and sets `DEMESNE_SIGN_HARDENED=1`.
+2. `scripts/build-desktop.ts` signs every program, library and bundle inside
+   `Demesne.app` from the inside out (`signingOrder` in
+   `scripts/sign-backends.ts`), each with the **hardened runtime** and a secure
+   timestamp, then the app. The Bun backends get
+   `apps/desktop/entitlements/backend.plist` (Bun's list for a JIT runtime);
+   the app and its Electron helpers get `apps/desktop/entitlements/app.plist`.
+3. Checks the signer is "Developer ID Application" (and the team is
+   `APPLE_TEAM_ID`, if set) and the runtime flag is on.
+4. Zips the app, sends it to Apple with `xcrun notarytool submit --wait`, and
+   stops the release (printing Apple's log) unless the answer is `Accepted`.
+5. Staples the ticket to the app, checks it with `stapler validate` and
+   `spctl --assess`, then makes the release zip from the stapled app.
 
-- `.github/workflows/release.yml` builds on `macos-15` (or on your own Mac, see [releases.md](releases.md)) with `bun run build:desktop`.
-- `scripts/build-desktop.ts` prepares the app, then invokes Electron Builder with
-  `apps/desktop/electron-builder.json` and `--publish never`.
-- That configuration sets `mac.identity` to `null`, explicitly disabling signing.
-  Supplying a certificate alone will not enable this path.
-- `scripts/prepare-desktop.ts` puts compiled Bun helpers (`demesne-host`, its
-  `demesne-desktop-host` compatibility copy, and `demesned`) plus native image
-  dependencies under `Contents/Resources/backend`, outside ASAR. On macOS it
-  signs them ad hoc (`scripts/sign-backends.ts`), and `build-desktop.ts` signs
-  the packaged copies and the app again: Apple silicon kills a program whose
-  signature no longer matches it. Ad hoc is for this Mac only, not a release.
-- The workflow checks those files exist, then immediately uses `ditto` to zip
-  `mac-arm64/Demesne.app`. It has no certificate import, notarization, stapling,
-  signature verification or Gatekeeper assessment step. Checksums only establish
-  archive integrity, not publisher identity. The release job publishes these
-  artifacts and marks the release latest; it is not a signed-public-release gate.
+It fails closed: a Developer ID certificate without the notary key stops the
+release instead of shipping an app Gatekeeper refuses. With no Developer ID
+secret, the self-signed path above runs unchanged.
 
-## Credentials to arrange with the release owner
+### What the release owner sets up, once
 
-Do not put credentials in source, logs or build artifacts. Confirm availability
-and access policy with the owner, without requesting secret values in chat.
+1. **Join the Apple Developer Program** (US$99 a year) at
+   <https://developer.apple.com/programs/enroll/>.
+2. **Make a Developer ID Application certificate.** In Xcode: Settings ›
+   Accounts › Manage Certificates › + › Developer ID Application (only the
+   account holder can). Then in Keychain Access, export it *with its private
+   key* as a `.p12` with a password.
+3. **Make a notary key.** In App Store Connect › Users and Access ›
+   Integrations › Team Keys, generate a key with the Developer role. Download
+   the `.p8` (once only) and note its Key ID and the Issuer ID.
+4. **Give them to the repository** (from the folder holding the files):
 
-- An active Apple Developer Program team and a **Developer ID Application**
-  certificate with its matching private key (not merely a `.cer`, and not a
-  Developer ID Installer or Apple Development certificate).
-- For Electron Builder's certificate-import route, a password-protected PKCS#12
-  export supplied through protected CI secrets as `CSC_LINK` and
-  `CSC_KEY_PASSWORD`. A base64-encoded certificate can be used for `CSC_LINK`.
-  Alternatively, explicitly import into a temporary runner keychain and select
-  that identity. Configure cleanup on failure as well as success.
-- The expected signing identity and team ID, so verification can reject the wrong
-  signer. Team ID is not itself a secret.
-- One notarization authentication route: an App Store Connect API key (`.p8`,
-  key ID and issuer ID for a team key), or an Apple ID, app-specific password and
-  team ID. Provision these as protected secrets for the chosen implementation;
-  the workflow currently wires neither route. A local keychain profile does not
-  automatically exist on a hosted runner.
+   ```sh
+   base64 -i DeveloperID.p12 | gh secret set MAC_DEVELOPER_ID_P12
+   gh secret set MAC_DEVELOPER_ID_P12_PASSWORD     # paste the .p12 password
+   gh secret set APPLE_NOTARY_KEY_P8 < AuthKey_XXXXXXXXXX.p8
+   gh secret set APPLE_NOTARY_KEY_ID                # the Key ID
+   gh secret set APPLE_NOTARY_ISSUER                # the Issuer ID
+   gh variable set APPLE_TEAM_ID --body ABCDE12345  # your team ID (not secret)
+   ```
 
-Secret names above describe Electron Builder's certificate interface, not secrets
-confirmed to exist in this repository. Restrict signing credentials to trusted
-release runs; do not expose them to pull-request code.
+5. Run a release (`gh workflow run release.yml`) and check the Mac job's log
+   says `status: Accepted`.
 
-## Implementation blockers and acceptance checklist
+**Once, on every Mac:** the first Developer ID release changes the app's
+designated requirement (from the self-signed root to Apple's anchor and your
+team), so macOS asks for Screen Recording and Accessibility one more time.
+After that it stays put for every release, like today. Keep the self-signed
+secrets until the first Developer ID release has shipped, so a rollback still
+signs the old way.
 
-- [ ] Replace/override `mac.identity: null` only for the signed release path and
-      make that path fail closed if the expected identity or credentials are
-      missing. Preserve intentionally unsigned local builds.
-- [ ] Configure and validate hardened runtime and entitlements for Electron and
-      the compiled Bun executables. Account for JIT requirements without broadly
-      disabling runtime protections. Do not assume Electron's defaults suffice
-      for Bun or that nested binaries inherit the outer app's entitlements.
-- [ ] Ensure inside-out signing covers Electron helpers/frameworks, both Bun host
-      copies, the daemon, and all native libraries/addons (including sharp's
-      dependencies). Inspect the actual bundle; do not use `codesign --deep` as a
-      substitute for explicitly signing nested code.
-- [ ] Submit the signed app archive with `xcrun notarytool submit ... --wait`,
-      require an Accepted result, and retrieve the notarization log on failure
-      without leaking authentication material.
-- [ ] Staple the ticket to `Demesne.app`, validate it, then create the final zip
-      with `ditto`. ZIP files themselves cannot be stapled. Generate the legacy
-      alias and both checksums only from that final stapled bundle.
-- [ ] Gate artifact upload/public release on the checks below. Test the downloaded
-      archive on a clean Mac with quarantine/Gatekeeper in effect, including
-      launching the app, host, daemon and native image operations.
+### Check a release by hand
 
-On the final app (and again after extracting the final archive), require:
+On the downloaded app, after unzipping:
 
 ```sh
-app=apps/desktop/release/mac-arm64/Demesne.app
-codesign --verify --deep --strict --verbose=2 "$app"
-codesign --display --verbose=4 "$app"
-xcrun stapler validate "$app"
-spctl --assess --type execute --verbose=4 "$app"
+codesign --verify --deep --strict --verbose=2 Demesne.app
+codesign -dvv Demesne.app            # Authority=Developer ID Application…, flags=…runtime
+xcrun stapler validate Demesne.app
+spctl --assess --type execute --verbose=4 Demesne.app   # source=Notarized Developer ID
 ```
 
-Check the displayed Authority and TeamIdentifier against the expected Developer
-ID identity; also verify nested executables' signatures and runtime entitlements.
-A successful build, ad-hoc signature, or local launch alone is not acceptance.
-This checklist is a readiness plan, not an implemented signing pipeline.
+## Read more
+
+- Apple, [Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and [Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) (notarytool, stapling)
+- Apple, [Signing your apps for Gatekeeper](https://developer.apple.com/developer-id/) (what Developer ID is for)
+- Apple, [Creating distribution-signed code for the Mac](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac) (why inside-out, not `--deep`)
+- Apple, [Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime) and [Resolving common notarization issues](https://developer.apple.com/documentation/security/resolving-common-notarization-issues)
+- Bun, [Codesign a single-file JavaScript executable on macOS](https://bun.com/docs/guides/runtime/codesign-macos-executable) (the backends' entitlements)
+- Electron, [Code signing](https://www.electronjs.org/docs/latest/tutorial/code-signing)

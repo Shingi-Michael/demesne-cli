@@ -3,7 +3,7 @@
   <img src="docs/assets/wordmark-light.svg" alt="d. Demesne, Milky Way" width="420">
 </picture>
 
-### A coding agent that lives on your Mac, starts by reading your project, and keeps working after you close the window.
+### A coding agent that lives on your computer, starts by reading your project, and keeps working after you close the window.
 
 Ask for a change and watch it read, edit and check. Split independent work into threads. Make a page or a document in Foundry. Everything runs on your machine, on a model you choose.
 
@@ -11,17 +11,19 @@ Ask for a change and watch it read, edit and check. Split independent work into 
 
 ## Install
 
+**macOS (Apple silicon) and Linux x86_64** (any distribution, Arch included):
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/shingi-michael/demesne-cli/main/install.sh | sh
 ```
 
-While the repository is private, fetch the script with a logged-in [GitHub CLI](https://cli.github.com) instead; the installer then downloads the release with that login:
+Running it again updates; `sh -s -- --uninstall` removes it.
 
-```sh
-gh api repos/shingi-michael/demesne-cli/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
-```
+**Windows 10 and 11 (x64):** download `demesne-windows-x64.exe` from the [latest release](https://github.com/Shingi-Michael/demesne-cli/releases/latest) and run it. Windows support is newer: computer use is Mac-only for now.
 
-macOS (Apple silicon) and Linux x86_64, any distribution (Arch included). Or download the app from the [latest release](https://github.com/Shingi-Michael/demesne-cli/releases/latest). Your model can run on this machine, come from your Codex plan, or be an OpenRouter account; sign in under **Settings › Accounts**. Running it again updates; `sh -s -- --uninstall` removes it. The [desktop guide](docs/desktop.md) covers building from source and the installer’s options.
+Every app [updates itself](docs/desktop.md#build-an-app) from new releases. You can also download any of them from the [latest release](https://github.com/Shingi-Michael/demesne-cli/releases/latest). The apps aren't signed by Apple or Microsoft yet, so a downloaded copy asks once: on a Mac choose **Open Anyway** in System Settings › Privacy & Security, and on Windows **More info › Run anyway** ([details](docs/troubleshooting.md#the-app-doesnt-open)). The install script skips this.
+
+Your model can run on this machine, come through Claude Code, Codex, Antigravity or OpenCode on a plan you already pay for, or use an OpenRouter account; sign in under **Settings › Accounts**. The [desktop guide](docs/desktop.md) covers building from source and the installer’s options. If something crashes, [here’s what to send](docs/troubleshooting.md#when-demesne-crashes).
 
 <table>
 <tr>

@@ -17,7 +17,20 @@ bun run build:desktop
 
 ## The app doesn't open
 
-On macOS, move `Demesne.app` to `/Applications` or `~/Applications` and clear the download quarantine flag (`xattr -dr com.apple.quarantine`). From a checkout, `bun run desktop` builds and opens it. On Linux the window needs a desktop session; see [desktop prerequisites](desktop.md#prerequisites).
+On macOS, move `Demesne.app` to `/Applications` or `~/Applications`. If macOS says it can't verify the app, open **System Settings › Privacy & Security** and choose **Open Anyway** once, or clear the download quarantine flag (`xattr -dr com.apple.quarantine ~/Applications/Demesne.app`); releases aren't notarized yet ([why](macos-release-signing.md)). On Windows, if SmartScreen says it protected your PC, choose **More info › Run anyway**. From a checkout, `bun run desktop` builds and opens it. On Linux the window needs a desktop session; see [desktop prerequisites](desktop.md#prerequisites).
+
+## When Demesne crashes
+
+When something stops on its own, not by a quit, Demesne adds an entry to **`~/.demesne/crashes.log`** (`%USERPROFILE%\.demesne\crashes.log` on Windows, or `crashes.log` in your `data_dir`). The desktop app writes one for an uncaught error, a window page or helper process that dies, and the backend exiting with an error, along with the last 40 lines it printed. The daemon writes one for an error nothing caught before it exits. Each entry starts with a line of its own:
+
+```text
+=== 2026-12-22T17:40:00.000Z · desktop · backend exited (SIGKILL)
+Demesne 0.10.26 · darwin arm64 · 24.2.0
+The backend's last lines:
+…
+```
+
+Nothing is sent anywhere. Things that look like keys and tokens are replaced with `[hidden]` before they are written, but read an entry before you share it, since a stack can name your folders. To report a crash, open an issue with the newest entry (from its `===` line to the next one) and what you were doing. Past 1 MB the log moves to `crashes.log.1`. A native crash also leaves a minidump in the app's Crashpad folder (on macOS `~/Library/Application Support/Demesne/Crashpad`); attach it only if asked. `desktop.log` (on macOS in `~/Library/Logs/Demesne`) and `~/.demesne/daemon.log` hold the ordinary running notes.
 
 ## ChatGPT sign-in or incomplete tool calls
 

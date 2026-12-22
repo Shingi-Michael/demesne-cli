@@ -145,20 +145,41 @@ jobs:
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/desktop/electron-builder.json') }}
           restore-keys: |
             electron-${{ runner.os }}-${{ runner.arch }}-
-      # Sign with the project's own self-signed certificate, so macOS knows
+      # Sign the Mac app. With a Developer ID certificate in the secrets
+      # (MAC_DEVELOPER_ID_P12 and its password), the app is signed for
+      # Developer ID with the hardened runtime and then notarized by Apple
+      # below, so it opens on any Mac without a warning. Without one it falls
+      # back to the project's own self-signed certificate, so macOS still knows
       # every release as the same app and keeps its permissions (Screen
-      # Recording, Accessibility) across updates. Ad hoc signing ties them to
-      # one build. Free; see docs/macos-release-signing.md.
+      # Recording, Accessibility) across updates; Gatekeeper warns on first
+      # open. Ad hoc signing would tie permissions to one build.
+      # See docs/macos-release-signing.md.
       - name: Load signing certificate
         if: runner.os == 'macOS'
         shell: bash
         env:
+          DEVID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
+          DEVID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
           P12: ${{ secrets.MAC_SIGN_P12 }}
           P12_PASSWORD: ${{ secrets.MAC_SIGN_P12_PASSWORD }}
         run: |
-          if [ -z "$P12" ] || [ -z "$P12_PASSWORD" ]; then
-            echo "::error::MAC_SIGN_P12 and MAC_SIGN_P12_PASSWORD are not set; an ad hoc release would reset every Mac's permissions on update."
-            exit 1
+          if [ -n "$DEVID_P12" ]; then
+            # Developer ID never ships half done: no password or no way to
+            # notarize stops the release instead of shipping an app Gatekeeper refuses.
+            [ -n "$DEVID_P12_PASSWORD" ] || { echo "::error::MAC_DEVELOPER_ID_P12 is set but MAC_DEVELOPER_ID_P12_PASSWORD is not."; exit 1; }
+            if [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
+              echo "::error::A Developer ID release must be notarized: set APPLE_NOTARY_KEY_P8, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER."; exit 1
+            fi
+            P12="$DEVID_P12"; P12_PASSWORD="$DEVID_P12_PASSWORD"; want="Developer ID Application"
+          else
+            if [ -z "$P12" ] || [ -z "$P12_PASSWORD" ]; then
+              echo "::error::MAC_SIGN_P12 and MAC_SIGN_P12_PASSWORD are not set; an ad hoc release would reset every Mac's permissions on update."
+              exit 1
+            fi
+            want="Demesne Self-Signed"
           fi
           kc="$RUNNER_TEMP/demesne-sign.keychain-db"
           kcpw=$(openssl rand -hex 16)
@@ -172,10 +193,16 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
           # codesign looks for the private key only in keychains on the search list.
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
-          identity=$(security find-identity -p codesigning "$kc" | awk '/Demesne Self-Signed/ {print $2; exit}')
-          [ -n "$identity" ] || { echo "::error::The certificate in MAC_SIGN_P12 has no code-signing identity."; exit 1; }
+          identity=$(security find-identity -p codesigning "$kc" | awk -v want="$want" 'index($0, want) {print $2; exit}')
+          [ -n "$identity" ] || { echo "::error::The certificate has no \"$want\" code-signing identity."; exit 1; }
           echo "DEMESNE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "DEMESNE_SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          if [ -n "$DEVID_P12" ]; then
+            echo "DEMESNE_SIGN_HARDENED=1" >> "$GITHUB_ENV"
+            echo "Signing for Developer ID: hardened runtime, then notarization."
+          else
+            echo "::notice::Signing with the Demesne self-signed certificate. macOS will warn on first open until a Developer ID certificate is added (docs/macos-release-signing.md)."
+          fi
       - name: Build app bundle
         shell: bash
         env:
@@ -195,17 +222,52 @@ jobs:
       # executable would leave the app without a daemon.
       - name: Package macOS app
         if: runner.os == 'macOS'
+        shell: bash
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
           app=apps/desktop/release/mac-arm64/Demesne.app
           for file in demesne-host demesne-desktop-host demesned; do test -x "$app/Contents/Resources/backend/$file"; done
           # A backend whose signature doesn't match is killed at launch on
           # Apple silicon; refuse to ship one.
           for file in demesne-host demesne-desktop-host demesned; do codesign --verify --strict "$app/Contents/Resources/backend/$file"; done
           codesign --verify "$app"
-          # Signed by the certificate, not ad hoc: the designated requirement
-          # must name its root, or permissions would reset on update.
-          codesign -d -r- "$app" 2>&1 | grep -qi "certificate root = H\"$DEMESNE_SIGN_IDENTITY\""
           test -d "$app/Contents/Resources/backend/node_modules/sharp"
+          if [ "${DEMESNE_SIGN_HARDENED:-}" = "1" ]; then
+            # Developer ID: the right signer, everything inside signed, the
+            # hardened runtime on; then Apple's notary service checks the app
+            # and its ticket is stapled on, so it opens offline too.
+            codesign --verify --deep --strict --verbose=2 "$app"
+            info=$(codesign -dvv "$app" 2>&1)
+            grep -q "^Authority=Developer ID Application" <<<"$info" || { echo "::error::Demesne.app isn't signed by a Developer ID Application certificate."; exit 1; }
+            grep -q "flags=.*runtime" <<<"$info" || { echo "::error::Demesne.app doesn't have the hardened runtime on."; exit 1; }
+            if [ -n "$TEAM_ID" ]; then grep -q "^TeamIdentifier=$TEAM_ID$" <<<"$info" || { echo "::error::Demesne.app is signed by another team than APPLE_TEAM_ID."; exit 1; }; fi
+            key="$RUNNER_TEMP/notary-key.p8"
+            # The key may be stored as the .p8 file's text or as its base64.
+            if grep -q "BEGIN PRIVATE KEY" <<<"$NOTARY_KEY"; then printf '%s\n' "$NOTARY_KEY" > "$key"; else echo "$NOTARY_KEY" | base64 --decode > "$key"; fi
+            trap 'rm -f "$key"' EXIT
+            ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notarize.zip"
+            result=$(xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 45m --output-format json) || true
+            echo "$result"
+            status=$(bun -e 'try { console.log(JSON.parse(process.argv[1]).status ?? "") } catch { console.log("") }' "$result")
+            if [ "$status" != "Accepted" ]; then
+              id=$(bun -e 'try { console.log(JSON.parse(process.argv[1]).id ?? "") } catch { console.log("") }' "$result")
+              [ -n "$id" ] && xcrun notarytool log "$id" --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
+              echo "::error::Apple didn't accept Demesne.app for notarization (status: ${status:-none}); its log is above."
+              exit 1
+            fi
+            xcrun stapler staple "$app"
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=4 "$app"
+          else
+            # Signed by the certificate, not ad hoc: the designated requirement
+            # must name its root, or permissions would reset on update.
+            codesign -d -r- "$app" 2>&1 | grep -qi "certificate root = H\"$DEMESNE_SIGN_IDENTITY\""
+          fi
           ditto -c -k --keepParent "$app" "${{ matrix.artifact }}"
           # Compatibility for saved copies of the old installer.
           cp "${{ matrix.artifact }}" demesne-desktop-darwin-arm64.zip

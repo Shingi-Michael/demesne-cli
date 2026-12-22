@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Demesne.app and its Electron helpers under the hardened runtime (Developer ID
+     releases only; see docs/macos-release-signing.md). V8 compiles JavaScript as it
+     runs, so it needs JIT and writable code pages; liquid-glass.node and sharp's
+     native modules load as libraries. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict>
+</plist>

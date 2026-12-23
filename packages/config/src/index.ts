@@ -218,8 +218,11 @@ function applyFile(
   try {
     applyDocument(config, parseConfigFile(path), source, sources);
   } catch (error) {
-    if (error instanceof ConfigError && error.path) throw error;
-    throw new ConfigError(messageOf(error), path);
+    if (!(error instanceof ConfigError) || !error.path) throw new ConfigError(messageOf(error), path);
+    if (error.path === path) throw error;
+    // Say which file it is in, and the table: "~/.demesne/config.toml [mcp]".
+    const table = error.path.replace(/^(user|project) config\.?/, "");
+    throw new ConfigError(error.message.slice(error.path.length + 2), table ? `${path} [${table}]` : path);
   }
 }
 

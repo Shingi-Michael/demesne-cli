@@ -29,11 +29,12 @@ const APP_NAME = /^[\p{L}\p{N} .&+()'_-]{1,100}$/u;
 /// code editors are looked at and clicked only (Demesne has its own shell
 /// and file tools); a few are never touched.
 export type AppKind = "full" | "look" | "click" | "never";
-const BROWSERS = ["safari", "google chrome", "chrome", "arc", "firefox", "microsoft edge", "msedge", "edge", "brave browser", "brave", "opera", "vivaldi", "chromium", "orion", "zen", "zen browser", "dia", "comet"];
-const SHELLS = ["terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper", "visual studio code", "code", "cursor", "windsurf", "zed", "xcode", "intellij idea", "pycharm", "webstorm", "android studio", "sublime text", "nova", "fleet", "rustrover", "goland", "claude", "codex", "antigravity",
+const STRICTER: readonly AppKind[] = ["full", "click", "look", "never"];
+const BROWSERS = ["safari", "google chrome", "chrome", "arc", "firefox", "microsoft edge", "msedge", "edge", "brave browser", "brave", "opera", "opera gx", "vivaldi", "chromium", "orion", "zen", "zen browser", "dia", "comet", "chatgpt atlas", "tor browser", "duckduckgo", "librewolf", "waterfox", "floorp", "internet explorer", "iexplore"];
+const SHELLS = ["terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper", "visual studio code", "code", "cursor", "windsurf", "zed", "xcode", "intellij idea", "pycharm", "webstorm", "android studio", "sublime text", "nova", "fleet", "rustrover", "goland", "clion", "phpstorm", "rubymine", "rider", "datagrip", "emacs", "macvim", "neovide", "kiro", "trae", "tabby", "rio", "wave", "claude", "codex", "antigravity",
   // Windows
-  "windows terminal", "windowsterminal", "wt", "command prompt", "cmd", "powershell", "windows powershell", "pwsh", "conhost", "visual studio", "devenv", "git bash", "mintty", "wsl", "ubuntu"];
-const NEVER = ["demesne", "electron", "keychain access", "passwords", "1password", "1password 7", "bitwarden", "lastpass", "dashlane", "enpass", "keeper password manager", "securityagent", "loginwindow", "coreautha", "screen time",
+  "windows terminal", "windowsterminal", "wt", "command prompt", "cmd", "powershell", "windows powershell", "pwsh", "powershell ise", "powershell_ise", "windows powershell ise", "conhost", "console window host", "windows command processor", "windows terminal host", "visual studio", "devenv", "git bash", "mintty", "wsl", "ubuntu"];
+const NEVER = ["demesne", "electron", "keychain access", "passwords", "1password", "bitwarden", "proton pass", "nordpass", "roboform", "strongbox", "macpass", "keepassium", "authy", "ente auth", "microsoft authenticator", "yubico authenticator", "lastpass", "dashlane", "enpass", "keeper password manager", "securityagent", "loginwindow", "coreautha", "screen time",
   // Windows: sign-in, admin and password places
   "keepass", "keepassxc", "credential manager", "windows security", "securityhealthsystray", "consent", "user account control", "lockapp", "logonui", "credentialuibroker", "windows hello"];
 const WARNINGS: Record<string, string> = {
@@ -54,14 +55,25 @@ const WARNINGS: Record<string, string> = {
   taskmgr: "Task Manager can end any app",
 };
 
+/// An app's name as the lists above have it: "chrome.exe", "Google Chrome Canary", "1Password 8" and
+/// "Visual Studio Code - Insiders" are the same app as their plain name, and are kept to the same rules.
+function plainName(app: string): string {
+  let name = app.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.(?:app|exe|lnk)$/, "");
+  for (let was = ""; was !== name;) {
+    was = name;
+    name = name.replace(/(?: ?- ?| )(?:technology preview|developer edition|community edition|for testing|\(?64-bit\)?|canary|beta|alpha|dev|nightly|preview|insiders|stable|ce|community|professional|enterprise|ultimate|v?\d+(?:\.\d+)*)$/, "").trim() || was;
+  }
+  return name;
+}
+
 export function appKind(app: string): AppKind {
-  const name = app.trim().toLowerCase();
+  const name = plainName(app);
   if (NEVER.includes(name)) return "never";
   if (BROWSERS.includes(name)) return "look";
   if (SHELLS.includes(name)) return "click";
   return "full";
 }
-export const appWarning = (app: string): string | undefined => WARNINGS[app.trim().toLowerCase()];
+export const appWarning = (app: string): string | undefined => WARNINGS[plainName(app)];
 const allowed: Record<AppKind, readonly Action[]> = { full: ACTIONS, look: ["open", "look"], click: ["open", "look", "click", "scroll", "move"], never: [] };
 /// The whole-screen look has no app of its own; it is asked for, and remembered, as this.
 export const SCREEN_APP = "Screen";
@@ -190,6 +202,10 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
   let accessChecked = false;
   const stoppedTurns = new Set<string>();
   const looks = new Map<string, Look>();
+  /// What an app turned out to be called ("Chrome" is Google Chrome), by the name it was asked for as: the stricter of the two counts.
+  const called = new Map<string, string>();
+  const kindOf = (app: string): AppKind => [appKind(app), appKind(called.get(app.toLowerCase()) ?? app)].sort((a, b) => STRICTER.indexOf(b) - STRICTER.indexOf(a))[0]!;
+  const neverUses = (app: string) => toolError("NOT_ALLOWED", `Demesne never uses ${app}`, "passwords, sign-in prompts and Demesne itself stay with the person; ask them to do that part");
   /// A window picked from the list stays the one looked at after each action.
   const picked = new Map<string, string>();
 
@@ -218,6 +234,8 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
     else if (picked.get(sessionId) !== app.toLowerCase()) picked.delete(sessionId);
     const same = choose === undefined && picked.get(sessionId) === app.toLowerCase();
     const window = fail(await driver.call({ do: "look", app, ...(choose !== undefined ? { window: choose } : same ? { same: true } : {}) }, signal), `open it first with {app: "${app}", action: "open"}`);
+    if (typeof window.app === "string" && window.app) called.set(app.toLowerCase(), window.app);
+    if (kindOf(app) === "never") throw neverUses(String(window.app || app));
     const bounds = { x: Number(window.x), y: Number(window.y), width: Number(window.width), height: Number(window.height) };
     if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 1 || bounds.height < 1) throw toolError("COMPUTER", `${app} has no window to look at`, "open one, then look again");
     const id = Number(window.window);
@@ -261,8 +279,8 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
   async function execute(input: unknown, context: ToolContext): Promise<StructuredToolResult> {
     const args = parseComputer(input);
     const sessionId = context.sessionId ?? "", turnId = context.turnId ?? "";
-    const kind = args.action === "screen" ? "look" : appKind(args.app);
-    if (kind === "never") throw toolError("NOT_ALLOWED", `Demesne never uses ${args.app}`, "passwords, sign-in prompts and Demesne itself stay with the person; ask them to do that part");
+    const kind = args.action === "screen" ? "look" : kindOf(args.app);
+    if (kind === "never") throw neverUses(args.app);
     if (args.action !== "screen" && !allowed[kind].includes(args.action)) throw toolError("NOT_ALLOWED", kind === "look" ? `${args.app} is a browser, so Demesne only looks at it` : `${args.app} can run commands, so Demesne only looks, clicks and scrolls in it`,
       kind === "look" ? "use the browser tool for web pages" : "use run_command and the file tools for that");
     if (stoppedTurns.has(turnId)) throw toolError("STOPPED", "The person pressed Esc and took the computer back", "stop using the computer this turn and say where you got to");
@@ -286,6 +304,7 @@ export function computerTool(driver: ComputerDriver, options: ComputerOptions): 
     if (args.action === "open") {
       const reply = fail(await driver.call({ do: "open", app: args.app, ...(args.in_front ? { front: true } : {}) }, AbortSignal.any([signal, AbortSignal.timeout(40_000)])), pc ? "use the app's name as it shows in the Start menu" : "use the app's name as it shows in Applications");
       const name = String(reply.app || args.app);
+      called.set(args.app.toLowerCase(), name);
       did = `${reply.started === true ? "started" : "found"} ${name}${args.in_front ? reply.front === true ? " and brought it to the front" : " (it didn't come to the front)" : reply.started === true ? " behind your windows" : ""}`;
       if (reply.window !== true) throw toolError("NO_WINDOW", `${did}, but it has no window open yet`, "look again in a moment, or open a file in it with the open tool");
       await settle(driver.settleMs ?? 200, signal);

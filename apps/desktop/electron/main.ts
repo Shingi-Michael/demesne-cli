@@ -371,6 +371,8 @@ if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
     if (on !== fullscreen) { fullscreen = on; emit("demesne:desktop-action", { action: "fullscreen", on }); }
   };
   window.on("enter-full-screen", fullscreenChanged).on("leave-full-screen", fullscreenChanged);
+  // A page that reloads (another project, Try again) starts without knowing, so it is told again.
+  contents.on("did-finish-load", () => { fullscreen = false; fullscreenChanged(); });
   // The window's own size, kept from your last move or resize, to go back to
   // after full screen.
   let normalBounds = window.getBounds();

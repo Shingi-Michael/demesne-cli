@@ -107,7 +107,7 @@ export function ruleWords(rule: string): { what: string; how: string } {
   const tool = at < 0 ? rule : rule.slice(0, at), value = at < 0 ? "" : rule.slice(at + 1);
   if (tool.startsWith("mcp__")) {
     const [, server = "", name = ""] = tool.split("__");
-    return { what: name ? `${server} · ${name.replace(/_/g, " ")}` : server, how: "A connector's tool, every time" };
+    return { what: name ? `${server} · ${name.replace(/_/g, " ")}` : server, how: "A server's tool, every time" };
   }
   if (tool === "run_command") return value.endsWith(" *") ? { what: value.slice(0, -2), how: "This command, with any arguments" } : { what: value, how: "This command, exactly" };
   const verb = ({ edit_file: "Edits", write_file: "New files", delete_path: "Deletes", move_path: "Moves", apply_patch: "Patches" } as Record<string, string>)[tool] ?? tool.replace(/_/g, " ");
@@ -127,11 +127,13 @@ export function ruleGroups<T extends { rule: string }>(rules: readonly T[]): { h
   const sorted = [...groups].map(([head, items]) => ({ head, rules: items })).sort((a, b) => b.rules.length - a.rules.length || a.head.localeCompare(b.head));
   // One-offs (a long awk, a diff) would each take a chip; past a few they
   // share one "other" group at the end.
-  const singles = sorted.filter((group) => group.rules.length === 1);
-  if (singles.length <= SINGLES_SHOWN) return sorted;
-  return [...sorted.filter((group) => group.rules.length > 1), { head: "other", rules: singles.flatMap((group) => group.rules) }];
+  const singles = sorted.filter((group) => group.rules.length === 1), bigger = sorted.length - singles.length;
+  // With no bigger group beside it, one "other" chip would hide every rule, so then more of them show.
+  const shown = bigger ? 0 : ONLY_SINGLES_SHOWN;
+  if (singles.length <= Math.max(SINGLES_SHOWN, shown)) return sorted;
+  return [...sorted.slice(0, bigger + shown), { head: "other", rules: singles.slice(shown).flatMap((group) => group.rules) }];
 }
-const SINGLES_SHOWN = 3;
+const SINGLES_SHOWN = 3, ONLY_SINGLES_SHOWN = 8;
 const FILE_GROUPS: Record<string, string> = { edit_file: "edits", write_file: "new files", delete_path: "deletes", move_path: "moves", apply_patch: "patches" };
 
 /// What a file rule lets it do (edit, delete), so two rules on one path read
@@ -170,7 +172,7 @@ export interface SettingsView {
   error: string;
   /// The row whose words are unfolded, like "theme" or "subagent".
   fold: string;
-  general: { openOn: "home" | "last"; awake: boolean; updates?: { on: boolean; line: string; check: { title: string; line: string; tone: "" | "bad"; can: boolean } } };
+  general: { openOn: "home" | "last"; awake: boolean; updates?: { on: boolean; line: string; check: { title: string; line: string; tone: "" | "bad"; can: boolean; restart?: true } } };
   notify: Record<NotifyKind, boolean>;
   appearance: { theme: string; themes: SettingsTheme[]; canUndo: boolean; zoom: number | null; glass: number; ink: Ink; homeSky: HomeSky; activityBorder: boolean; systemSource?: {enabled:boolean;path:string;error?:string} | null };
   archived: ChatsPageChat[] | null;
@@ -301,7 +303,7 @@ function agentsPage(view: SettingsView): Page {
   const sub = "The agent tools on this computer. They can be opened as chats, used for side work, and they post on Today.";
   if (!choice) return { id: "agents", title: "Agents", sub, groups: [{ name: "Agents", rows: [{ title: view.info ? "The daemon can't say" : "Reading…", line: view.info ? "Restart the daemon to choose agents here" : "", keywords: "agents claude code codex gemini" }] }] };
   const found = choice.agents.map((agent) => agent.name);
-  if (!found.length) return { id: "agents", title: "Agents", sub, groups: [{ name: "Agents", rows: [{ title: "No agent tools found", line: "Install Claude Code, Codex or Gemini and they show here", keywords: "agents claude code codex gemini install" }] }] };
+  if (!found.length) return { id: "agents", title: "Agents", sub, groups: [{ name: "Agents", rows: [{ title: "No agent tools found", line: "Install Claude Code, Codex or Antigravity (for Gemini) and they show here", keywords: "agents claude code codex gemini antigravity install" }] }] };
   const on = !choice.off;
   // Projects to tick: the folders you trust, then any kept that you don't.
   const projects = [...new Set([...(view.info?.trusted ?? []), ...choice.agents.flatMap((agent) => agent.projects)])];
@@ -338,7 +340,7 @@ function agentsPage(view: SettingsView): Page {
   return { id: "agents", title: "Agents", sub, groups: [
     { name: "All agents", rows: [{ title: "Agents", line: on ? `On: ${listWords(found)} ${found.length === 1 ? "was" : "were"} found on this computer` : "Off: no agent chats, side work, hand-offs or Today posts", control: toggle(on, "agent-choice", { off: on }, "Agents"), keywords: "agents off on turn off disable" }] },
     { name: "Each agent", rows, hint: "Where one is off, side work and hand-offs run on the chat’s own model and it leaves the Agents list. Its old chats stay readable." },
-    ...(on && models.length ? [{ name: "Models", rows: models, hint: "Each agent's chats, side work and hand-offs run on this. Tool default is what the tool itself is set to." }] : []),
+    ...(on && models.length ? [{ name: "The model each one runs on", rows: models, hint: "For its chats, side work and hand-offs. Tool default is what the tool itself is set to." }] : []),
   ] };
 }
 
@@ -356,7 +358,7 @@ function pages(view: SettingsView): Page[] {
     ], hint: "Closing the window leaves the daemon running, so routines and mail carry on." },
     ...(view.general.updates ? [{ name: "Updates", rows: [
       { title: "Update Demesne by itself", line: view.general.updates.line, control: toggle(view.general.updates.on, "settings-local", { key: "updates", value: !view.general.updates.on }, "Update Demesne by itself"), keywords: "update upgrade version release download restart" },
-      { title: view.general.updates.check.title, line: view.general.updates.check.line, tone: view.general.updates.check.tone, control: view.general.updates.check.can ? link("update-check", "Check now") : "", keywords: "update check now version newest latest" },
+      { title: view.general.updates.check.title, line: view.general.updates.check.line, tone: view.general.updates.check.tone, control: view.general.updates.check.restart ? link("update-restart", "Restart") : view.general.updates.check.can ? link("update-check", "Check now") : "", keywords: "update check now version newest latest" },
     ] }] : []),
   ] });
   out.push({ id: "notifications", title: "Notifications", sub: view.desktop ? "System notifications on Linux, macOS and Windows while the app is out of focus. Each kind has its own switch." : "Banners come from the desktop app.", groups: [
@@ -505,7 +507,7 @@ function browserPage(view: SettingsView): Page {
     if (sites.length) rows.push({ title: b.busy === "bring" ? "Bringing them in…" : n ? `Bring in ${n} ${n === 1 ? "sign-in" : "sign-ins"}` : "Tick the sites this project needs", line: b.said || (mac ? `The Mac asks once to share ${from.label.split(" · ")[0]}'s key. A copy is taken now: signing out in ${from.label} later doesn't sign Demesne out` : `A copy is taken now: signing out in ${from.label} later doesn't sign Demesne out`), ...(b.said.startsWith("!") ? { tone: "bad" as const, line: b.said.slice(1) } : {}), control: n && b.busy !== "bring" ? link("signins-bring", "Bring in") : "" });
     groups.push({ name: `Signed in, in ${from.label}`, right: n ? `${n} ticked` : "", rows });
   }
-  groups.push({ name: `In ${b.project || "this project"}`, right: data.kept.length ? String(data.kept.length) : "", rows: data.kept.length
+  groups.push({ name: `Brought in to ${b.project || "this project"}`, right: data.kept.length ? String(data.kept.length) : "", rows: data.kept.length
     ? data.kept.map((one) => ({ title: one.site, line: `From ${data.sources.find((source) => source.id === one.from)?.label ?? one.from} · ${agoWords(one.at)}`, control: link("signins-remove", "Remove", { site: one.site }, " quiet"), keywords: `${keywords} ${one.site}` }))
     : [{ title: "Nothing brought in yet", line: "Its chats share whatever you bring in, and it stays after a restart" }], hint: "Another project doesn't get these. Remove one to sign the browser out of that site." });
   return { id: "browser", title: "Browser", sub, groups };
@@ -619,7 +621,7 @@ function sorted(out: Page[], view: SettingsView): Page[] {
     if (open) keys.groups.at(-1)!.rows.push({ title: "Fewer shortcuts", control: link("settings-fold", "Fewer", { fold: "keys" }, " quiet") });
   }
   const notifications = page("notifications");
-  if (notifications?.groups[0]) notifications.groups[0].hint = view.desktop ? "System notifications on Linux, macOS and Windows, while the app is out of focus." : "Banners come from the desktop app.";
+  if (notifications?.groups[0]) notifications.groups[0].hint = view.desktop ? "They come as your system's own notifications, only while you are in another app." : "Banners come from the desktop app.";
   return out;
 }
 
@@ -635,7 +637,7 @@ const RENAME: Partial<Record<SettingsSection, { title: string; sub: string }>> =
 /// here keeps its place after these.
 const GROUP_ORDER: Partial<Record<SettingsSection, string[]>> = {
   general: ["Starting", "Tell me when", "While it works", "Updates"],
-  providers: ["Signed in", "API keys", "Sign in with your browser", "Configured providers", "Agents", "All agents", "Each agent", "Side work"],
+  providers: ["Signed in", "API keys", "Sign in with your browser", "Configured providers", "Agents", "All agents", "Each agent", "The model each one runs on", "Side work"],
   data: ["Your plan", "Turns by model", "Your chats", "Archived", "The daemon", "Where it keeps things", "Pictures", "Limits for one turn"],
 };
 function merged(out: Page[]): Page[] {
@@ -674,7 +676,7 @@ const MODES = [["ask", "Ask", "Asks before edits and commands", ["read"]], ["edi
 /// Turns a day over the window, all models together.
 const dailyTotal = (scores: ModelScore[]) => scores.reduce<number[]>((sum, score) => (score.daily ?? []).map((n, i) => n + (sum[i] ?? 0)), []);
 
-/// What needs you, at the top of General: restarts, failing connectors, a filling plan.
+/// What needs you, at the top of General: restarts, servers that failed, a filling plan.
 function overview(view: SettingsView): string {
   const info = view.info, own = view.plans.find((item) => item.provider === view.model.provider), plan = own ?? view.plans[0];
   const windows = plan ? planWindows(plan) : [];
@@ -683,21 +685,19 @@ function overview(view: SettingsView): string {
   if (info?.restart.includes("app.update")) looks.push({ icon: "↻", title: "A newer daemon came with this app", line: "It restarts by itself once nothing is working, or now", action: link("restart-daemon", "Restart") });
   else if (info?.restart.length) looks.push({ icon: "↻", title: "Settings you changed wait for a restart", line: info.restart.join(", "), action: link("restart-daemon", "Restart") });
   for (const server of view.connectors.servers.filter((item) => item.state === "failed"))
-    looks.push({ icon: "⌁", title: `The ${server.name} connector didn't start`, line: info?.mcp.find((item) => item.name === server.name)?.command ? `\`${info.mcp.find((item) => item.name === server.name)!.command}\` exits on start` : "Its server exits on start", action: link("settings-section", "Look", { id: "connectors" }) });
+    looks.push({ icon: "⌁", title: `The ${server.name} server didn't start`, line: info?.mcp.find((item) => item.name === server.name)?.command ? `\`${info.mcp.find((item) => item.name === server.name)!.command}\` exits on start` : "Its server exits on start", action: link("settings-section", "Look", { id: "connectors" }) });
   if (plan && fullest >= PLAN_LIMIT_AMBER) looks.push({ icon: "◔", title: `Your ${planTitle(plan)} plan is ${pct(fullest)} used`, line: fullest >= 100 ? "Used up until it resets" : "Close to the limit for this window", action: link("settings-section", "Usage", { id: "usage" }) });
   const asks = view.permissions.asks;
   if (asks && asks.thisWeek >= 10 && asks.thisWeek > asks.lastWeek) looks.push({ icon: "✓", title: `It asked you ${asks.thisWeek} times this week`, line: "Always on an approval, or Accept edits, asks less", action: link("settings-section", "Permissions", { id: "permissions" }) });
   if (!view.online) looks.push({ icon: "!", title: "The daemon isn't answering", line: "Chats wait until it's back", action: link("restart-daemon", "Restart") });
-  const look = `<div class="st-head"><span>Worth a look</span></div><div class="st-group">${looks.length
-    ? looks.map((item) => `<div class="st-row"><span class="ov-icon" aria-hidden="true">${h(item.icon)}</span><div class="st-tx"><b>${h(item.title)}</b><small>${words(item.line, [])}</small></div><div class="st-ctl">${item.action}</div></div>`).join("")
-    : `<div class="st-row"><span class="ov-icon" aria-hidden="true">✓</span><div class="st-tx"><b>Nothing needs you</b><small>Restarts, failing connectors and a filling plan show here</small></div></div>`}</div>`;
   // On General's top, and only when something needs you (pass 292 A).
-  return looks.length ? look : "";
+  if (!looks.length) return "";
+  return `<div class="st-head"><span>Worth a look</span></div><div class="st-group">${looks.map((item) => `<div class="st-row"><span class="ov-icon" aria-hidden="true">${h(item.icon)}</span><div class="st-tx"><b>${h(item.title)}</b><small>${words(item.line, [])}</small></div><div class="st-ctl">${item.action}</div></div>`).join("")}</div>`;
 }
 
 /// Appearance: a small window drawn with the app's own colours, then the themes as cards.
 function appearanceTop(view: SettingsView, themeLabel: string, groups: [string, SettingsTheme[]][]): string {
-  const preview = `<div class="ap-preview" aria-label="Preview of ${h(themeLabel)}"><div class="ap-win"><div class="ap-side"><span class="ap-mark">d.</span><i class="on">Settings page</i><i>Top bar tabs</i><i>Milky Way</i></div><div class="ap-main"><span class="ap-me">Make settings look good</span><p>Here’s an overview of your setup, with what’s <em>worth a look</em> first.</p><div class="ap-box"><span>Ask anything</span><em>${h(view.model.words)}</em></div></div></div></div>`;
+  const preview = `<div class="ap-preview" aria-label="Preview of ${h(themeLabel)}"><div class="ap-win"><div class="ap-side"><span class="ap-mark">d.</span><i class="on">Sign-in button</i><i>Invoice export</i><i>Weekend trip</i></div><div class="ap-main"><span class="ap-me">The sign-in button does nothing</span><p>Fixed. It waited on a <em>reply that never came</em>, and the checks pass.</p><div class="ap-box"><span>Ask anything</span><em>${h(view.model.words)}</em></div></div></div></div>`;
   const card = (theme: SettingsTheme) => {
     const c = theme.colors, on = theme.name === view.appearance.theme;
     const art = c ? `<span class="ap-art" style="--bg:${h(c.bg)};--sf:${h(c.surface)};--ac:${h(c.accent)};--tx:${h(c.text)}"><i></i><b></b></span>` : `<span class="ap-art plain"><i></i><b></b></span>`;

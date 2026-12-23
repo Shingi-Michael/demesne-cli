@@ -130,7 +130,8 @@ try {
   // The model hands it over: your mouse and keys reach the real page.
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
   assert.equal(await split.locator(".bs-foot").isVisible(), false, "no line under the page, and no button to take it or give it back");
-  assert.match(await split.locator(".bs-doing").innerText(), /Sign in to the Slow Pour admin, then go back to the chat/);
+  // (The page can say it is yours a moment before the step that asks arrives.)
+  await until("the bar says what you are asked to do", () => split.locator(".bs-doing").innerText(), (words) => /Sign in to the Slow Pour admin, then go back to the chat/.test(words));
   await act("/admin", click(56 + 150, 150), "ada@slowpour.test");
   await act("/admin", click(56 + 60, 232));
   await until("your click signed in", () => real("/admin"), (page) => /Signed in as ada@slowpour.test \(1\)/.test(page?.said ?? ""));
@@ -164,7 +165,7 @@ try {
   // Up, at the top: it does not move the page, but it is still you using it.
   await act("/admin", [{ type: "mouseWheel", x: 200, y: 300, deltaX: 0, deltaY: 200 }]);
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"), undefined, { timeout: 5000 });
-  assert.match(await split.locator(".bs-doing").innerText(), /Yours · the model waits/);
+  assert.equal(await split.locator(".bs-doing").isVisible(), false, "the turn is over, so nobody waits: no words in the bar");
   await act("/admin", click(56 + 60, 232));
   await until("your click counts once you took the page", () => real("/admin"), (page) => /\(3\)/.test(page?.said ?? ""));
   await split.locator(".bs-url").fill("localhost:" + site.port + "/cart");
@@ -245,7 +246,7 @@ try {
   await until("the Point button is on", () => split.locator('[data-go="point"]').getAttribute("aria-pressed"), (on) => on === "true");
   await win.waitForTimeout(300);
   await act("/cart", click(90, 80));
-  const chip = win.locator(".point-chip");
+  const chip = win.locator(".point-chip:not(.page-chip)");
   await chip.waitFor();
   assert.match(await chip.innerText(), /Cart heading/);
   assert.match((await chip.getAttribute("title")) ?? "", /On http:\/\/localhost:\d+\/cart/);
@@ -263,7 +264,7 @@ try {
   await until("pointing again", () => split.locator('[data-go="point"]').getAttribute("aria-pressed"), (on) => on === "true");
   await act("/cart", [{ type: "keyDown", keyCode: "Escape" }, { type: "keyUp", keyCode: "Escape" }]);
   await until("Esc stops it", () => split.locator('[data-go="point"]').getAttribute("aria-pressed"), (on) => on === "false");
-  assert.equal(await win.locator(".point-chip").count(), 1, "nothing more was picked");
+  assert.equal(await win.locator(".point-chip:not(.page-chip)").count(), 1, "nothing more was picked");
   await chip.click();
   await chip.waitFor({ state: "detached" });
   console.log("PASS: Point picks what you click on the page into the next message as a chip, without taking the page; Esc stops it.");

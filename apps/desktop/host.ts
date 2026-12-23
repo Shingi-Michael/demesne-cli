@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { loadCliSettings } from "@demesne/setup/cli-config.ts";
-import { daemonAddress, WorkspaceHost } from "./workspace/host.ts";
+import { daemonAddress, personName, WorkspaceHost } from "./workspace/host.ts";
 import { StateEncoder, type WorkspaceSnapshot } from "./workspace/state-wire.ts";
 import { MAX_INPUT_BYTES, parseDesktopInput, type DesktopBootstrap, type DesktopInput, type DesktopOutput, type DesktopRequest } from "./host-protocol.ts";
 
@@ -70,9 +70,8 @@ function userFirstName(): string {
   let name = "";
   try { name = execFileSync("git", ["config", "--global", "user.name"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000 }).trim(); } catch {}
   if (!name) { try { name = userInfo().username; } catch {} }
-  const first = (name.split(/\s+/)[0] ?? "").replace(/^[a-z]/, (c) => c.toUpperCase());
   // An account with no real name greets nobody rather than "root".
-  firstName = /^(unknown|root|user|admin|ubuntu|runner)$/i.test(first) ? "" : first;
+  firstName = personName(name.split(/\s+/)[0] ?? "");
   return firstName;
 }
 export class DesktopHost {

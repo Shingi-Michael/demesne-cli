@@ -164,6 +164,11 @@ const AGENTS_POLL_MS = 15_000;
 
 /** All privileged operations stay here. The web renderer gets snapshots and a
  * fixed set of actions, never a daemon token, shell, arbitrary URL, or filesystem API. */
+/// A name as a person says it, or "" for an account that is nobody's name (root, unknown).
+export function personName(name: string): string {
+  const said = name.trim();
+  return /^(unknown|root|user|admin|ubuntu|runner)$/i.test(said) ? "" : said.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
 /// Who is at the keyboard, for the sidebar's foot: the account's full name
 /// on macOS, otherwise the login name.
 const YOU = (() => {
@@ -173,10 +178,12 @@ const YOU = (() => {
       if (full) return full;
     }
   } catch { /* fall back to the login name */ }
-  try { return userInfo().username; } catch { return ""; }
+  try { return personName(userInfo().username); } catch { return ""; }
 })();
 const HISTORY_CHATS = 4, HISTORY_EVENTS = 80_000;
 /// A chat, or a project folder (Settings), whose memory a call is about.
+/// Nothing answers at the daemon's address any more. A daemon that is slow, or says no, is still there.
+const gone = (error: unknown) => /^(?:ECONNREFUSED|ConnectionRefused|FailedToOpenSocket|EHOSTUNREACH|ENETUNREACH|ECONNRESET|ConnectionClosed)$/.test(String((error as { code?: unknown } | null)?.code ?? ""));
 function memoryWhere(args: Record<string, unknown>): { session: string } | { root: string } {
   if (typeof args.session === "string" && args.session) return { session: args.session.slice(0, 200) };
   return { root: typeof args.root === "string" ? args.root.slice(0, 4000) : "" };
@@ -514,7 +521,7 @@ export class WorkspaceHost {
         this.themeRefreshTimer=setInterval(() => {
           if (this.disposed || this.themeRefreshBusy) return;
           this.themeRefreshBusy=true;
-          void this.refreshThemes().catch(() => {}).finally(() => { this.themeRefreshBusy=false; });
+          void this.refreshThemes().then(() => { this.missed = 0; }, (error) => this.noticeLoss(error)).finally(() => { this.themeRefreshBusy=false; });
         }, 2000);
         this.themeRefreshTimer.unref?.();
       }
@@ -542,7 +549,7 @@ export class WorkspaceHost {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
       }
-      if (this.selectedSession) await this.select(this.selectedSession, waitForModel);
+      if (this.selectedSession) await this.reopen(this.selectedSession, waitForModel);
       else if (this.options.home === "plain") await this.newSession(undefined, { plain: true, reuse: true, waitForModel });
       else {
         try {
@@ -571,10 +578,34 @@ export class WorkspaceHost {
         } catch {}
       }
       this.connection = "offline";
-      this.error = managedBy ? managedDaemonMessage(this.settings.dataDirectory, managedBy) : error instanceof Error ? error.message : String(error);
+      this.error = managedBy ? managedDaemonMessage(this.settings.dataDirectory, managedBy) : gone(error) ? `Can’t reach Demesne’s daemon at ${new URL(this.client.server).host}. Trying again.` : error instanceof Error ? error.message : String(error);
       this.publish();
       this.scheduleReconnect();
     }
+  }
+  /// The daemon can go away while the window is open (it crashed, or was stopped). The theme check asks it
+  /// something every two seconds; with no answer twice in a row it is gone, and the window says so and brings it back
+  /// instead of looking online until the next message fails.
+  private missed = 0;
+  private restarting = false;
+  private recovering: Promise<void> | null = null;
+  private noticeLoss(error: unknown) {
+    if (!gone(error) || this.connection !== "online" || this.busy || this.restarting || this.replacingDaemon) return;
+    if (++this.missed >= 2) void this.recover().catch(() => {});
+  }
+  private recover(): Promise<void> {
+    this.missed = 0;
+    return this.recovering ??= this.connect(false).finally(() => { this.recovering = null; });
+  }
+  /// The chat that was open when the connection went, with the files waiting on its next message and the words
+  /// queued behind a turn that was cut off (back in the composer, to send again or not).
+  private async reopen(id: string, waitForModel: boolean) {
+    const same = this.current?.session.id === id, files = this.attachments, queued = this.queue;
+    await this.select(id, waitForModel);
+    if (!same || (!files.length && !queued.trim())) return;
+    this.attachments = files;
+    if (queued.trim()) { this.draft = this.draft.trim() ? `${queued}\n\n${this.draft}` : queued; this.draftVersion++; }
+    this.publish();
   }
   private scheduleReconnect() {
     if (this.disposed || this.reconnectTimer || this.connection === "online") return;
@@ -1419,7 +1450,21 @@ export class WorkspaceHost {
       this.panelWatchTimer.unref();
     }
   }
+  /// One action from the window. When the daemon turns out to be gone, it is brought back first: a message is
+  /// then sent again unless the chat already has it, anything else says what happened in plain words.
   async handle(method: string, raw: unknown): Promise<unknown> {
+    const had = new Set(this.current?.state.session.turns.map((turn) => turn.id));
+    try { return await this.perform(method, raw); }
+    catch (error) {
+      if (!gone(error) || this.disposed || this.restarting || this.replacingDaemon || ["connect", "start-daemon", "restart-daemon"].includes(method)) throw error;
+      // Something else refused (a model server being set up, say): the daemon still answers.
+      if (method !== "submit" && await this.client.health().then(() => true, () => false)) throw error;
+      if (this.connection === "online") await this.recover().catch(() => {});
+      if (method === "submit" && (this.connection as string) === "online") return this.current?.state.session.turns.some((turn) => !had.has(turn.id)) ? undefined : this.perform(method, raw);
+      throw new Error((this.connection as string) === "online" ? "Demesne lost its daemon for a moment; it is back. Try that again." : "Demesne can’t reach its daemon. It keeps trying; try that again in a moment.");
+    }
+  }
+  private async perform(method: string, raw: unknown): Promise<unknown> {
     const args = argsRecord(raw ?? {});
     const globals = new Set([
       "bootstrap",
@@ -2322,13 +2367,16 @@ export class WorkspaceHost {
       const busy = this.sessions.some((session) => ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
       if (busy) throw new Error("Something is working. Restart the daemon when it is done.");
       const control = this.daemonControl();
-      const stopped = await stopDaemon(control);
-      if (!stopped.stopped && stopped.message !== "Daemon is not running.") throw new Error(stopped.message);
-      // A scheduled task's daemon comes back on its own within seconds; one
-      // started here would take the data directory from it.
-      const managedBy = managedDaemonBy(this.settings.dataDirectory);
-      if (managedBy) await this.awaitManagedDaemon(managedBy);
-      else await this.startDaemon();
+      this.restarting = true;
+      try {
+        const stopped = await stopDaemon(control);
+        if (!stopped.stopped && stopped.message !== "Daemon is not running.") throw new Error(stopped.message);
+        // A scheduled task's daemon comes back on its own within seconds; one
+        // started here would take the data directory from it.
+        const managedBy = managedDaemonBy(this.settings.dataDirectory);
+        if (managedBy) await this.awaitManagedDaemon(managedBy);
+        else await this.startDaemon();
+      } finally { this.restarting = false; }
       this.restartFor.clear();
       return this.settingsInfo();
     }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -57,6 +57,13 @@ test("the bar says what the model is doing at the end of the address, and nothin
   expect(splitDoing(null, null)).toBeNull();
   // A page you took yourself: the model waits for you.
   expect(splitDoing(null, "Clicked “Pay”", true)).toEqual({ tone: "mine", words: "Yours · the model waits" });
+});
+
+test("the bar shows an address without its scheme, on the live page and in a replay", () => {
+  expect(shownAddress("http://localhost:5173/admin")).toBe("localhost:5173/admin");
+  expect(shownAddress("https://slowpour.test/checkout?from=http://a")).toBe("slowpour.test/checkout?from=http://a");
+  expect(shownAddress("about:blank")).toBe("");
+  expect(shownAddress(undefined)).toBe("");
 });
 
 test("only a web address opens in your own browser", () => {

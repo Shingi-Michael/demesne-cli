@@ -11,59 +11,131 @@ import type { Routine } from "@demesne/protocol";
 /// this long; older ones wait for the next.
 const LATE_HOURS = 12;
 const RUNS_KEPT = 20;
-const DAY_NAMES = ["sun", "mon", "tues", "wednes", "thurs", "fri", "satur"];
 const DAY_WORDS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAYS_WORDS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
 
 export interface RoutineWhen { days: number[]; at: string }
 
-/// The when and the what of a routine sentence, or why it couldn't be read.
-export function parseRoutine(sentence: string): (RoutineWhen & { prompt: string }) | { error: string } {
-  // When comes first: with a comma, only the words before it are read for
-  // the time, so the task itself can say "on Fridays" freely.
-  const whole = sentence.trim().replace(/\s+/g, " "), comma = whole.indexOf(",");
-  let text = ` ${comma > 0 ? whole.slice(0, comma) : whole} `;
-  const rest = comma > 0 ? whole.slice(comma + 1) : "";
-  const take = (pattern: RegExp) => {
-    const match = text.match(pattern);
-    if (match) text = text.replace(match[0], " ");
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+/// A day's name, whole or short: "Monday", "Mondays", "Mon", "Tues".
+const DAY = "(sun|mon|tue|wed|thu|fri|sat)(?:s?days?|nesdays?|rs?days?|urdays?|s|rs?)?\\.?(?![\\w'’])";
+const PART = "(morning|afternoon|evening|night)s?\\b";
+/// When a part of the day is all that is said.
+const PART_HOUR: Record<string, number> = { morning: 9, afternoon: 14, evening: 18, night: 22 };
+const dayIndex = (word: string) => ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(word.slice(0, 3).toLowerCase());
+const NO_SUCH_TIME = "That time doesn't exist. Try “at 9” or “at 17:30”.";
+
+interface WhenRead { days?: number[]; part?: string; time?: { hour: number; minute: number; half?: string; exact: boolean }; rest: string; error?: string }
+
+/// Reads the when at the start of `text`, one phrase after another ("every Monday", "morning", "at 9"), until
+/// the words stop being about when. What is left is the task, so it can name days and times of its own.
+function readWhen(text: string): WhenRead {
+  const read: WhenRead = { rest: text.trim() };
+  let afterComma = false;
+  const take = (pattern: string) => {
+    const match = read.rest.match(new RegExp(`^${pattern}`, "i"));
+    if (match) read.rest = read.rest.slice(match[0].length);
     return match;
   };
-  let days: number[] | null = null;
-  let fallbackHour: number | null = null;
-  const day = `(?:${DAY_NAMES.join("|")})days?`;
-  const named = take(new RegExp(`\\b(?:every|each|on)?\\s*(${day}(?:\\s*(?:,|and|&)\\s*${day})*)\\b`, "i"));
-  if (named) days = [...new Set(named[1]!.toLowerCase().match(new RegExp(day, "g"))!.map((word) => DAY_NAMES.findIndex((name) => word.startsWith(name))))].sort();
-  else if (take(/\b(?:every|on)?\s*weekdays?\b/i)) days = [1, 2, 3, 4, 5];
-  else if (take(/\b(?:every|on)?\s*weekends?\b/i)) days = [0, 6];
-  else {
-    const daily = take(/\b(?:every|each) (day|morning|evening|night)\b|\bdaily\b|\bnightly\b/i);
-    if (daily) {
-      days = [0, 1, 2, 3, 4, 5, 6];
-      const part = (daily[1] ?? daily[0]).toLowerCase();
-      fallbackHour = part === "morning" ? 9 : part === "evening" ? 18 : part === "night" || part === "nightly" ? 22 : null;
+  for (;;) {
+    const comma = take("[\\s,;:–—-]+");
+    if (comma) afterComma = /\S/.test(comma[0]);
+    if (!read.days) {
+      // After a comma the task has usually begun ("At noon, Monday review prep"): only a plain "every Monday" or "Mondays" is still the when.
+      const every = afterComma ? "(?:every|each|on)\\s+" : "(?:(?:every|each|on)\\s+)?";
+      const range = take(`${every}${DAY}\\s*(?:to|through|until|-|–)\\s*${DAY}`);
+      if (range) {
+        const from = dayIndex(range[1]!), to = dayIndex(range[2]!);
+        read.days = EVERY_DAY.filter((day) => from <= to ? day >= from && day <= to : day >= from || day <= to);
+        continue;
+      }
+      const named = take(`${every}${DAY}(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|and\\s+|&\\s*)(?:on\\s+)?${DAY.replace("(sun", "(?:sun")})*`) ?? (afterComma ? take("(?:sun|mon|tues|wednes|thurs|fri|satur)days\\b") : null);
+      if (named) {
+        read.days = [...new Set(named[0].toLowerCase().match(/\b(?:sun|mon|tue|wed|thu|fri|sat)/g)!.map(dayIndex))].sort();
+        continue;
+      }
+      if (take(`${every}(?:week|work|working )days?\\b`)) { read.days = [1, 2, 3, 4, 5]; continue; }
+      if (take(`${every}weekends?\\b`)) { read.days = [0, 6]; continue; }
+      const daily = take(`(?:every|each)\\s+(?:single\\s+)?(?:day\\b|${PART})`) ?? take("(?:daily|nightly)\\b");
+      if (daily) {
+        read.days = EVERY_DAY;
+        if (daily[1]) read.part ??= daily[1].toLowerCase();
+        else if (/^nightly/i.test(daily[0])) read.part ??= "night";
+        continue;
+      }
+    }
+    if (!read.part) {
+      // "Monday morning", "at 6 in the evening"; after a comma only "in the morning", since the task may start with the word.
+      const part = take(afterComma || !(read.days || read.time) ? `(?:in\\s+the|every|each)\\s+${PART}` : `(?:(?:in\\s+the|at)\\s+)?${PART}`);
+      if (part) { read.part = part[1]!.toLowerCase(); continue; }
+    }
+    if (!read.time) {
+      const noon = take("(?:at\\s+)?(noon|midnight)\\b");
+      if (noon) { read.time = { hour: noon[1]!.toLowerCase() === "noon" ? 12 : 0, minute: 0, exact: true }; continue; }
+      const end = "(?=[\\s,.;:!?–—-]|$)", half = "\\s*(am|pm|a\\.m\\.|p\\.m\\.)";
+      const time = take(`(?:at|@)\\s*(\\d{1,2})(?:[:.](\\d{2}))?(?:${half})?(?:\\s*o['’]?clock)?${end}`)
+        ?? take(`(\\d{1,2}):(\\d{2})(?:${half})?${end}`) ?? take(`(\\d{1,2})()${half}${end}`);
+      if (time) {
+        const hour = Number(time[1]), minute = Number(time[2] || 0);
+        if (hour > 23 || minute > 59) return { ...read, error: NO_SUCH_TIME };
+        read.time = { hour, minute, half: time[3]?.toLowerCase().replace(/\./g, ""), exact: /^0\d/.test(time[1]!) || hour > 12 };
+        if (new RegExp(`^\\s*(?:,|and|&)\\s*(?:and\\s+)?(?:at\\s+)?\\d{1,2}(?::\\d{2}|${half})`, "i").test(read.rest) || /^\s*(?:and|&)\s*(?:at\s+)?(?:\d{1,2}|noon|midnight)\s*(?:,|$)/i.test(read.rest)) return { ...read, error: "A routine runs at one time of day. Write a second one for the other time." };
+        continue;
+      }
+    }
+    return read;
+  }
+}
+
+/// A schedule people ask for that a routine can't keep yet, said plainly instead of guessed at.
+function unkept(text: string): string | null {
+  const start = text.trim();
+  if (/^(?:hourly\b|(?:every|each)\s+(?:(?:\d+|half(?:\s+an)?|other|few|two|three|four|six|ten|fifteen|twenty|thirty)\s+)?(?:hour|minute|min)s?\b)/i.test(start)) return "A routine runs once a day at most. Say which days and a time, like “Every weekday at 9, …”.";
+  if (/^(?:weekly\b|(?:every|each|once\s+a)\s+week\b)/i.test(start)) return "Say which day of the week, like “Every Monday at 9, …”.";
+  if (/^(?:monthly\b|yearly\b|(?:every|each)\s+(?:other|second|third|\d+|two|three)\b|(?:every|each|once\s+a)\s+(?:month|quarter|year)\b|(?:on\s+)?the\s+(?:first|last|\d{1,2}(?:st|nd|rd|th))\b|(?:every|each)\s+(?:first|last|\d{1,2}(?:st|nd|rd|th))\b)/i.test(start)) return "A routine repeats every week on the days you name, like “Every Monday at 9, …”.";
+  if (/^(?:tomorrow|today|tonight|once|next\s+\w+|in\s+(?:\d+|an?|two|three)\s+(?:minute|hour|day|week)s?)\b/i.test(start)) return "A routine repeats; it can't run just once. Say the days, like “Every Monday at 9, …”.";
+  return null;
+}
+
+/// The when and the what of a routine sentence, or why it couldn't be read.
+/// The when comes first ("Every weekday at 9, list the PRs"), or last ("List the PRs every weekday at 9").
+export function parseRoutine(sentence: string): (RoutineWhen & { prompt: string }) | { error: string } {
+  const whole = sentence.trim().replace(/\s+/g, " ").replace(/^(every|each) week on /i, "$1 ");
+  const cannot = unkept(whole);
+  if (cannot) return { error: cannot };
+  const read = readWhen(whole);
+  if (read.error) return { error: read.error };
+  let task = read.rest;
+  if (!read.days || !read.time) {
+    // The rest of the when, or all of it, may close the sentence.
+    const words = task.split(" ");
+    for (let from = 1; from < words.length; from++) {
+      const tail = readWhen(words.slice(from).join(" "));
+      if (tail.error || /[^\s.!]/.test(tail.rest) || !(tail.days || tail.time) || (tail.days && read.days) || (tail.time && read.time)) continue;
+      // "…due on Fridays" alone belongs to the task once the start already said when.
+      if ((read.days || read.time) && /[,;:]\s*$/.test(whole.slice(0, whole.length - read.rest.length))) break;
+      read.days ??= tail.days; read.time ??= tail.time; read.part ??= tail.part;
+      task = words.slice(0, from).join(" ");
+      break;
     }
   }
-  let at: string | null = null;
-  const noon = take(/\b(?:at )?(noon|midnight)\b/i);
-  if (noon) at = noon[1]!.toLowerCase() === "noon" ? "12:00" : "00:00";
-  else {
-    const time = take(/\b(?:at )(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?=[\s,.;:!?])/i) ?? take(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?=[\s,.;:!?])/i);
-    if (time) {
-      let hour = Number(time[1]), minute = Number(time[2] ?? 0);
-      const half = time[3]?.toLowerCase().replace(/\./g, "");
-      if (half === "pm" && hour < 12) hour += 12;
-      else if (half === "am" && hour === 12) hour = 0;
-      // A bare 1 to 6 is the afternoon: nobody schedules work for 5 a.m. by saying "at 5".
-      else if (!half && hour >= 1 && hour <= 6) hour += 12;
-      if (hour > 23 || minute > 59) return { error: "That time doesn't exist. Try “at 9” or “at 17:30”." };
-      at = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-    }
-  }
-  if (!days && !at) return { error: "Say when first, like “Every weekday at 9, …” or “Every Monday at 17:00, …”." };
-  const prompt = `${text} ${rest}`.replace(/\s+/g, " ").replace(/^[\s,.;:–—-]+|[\s,;:–—-]+$/g, "").replace(/^(?:then|and)\s+/i, "");
+  if (!read.days && !read.time) return { error: "Say when first, like “Every weekday at 9, …” or “Every Monday at 17:00, …”." };
+  const prompt = task.replace(/^[\s,.;:–—-]+|[\s,;:–—-]+$/g, "").replace(/^(?:then|and)\s+/i, "");
   if (!prompt) return { error: "Say what to do after when, like “Every weekday at 9, list the PRs waiting on me”." };
-  return { days: days ?? [0, 1, 2, 3, 4, 5, 6], at: at ?? `${String(fallbackHour ?? 9).padStart(2, "0")}:00`, prompt: prompt[0]!.toUpperCase() + prompt.slice(1) };
+  return { days: read.days ?? EVERY_DAY, at: clockOf(read), prompt: prompt[0]!.toUpperCase() + prompt.slice(1) };
+}
+
+/// The time of day as "17:30". A part of the day says which half a bare hour is in ("Monday evening at 7");
+/// with nothing to go by, 1 to 6 is the afternoon: nobody schedules work for 5 a.m. by saying "at 5".
+function clockOf({ time, part }: WhenRead): string {
+  let hour = time?.hour ?? PART_HOUR[part ?? "morning"]!;
+  if (time?.half) hour = hour > 12 ? hour : hour % 12 + (time.half === "pm" ? 12 : 0);
+  else if (time && !time.exact) {
+    if (part === "morning") hour = hour === 12 ? 0 : hour;
+    else if (part === "night") hour = hour === 12 ? 0 : hour >= 5 ? hour + 12 : hour;
+    else if (part ? hour < 12 : hour >= 1 && hour <= 6) hour += 12;
+  }
+  return `${String(hour).padStart(2, "0")}:${String(time?.minute ?? 0).padStart(2, "0")}`;
 }
 
 /// "Weekdays · 8:30", "Every day · 9:00", "Mon, Thu · 17:00".

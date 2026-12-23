@@ -13,7 +13,8 @@ import { splitNextPrompt } from "../../../packages/protocol/src/next-prompt.ts";
 import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { clockWords } from "./clock.ts";
+import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -151,9 +152,10 @@ const h = (value: unknown) =>
 const shortcut = (key: string) => /Mac/i.test(navigator.platform) ? key.replace(/^Ctrl\+/, "⌘") : key;
 const k = (key: string) => `<kbd>${h(shortcut(key))}</kbd>`;
 /// A model by its name, or its id in words when the provider gives no name:
-/// "qwen/qwen3.8-27b-instruct" reads "Qwen3.8 27B Instruct".
+/// "qwen/qwen3.8-27b-instruct" reads "Qwen3.8 27B Instruct". A GPT keeps its dashes ("GPT-6.2-Sol"),
+/// as its own name does, so it doesn't change once the catalog is read.
 const modelWords = (model: { id: string; displayName?: string | null }) => model.displayName?.trim() || model.id.split("/").at(-1)!.split(/[-_]/).filter(Boolean)
-  .map((word) => /^\d+(\.\d+)?[bkm]$/i.test(word) ? word.toUpperCase() : /^(gpt|glm|llm|vl|it)$/i.test(word) ? word.toUpperCase() : word.replace(/^./, (c) => c.toUpperCase())).join(" ");
+  .map((word) => /^\d+(\.\d+)?[bkm]$/i.test(word) ? word.toUpperCase() : /^(gpt|glm|llm|vl|it)$/i.test(word) ? word.toUpperCase() : word.replace(/^./, (c) => c.toUpperCase())).join(/(^|\/)gpt-/i.test(model.id) ? "-" : " ");
 /// The agent tool whose chat this is (agent-cli.ts), or null for a model's chat.
 const housedHere = (snapshot: Snapshot | null = state) => snapshot?.session ? snapshot.housed?.find((agent) => agent.sessionId === snapshot.session!.id) ?? null : null;
 const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" };
@@ -807,7 +809,7 @@ export function nextWords(next: string | null | undefined, now = new Date()) {
   if (!next) return "";
   const at = new Date(next);
   if (Number.isNaN(at.getTime())) return "";
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?([AP])M$/i, (_, half: string) => ` ${half.toLowerCase()}m`);
+  const time = clockWords(at);
   const day = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
   return day <= 0 ? `next ${time}` : day === 1 ? `tomorrow ${time}` : `next ${at.toLocaleDateString([], { weekday: "short" })}`;
 }
@@ -1151,7 +1153,7 @@ function renderRowMenu() {
   } else {
     const path = rowMenu.path, here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
     const count = state.sessions.filter((one) => one.workspace === path).length;
-    menu.innerHTML = item("New chat here", "new") + item("Show in Finder", "reveal") + line
+    menu.innerHTML = item("New chat here", "new") + item(/Mac/i.test(navigator.platform) ? "Show in Finder" : /Win/i.test(navigator.platform) ? "Show in Explorer" : "Show in Files", "reveal") + line
       + (count ? item("Archive all its chats", "archive-all", String(count)) : "")
       + (path === here ? '<p class="row-menu-note">Open another project to remove this one.</p>'
         : rowMenuSure ? item("Remove from Demesne?", "remove", "", "danger sure") + `<p class="row-menu-note">${count ? `Its ${count} ${count === 1 ? "chat is" : "chats are"} deleted. ` : ""}The folder and your code stay on disk.</p>`
@@ -1671,7 +1673,8 @@ function renderBrowserSplit() {
   const working = run && last && last.state === "running" && !ask ? `${verb(last as unknown as ToolEntry)} ${stepTarget(last as unknown as ToolEntry)}`.trim() : null;
   // A page you hand back stops being a new tab: the model carries on where it was.
   if (split.home && !split.held) split.home = false;
-  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took);
+  // Nobody waits once the turn is over: the page is then simply open, with no words and no amber edge.
+  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took && Boolean(run));
   const yours = splitYours();
   aside.classList.toggle("yours", yours && !split.home);
   aside.classList.toggle("done", !run);
@@ -1721,13 +1724,13 @@ function renderSplitReplay(aside: HTMLElement) {
   const want = frames.map((one, index) => `<button type="button" data-replay="${index}" class="${index === at ? "on" : ""}" aria-label="Step ${index + 1}: ${h(one.label)}" title="${h(one.label)}"></button>`).join("");
   if (dots.innerHTML !== want) dots.innerHTML = want;
   const url = aside.querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = frame.url;
+  if (url && document.activeElement !== url) url.value = shownAddress(frame.url);
 }
 function endSplitReplay() {
   if (!splitReplay) return;
   splitReplay = null;
   const url = el("browser-split").querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = split.frame?.url ?? "";
+  if (url && document.activeElement !== url) url.value = shownAddress(split.frame?.url);
   renderBrowserSplit();
 }
 /// "Replay browser" under a finished turn: the pictures the daemon kept of each step that did something.
@@ -1750,8 +1753,8 @@ function placeSplitView() {
   let rect: { x: number; y: number; width: number; height: number } | null = null;
   if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.home && document.visibilityState === "visible") {
     const box = view.getBoundingClientRect();
-    // While the page is yours its amber edge stays in sight around it.
-    const edge = aside.classList.contains("yours") ? 2 : 0;
+    // While the page is yours and the model waits, its amber edge stays in sight around it.
+    const edge = aside.classList.contains("yours") && !aside.classList.contains("done") ? 2 : 0;
     // Anything of ours over the area (a notice, a card) would be under the real page: it steps aside instead.
     const clear = [0.06, 0.5, 0.94].every((kx) => [0.06, 0.5, 0.94].every((ky) => { const top = document.elementFromPoint(box.left + box.width * kx, box.top + box.height * ky); return Boolean(top && view.contains(top)); }));
     if (clear && box.width >= 160 && box.height >= 160) rect = { x: box.left + edge, y: box.top + edge, width: box.width - edge * 2, height: box.height - edge * 2 };
@@ -1774,13 +1777,13 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   url.readOnly = !page;
   url.tabIndex = page ? 0 : -1;
   url.placeholder = split.home ? "Type an address" : "";
-  const shown = split.home ? "" : split.frame?.url ?? "";
-  if (document.activeElement !== url) url.value = shown.replace(/^https?:\/\//, "").replace(/^about:blank$/, "");
+  if (document.activeElement !== url) url.value = split.home ? "" : shownAddress(split.frame?.url);
   url.title = split.frame?.title ?? "";
   const words = aside.querySelector<HTMLElement>(".bs-doing")!;
   const html = doing ? `<i></i><span>${h(doing.words)}</span>` : "";
   if (words.dataset.html !== html) { words.innerHTML = html; words.dataset.html = html; }
   words.className = `bs-doing ${doing?.tone ?? ""}`;
+  words.title = doing?.words ?? "";
   words.hidden = !doing || split.home;
   aside.querySelector<HTMLElement>(".bs-load")!.hidden = !(split.frame?.loading && !split.home);
   // Pointing works on the page itself (the real view in the window), and doesn't take it from the model.
@@ -1802,7 +1805,7 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   if (shield.dataset.html !== shieldHtml) { shield.innerHTML = shieldHtml; shield.dataset.html = shieldHtml; }
   shield.hidden = !guard;
   shield.classList.toggle("off", guard?.on === false);
-  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked} ad${guard.blocked === 1 ? "" : "s"} and trackers kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
+  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked === 1 ? "1 ad or tracker" : `${guard.blocked} ads and trackers`} kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
   shield.setAttribute("aria-label", shield.title);
   const zoom = aside.querySelector<HTMLButtonElement>(".bs-zoom")!, zoomed = split.home ? "" : zoomWords(split.frame?.zoom);
   if (zoom.textContent !== zoomed) zoom.textContent = zoomed;
@@ -2538,12 +2541,13 @@ const isLightTheme = (name: string) => {
 };
 function renderFoot() {
   if (!state) return;
-  const you = state.you || "You", first = you.split(/\s+/)[0] || you;
+  const you = state.you || document.body.dataset.user || "You", first = you.split(/\s+/)[0] || you;
   const plan = state.model.provider === "Codex" ? "Codex plan" : state.chatgptAccount?.planEnabled ? "ChatGPT plan" : state.model.provider || "";
   const light = isLightTheme(state.theme);
   const limits = currentPlan(), top = limits && planUsed(limits);
   const used = top ? `${Math.round(top.window.usedPercent)}% used` : "";
-  const planLine = [plan, used].filter(Boolean).join(" · ");
+  // There's room for one of the two: how much is used, once the plan says it. Resting on it says both.
+  const planLine = [plan, used].filter(Boolean).join(" · "), short = used || plan;
   const html = [first, planLine, light].join("\0");
   const foot = document.querySelector<HTMLElement>(".sidebar-foot");
   if (!foot || foot.dataset.html === html) return;
@@ -2551,8 +2555,9 @@ function renderFoot() {
   el("sidebar-avatar").textContent = first[0]?.toUpperCase() ?? "";
   el("sidebar-you").textContent = first;
   el("sidebar-you").title = you;
-  el("sidebar-plan").textContent = planLine;
-  el("sidebar-plan").title = state.chatgptAccount?.email ?? plan;
+  // Whole or not at all: in its own box it wraps out of sight when it doesn't fit (workspace.css).
+  el("sidebar-plan").innerHTML = short ? `<span>${h(short)}</span>` : "";
+  el("sidebar-plan").title = [planLine, state.chatgptAccount?.email].filter(Boolean).join("\n");
   const theme = el("sidebar-theme"), word = light ? "Dark theme" : "Light theme";
   theme.innerHTML = light ? ICON_MOON : ICON_SUN;
   theme.title = word;
@@ -2622,7 +2627,8 @@ function renderStatus() {
   const working = Boolean(state.activeTurnId) && !["approval", "waiting", "failed"].includes(phase);
   // The composer names the model and the context used, and a session's top
   // bar carries its live state, so a session has no status bar.
-  el("status").dataset.quiet = String(phase === "ready");
+  // Offline and connecting are the banner's to say.
+  el("status").dataset.quiet = String(["ready", "offline", "connecting"].includes(phase));
   el("status").hidden = inSession();
   const housedAgent = housedHere(), modelChip = el("composer-model");
   // An agent's chat runs that agent: its name, and no model to pick.
@@ -4534,8 +4540,10 @@ function renderHero() {
     asks: state.asks,
     shown: { ask: awayAskShown },
   }) : [];
-  // Back to the chat you were last in, with the last thing you asked there.
-  const last = [...here].filter((session) => session.turns > 0).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+  // Back to the chat you were last in, with the last thing you asked there. One the sentences name
+  // (it waits, works or a routine ran it) is a click away already, so it isn't said twice.
+  const said = new Set([...waiting, ...busy].map((session) => session.id).concat(ran.map((run) => run.sessionId)));
+  const last = [...here].filter((session) => session.turns > 0 && !said.has(session.id)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
   const asked = waiting.find((session) => session.id === awayAskShown)?.ask;
   const pickTitle = last && chatTitle(last.id);
   const signature = JSON.stringify([sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)]]);
@@ -5020,6 +5028,12 @@ function applyInk() {
   if (inkName === "neutral") delete document.documentElement.dataset.ink;
   else document.documentElement.dataset.ink = inkName;
 }
+/// What the window opens in next time, before the app is up (look.ts).
+function keepLook() {
+  const root = document.documentElement, { theme, appearance, ink } = root.dataset;
+  if (!theme) return;
+  try { localStorage.setItem("demesne-look", JSON.stringify({ theme, appearance, ink, style: root.style.cssText })); } catch { /* storage may be off */ }
+}
 applyGlass(); applyInk();
 async function settingsCall(method: string, args: Record<string, unknown> = {}) {
   try {
@@ -5083,6 +5097,7 @@ function renderSettingsNav() {
   const sidebar = document.getElementById("desktop-sidebar"), nav = document.getElementById("settings-nav");
   if (!sidebar || !nav) return;
   const open = pageOpen === "settings";
+  if (open !== sidebar.classList.contains("settings-open")) document.dispatchEvent(new CustomEvent("demesne:settings-open", { detail: open }));
   sidebar.classList.toggle("settings-open", open);
   nav.hidden = !open;
   if (!open) { settingsNavHtml = ""; return; }
@@ -5581,7 +5596,7 @@ document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
   if (!(input instanceof HTMLInputElement) || !input.matches("[data-glass]")) return;
   glassLevel = Math.min(100, Math.max(0, Number(input.value) || 0));
-  applyGlass();
+  applyGlass(); keepLook();
 });
 document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
@@ -5697,6 +5712,12 @@ let composerSignature = "",
 let composerSlot = "chat", questionDraftVersion = 0;
 let answeringQuestion = false;
 let composerSession: string | null = null, heldChatDraft: string | null = null;
+/// Since when the composer has stood without a chat (from the start, while the window opens its first one).
+let noChatSince = 0;
+/// Enter came before the window had its first chat: your message goes as soon as it does.
+/// (Earlier still, before this script listened, that Enter was a new line at the end.)
+let sendWaits = /\S[^\S\n]*\n$/.test(editor.value);
+if (sendWaits) editor.value = editor.value.trimEnd();
 /// The question the turn waits on, which the composer answers. An open
 /// question doesn't hold the composer: you answer it in its card.
 function pendingQuestion() { return state?.questions.find((q) => !q.open); }
@@ -6754,7 +6775,7 @@ function renderOverlay() {
     const { candidates, selected, loading, armed, message, staleDays } = state.cleanup;
     const chosen = new Set(selected);
     title = "Clean up chats";
-    subtitle = loading ? "looking…" : `${chosen.size} of ${candidates.length} selected`;
+    subtitle = loading ? "looking…" : candidates.length ? `${chosen.size} of ${candidates.length} selected` : "";
     filter = false;
     footerNote = message ?? "Deleting can't be undone. The open chat and running ones are never listed.";
     const GROUPS: Record<string, string> = { empty: "Empty", missing: "Folder gone", archived: "Archived", unfinished: "Never finished", quick: "Quick questions", stale: `Not used in ${staleDays}+ days` };
@@ -7030,8 +7051,8 @@ function renderCompletion() {
     .querySelector(".selected")
     ?.scrollIntoView({ block: "nearest" });
 }
-/// When you last typed in the composer, and last sent from it.
-let draftTypedAt = 0, draftSentAt = 0;
+/// When you last typed in the composer (words already there came before this script did), and last sent from it.
+let draftTypedAt = editor.value.trim() ? Date.now() : 0, draftSentAt = 0;
 function changedDraft() {
   draftTypedAt = Date.now();
   const question=pendingQuestion();
@@ -7116,6 +7137,7 @@ async function pointAt(key: string) {
   editor.focus();
 }
 async function submitText(value = editor.value, wait = false) {
+  if (state && !state.session && state.connection !== "offline" && !state.setup && !state.untrustedWorkspace && value === editor.value) { sendWaits = Boolean(value.trim()); return; }
   draftSentAt = Date.now();
   if (!state) return;
   // Notes on the diff open the next message; a message may be only notes.
@@ -7808,7 +7830,11 @@ async function dispatch(
     return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived"].includes(page) ? page : "scheduled") as PageKind);
   }
   if (action.startsWith("foundry-")) return foundryAction(action, args);
-  if (action === "settings-section") return isSettingsSection(args.id) ? settingsSection(args.id) : undefined;
+  if (action === "settings-section") {
+    if (!isSettingsSection(args.id)) return;
+    if (pageOpen !== "settings") openPage("settings");
+    return settingsSection(args.id);
+  }
   if (action === "settings-fold") { settingsUi.fold = settingsUi.fold === args.fold ? "" : String(args.fold); return renderPage(); }
   if (action === "system-theme-toggle") {
     const source=state?.systemThemeSource;
@@ -7817,6 +7843,7 @@ async function dispatch(
     return saveSystemThemeSource(args.enabled===true,path);
   }
   if (action === "update-check") { document.dispatchEvent(new Event("demesne:check-update")); return; }
+  if (action === "update-restart") { document.dispatchEvent(new Event("demesne:restart-update")); return; }
   if (action === "settings-local") {
     if (args.key === "openOn") { openOn = args.value === "last" ? "last" : "home"; try { localStorage.setItem("demesne-open-on", openOn); } catch {} }
     if (args.key === "activityBorder" && typeof args.value === "boolean") {
@@ -7824,7 +7851,7 @@ async function dispatch(
       try { localStorage.setItem("demesne-activity-border", activityBorder ? "on" : "off"); } catch {}
       renderStatus();
     }
-    if (args.key === "ink" && isInk(args.value)) { inkName = args.value; try { localStorage.setItem("demesne-ink", inkName); } catch {} applyInk(); }
+    if (args.key === "ink" && isInk(args.value)) { inkName = args.value; try { localStorage.setItem("demesne-ink", inkName); } catch {} applyInk(); keepLook(); }
     if (args.key === "homeSky" && isHomeSky(args.value)) { homeSkyPiece = args.value; try { localStorage.setItem("demesne-home-sky", homeSkyPiece); } catch {} homeSky?.setPiece(homeSkyPiece); }
     if (args.key === "updates") { const next = await api<AppUpdate>("desktop-update", { action: args.value === true ? "on" : "off" }).catch(() => null); if (next) appUpdate = next; }
     if (args.key === "awake") { keepAwake = args.value === true; try { localStorage.setItem("demesne-awake", keepAwake ? "on" : "off"); } catch {} renderAwake(); }
@@ -8696,6 +8723,7 @@ function applyPalette(next: Snapshot) {
   document.documentElement.dataset.theme=fallback ? resolved!.name : next.theme;
   document.documentElement.dataset.appearance=dark?"dark":"light";
   renderedPalette=colors;
+  keepLook();
 }
 systemAppearance.addEventListener("change",()=>{if(window.demesne.mode!=="desktop" && state?.theme==="system"){applyPalette(state);renderFoot();}});
 document.addEventListener("demesne:system-appearance",()=>{if(state?.theme==="system"){applyPalette(state);renderFoot();}});
@@ -9003,9 +9031,12 @@ function renderState(next: Snapshot) {
     lastDraftVersion = next.draftVersion;
     // The host clearing the message you sent can land after you began the
     // next one: what you typed since stays (and becomes the draft).
-    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && next.session?.id === composerSession) changedDraft();
+    // So does what you typed before the window had opened its first chat.
+    const sameChat = next.session?.id === composerSession || (composerSession === null && draftTypedAt > noChatSince);
+    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && sameChat) changedDraft();
     else editor.value = next.draft;
   }
+  if (composerSession !== null && !next.session) noChatSince = Date.now();
   composerSession=next.session?.id ?? null;
   applyPalette(next);
   const start = !inSession(next) && !pageOpen;
@@ -9049,6 +9080,7 @@ function renderState(next: Snapshot) {
     (editorFocused || document.activeElement === document.body)
   )
     editor.focus({ preventScroll: true });
+  if (sendWaits && next.session && next.connection === "online" && !next.busy) { sendWaits = false; void act(() => submitText()); }
   const trust = next.untrustedWorkspace;
   const message = trust
     ? `Do you trust the files in ${trust}? Demesne will follow its instructions and may run commands there.`
@@ -9132,6 +9164,7 @@ document.addEventListener("input", (event) => {
     return;
   }
   if (input === (editor as unknown as HTMLInputElement)) {
+    sendWaits = false;
     changedDraft();
     return;
   }
@@ -9418,6 +9451,12 @@ document.addEventListener("drop", (event) => {
   if (kept) { void act(() => dropSources(event)); return; }
   const files = [...event.dataTransfer?.files ?? []];
   if (files.length) void act(() => attachFiles(files));
+});
+// Enter before the app has answered at all: the message waits for its chat and goes then.
+editor.addEventListener("keydown", (event) => {
+  if (state || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  sendWaits = Boolean(editor.value.trim());
 });
 document.addEventListener("keydown", (event) => {
   if (!state || event.isComposing) return;
@@ -10060,7 +10099,7 @@ function renderSetup() {
         "chatgpt",
         "custom",
       ] as const;
-    body = `<h1>Where should demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
+    body = `<h1>Where should Demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
     left = `${k("↑↓")} choose ${button("r", `${k("r")} rescan`)} ${button("escape", `${k("Esc")} quit`)}`;
   }
   if (step === "model") {
@@ -10125,7 +10164,7 @@ function renderSetup() {
     );
   }
   if (step === "done") {
-    body = `<h1><span class="success">✓</span> demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
+    body = `<h1><span class="success">✓</span> Demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
       ["Open project", "start a session in your selected project"],
       ["Settings", "change your provider, model, or theme"],
     ]

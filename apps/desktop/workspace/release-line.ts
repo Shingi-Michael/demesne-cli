@@ -39,12 +39,14 @@ export function releaseLine(update: AppUpdate | null, said: { text: string; ok: 
 }
 
 /// Settings › Updates: the version, when it last looked and what it found,
-/// and whether Check now can run. Words for a time, not a clock.
-export function updateCheckLine(update: AppUpdate, now = Date.now()): { title: string; line: string; tone: "" | "bad"; can: boolean } | null {
+/// and whether Check now can run, or Restart once it is downloaded. Words for a time, not a clock.
+export function updateCheckLine(update: AppUpdate, now = Date.now()): { title: string; line: string; tone: "" | "bad"; can: boolean; restart?: true } | null {
   if (update.state === "off") return null;
   const title = `Demesne ${update.version}`;
   if (update.state === "downloading") return { title, line: `Downloading ${update.to}`, tone: "", can: false };
-  if (update.state === "ready") return { title, line: `${update.to} is downloaded and goes in when you restart`, tone: "", can: false };
+  if (update.state === "ready") return update.waiting
+    ? { title, line: `${update.to} is downloaded. It restarts when this finishes`, tone: "", can: false }
+    : { title, line: `${update.to} is downloaded and goes in when you restart`, tone: "", can: false, restart: true };
   if (update.state === "failed") return { title, line: update.error, tone: "bad", can: true };
   if (update.checking) return { title, line: "Checking for updates…", tone: "", can: false };
   if (update.problem) return { title, line: update.problem, tone: "bad", can: true };

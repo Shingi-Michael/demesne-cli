@@ -90,6 +90,7 @@ import { OpenTabs } from "./tabs.ts";
 import { GoogleAIForm } from "./google-ai-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
+import { keepNews, NEWS, newsSeen, startNews, unopened, whatsNewPage } from "./whats-new.ts";
 import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-icons.ts";
 import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
 import { pills, type PillSpec } from "./pill.ts";
@@ -2803,7 +2804,7 @@ function renderTabs() {
   if (chatOpen && current!.id !== tabClosed && tabs.open(current!.id, tabOn)) tabsSignature = "";
   if (chatOpen) tabOn = current!.id;
   const call = waitingElsewhere();
-  const here = pageOpen === "scheduled" ? "Scheduled" : pageOpen === "foundry" ? "Foundry" : pageOpen === "customize" ? "Customize" : pageOpen === "settings" ? "Settings" : pageOpen === "today" ? "Today" : pageOpen ? "All chats" : inAssistant() ? current?.title ?? "Assistant" : chatOpen ? "" : "New chat";
+  const here = pageOpen === "scheduled" ? "Scheduled" : pageOpen === "foundry" ? "Foundry" : pageOpen === "customize" ? "Customize" : pageOpen === "settings" ? "Settings" : pageOpen === "today" ? "Today" : pageOpen === "news" ? "What's new" : pageOpen ? "All chats" : inAssistant() ? current?.title ?? "Assistant" : chatOpen ? "" : "New chat";
   const shown = tabs.ids.filter((id) => byId.has(id));
   const tones = shown.map((id) => chatTone(byId.get(id)!));
   // The open chat's own time moves with every streamed word; its tab has no
@@ -4638,7 +4639,7 @@ function renderHero() {
 }
 /// A page in place of the conversation, opened from the sidebar: All chats
 /// (Active or Archived), Scheduled, Customize or Settings. "" when closed.
-type PageKind = ChatsTab | "scheduled" | "foundry" | "customize" | "settings" | "today";
+type PageKind = ChatsTab | "scheduled" | "foundry" | "customize" | "settings" | "today" | "news";
 let pageOpen: "" | PageKind = "";
 /// Today (agent socials): the feed, what is open in it, and when you last looked.
 let socialsView: SocialsView | null = null;
@@ -5142,7 +5143,7 @@ function settingsView(): SettingsView {
     section: settingsUi.section, query: settingsUi.query, fold: settingsUi.fold, error: settingsUi.error,
     mac: /Mac/i.test(navigator.platform), glass: document.documentElement.classList.contains("glass"), desktop: window.demesne.mode === "desktop", home: settingsInfo?.home ?? "",
     info: settingsInfo,
-    general: { openOn, awake: keepAwake, updates: updatesSetting() },
+    general: { openOn, awake: keepAwake, updates: updatesSetting(), news: unopened(newsSeen(localStorage)).length },
     notify: notifyOn,
     appearance: { theme: s.theme, themes: s.themes.map((name) => {
       const option = s.themeOptions.find((item) => item.name === name);
@@ -5240,6 +5241,7 @@ function openPage(kind: "" | PageKind) {
   if (kind === "foundry") foundryLooked();
   sidebarSignature = heroSignature = "";
   if (kind === "active" || kind === "archived") { if (was !== "active" && was !== "archived") Object.assign(chatsSearch, { query: "", hits: null, error: "" }); void loadArchived(); }
+  if (kind === "news") seeNews();
   if (kind === "scheduled") { if (was !== "scheduled") routineUi.error = ""; void loadRoutines(); }
   if (kind === "customize") { if (was !== "customize") Object.assign(customizeUi, { editing: null, error: "" }); void loadCustomize(); }
   if (kind === "foundry") {
@@ -5541,6 +5543,15 @@ async function loadArchived() {
   } catch { archivedChats = archivedChats ?? []; }
   renderPage();
 }
+let newsStarted = false;
+/// What's new was looked at, and these entries opened.
+function seeNews(opened: string[] = []) {
+  const seen = newsSeen(localStorage);
+  keepNews(localStorage, { opened: [...new Set([...seen.opened, ...opened])], looked: NEWS[0]?.id ?? "" });
+  document.dispatchEvent(new CustomEvent("demesne:news"));
+  if (opened.length) renderPage();
+}
+document.addEventListener("demesne:whats-new", () => { if (state && !state.setup) openPage("news"); });
 /// All chats' search: it looks a moment after you stop typing, and only the
 /// answer to what the field says now is shown.
 const chatsSearch: ChatsSearch = { query: "", hits: null };
@@ -5653,6 +5664,8 @@ function renderPage() {
     html = customizePage(customizeData, customizeUi, state.connectors, /Mac/i.test(navigator.platform));
   } else if (pageOpen === "settings") {
     html = settingsPage(settingsView());
+  } else if (pageOpen === "news") {
+    html = whatsNewPage(newsSeen(localStorage));
   } else if (pageOpen === "today") {
     html = todayPage(socialsView, todayUi);
   } else if (pageOpen === "active" || pageOpen === "archived") {
@@ -7966,9 +7979,20 @@ async function dispatch(
   }
   if (action === "page-open") {
     const page = String(args.page ?? "");
-    return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived"].includes(page) ? page : "scheduled") as PageKind);
+    return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived", "news"].includes(page) ? page : "scheduled") as PageKind);
   }
   if (action.startsWith("foundry-")) return foundryAction(action, args);
+  if (action === "news-all") return seeNews(NEWS.map((entry) => entry.id));
+  if (action === "news-read" || action === "news-open") {
+    const entry = NEWS.find((item) => item.id === args.id);
+    if (!entry) return;
+    if (action === "news-read") return api("open-link", { url: entry.read });
+    seeNews([entry.id]);
+    if (entry.ask) { openPage(""); await api("new-session", { reuse: true, start: entry.ask }); return setDraft(entry.ask); }
+    if (entry.open && "page" in entry.open) openPage(entry.open.page);
+    else if (entry.open) await dispatch("settings-section", { id: entry.open.settings }, target);
+    return;
+  }
   if (action === "settings-section") {
     if (!isSettingsSection(args.id)) return;
     if (pageOpen !== "settings") openPage("settings");
@@ -9132,6 +9156,7 @@ function renderState(next: Snapshot) {
   const wasStart = !state?.runs.length;
   const editorFocused = document.activeElement === editor;
   state = next;
+  if (!newsStarted && !next.setup) { newsStarted = true; if (startNews(localStorage, next.sessions.some((one) => one.turns))) document.dispatchEvent(new CustomEvent("demesne:news")); }
   sayBroke(next);
   if (lastSession !== next.session?.id) {
     swapWaiting(lastSession, next.session?.id ?? "");

@@ -74,6 +74,12 @@ try {
   assert.equal(await restart.count(), 0);
   console.log("PASS: one ready notice, folded timeout, immediate dismissal, and waiting restart.");
   await send(idle);
+  // Something new waits first: the line opens What's new, and once you've looked it has its name back.
+  await line.locator("button[data-whats-new]").filter({ hasText: "What's new in 0.8.8" }).click();
+  await page.locator('#page[data-kind="news"]').waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#conversation").getByText("Check the desktop update.", { exact: true }).waitFor();
+  console.log("PASS: What's new opens from the line and gives the name back.");
   // The name is the button that checks.
   const check = line.locator("button[data-update-check]");
   await check.waitFor();

@@ -53,4 +53,6 @@ The runner checks out the repo into `~/actions-runner/_work`, never your own che
 
 Every release gets its notes from GitHub (`gh release create --generate-notes`), which lists the pull requests merged since the last tag. That is the per-release record.
 
+What's new in the app (`apps/desktop/workspace/whats-new.ts`) is the short version for the person using it. A pull request that adds or changes something people can see or use adds one entry at the top: a title, one line on what it does for them, where it is or an ask that shows it, and an article to read. Fixes stay out of it.
+
 `CHANGELOG.md` is the curated summary. Entries go under `## [Unreleased]` as plain sentences, grouped as Added, Changed, Fixed and Removed. It is cut once per minor line (when the minor version moves, or when it has grown long): the Unreleased entries become `## [X.Y.Z] - date` for the latest tag, using that tag's commit date, and Unreleased starts empty again. When cutting, keep only the latest word on anything that changed more than once.

@@ -18,10 +18,13 @@ export function checkResult(update: AppUpdate): { text: string; ok: boolean } | 
   return update.problem ? { text: update.problem, ok: false } : { text: `Up to date · ${update.version}`, ok: true };
 }
 
-export function releaseLine(update: AppUpdate | null, said: { text: string; ok: boolean } | null = null): { html: string; title: string; state: string } {
-  if (!update || update.state === "off") return { html: RELEASE_NAME, title: "", state: "name" };
+/// `news` is set while something new waits to be looked at: then the name gives way to it.
+export function releaseLine(update: AppUpdate | null, said: { text: string; ok: boolean } | null = null, news = false): { html: string; title: string; state: string } {
+  const fresh = (version = "") => ({ html: `<button type="button" class="rl-check" data-whats-new title="See what changed">What's new${version ? ` in ${esc(version)}` : ""}</button>`, title: "", state: "name" });
+  if (!update || update.state === "off") return news ? fresh() : { html: RELEASE_NAME, title: "", state: "name" };
   if (update.state === "idle" || update.state === "failed") {
     if (update.state === "idle" && update.checking) return { html: `<span class="rl-spin" aria-hidden="true"></span><span class="rl-text">Checking for updates…</span>`, title: `Demesne ${update.version}`, state: "checking" };
+    if (news && !said && update.state === "idle") return fresh(update.version);
     const off = update.state === "idle" && !update.enabled ? " · updates are off in Settings" : "";
     const words = said ? `<span class="rl-text${said.ok ? "" : " rl-dim"}" role="status">${esc(said.text)}</span>` : RELEASE_NAME;
     const title = update.state === "failed" ? `${update.error} · click to check for updates` : `Demesne ${update.version}${off} · click to check for updates`;

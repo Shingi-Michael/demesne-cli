@@ -2,7 +2,22 @@
 
 [Documentation index](README.md) · [Desktop guide](desktop.md)
 
-Foundry is where the model shows you something: a mockup, a prototype, a chart, a deck, a document. You look; what to change goes to the chat.
+Foundry is where the model shows you something: a mockup, a prototype, a chart, a deck, a document. You look at it at full size, say what should change, and the chat that made it draws the next version.
+
+![An opened mockup in Foundry with its variants as tabs](assets/demesne-mockup.webp)
+
+**Start here:** ask for something to look at in any chat ("show me two ways the checkout could look"), or type `/foundry` and what you want. Then open **Foundry** in the sidebar.
+
+| To | Read |
+| --- | --- |
+| Find what was made | [A front page for everything made](#a-front-page-for-everything-made), [variants as tabs](#variants-as-tabs-every-one-explained), [every mockup says why](#every-mockup-says-why) |
+| Change a mockup | [Say it while you look at it](#say-it-while-you-look-at-it), [pinned notes](#notes-pinned-where-you-point), [sliders](#knobs), [edit decks and docs in place](#edit-docs-and-decks-in-place), [compare two versions](#compare-two-versions) |
+| Make other kinds | [Sheets](#sheets), [whiteboards](#whiteboards), [React, diagrams, code](#more-kinds-react-diagrams-code), [pages of several files](#a-page-made-of-several-files), [pictures](#pictures-in-a-mockup) |
+| Make it look like yours | [The design guide](#the-design-guide), [your project's look](#your-projects-look), [taste that carries over](#taste-that-carries-over), [point at the real app](#point-at-the-real-app) |
+| Explore wider | [A range of styles](#a-range-of-styles), [whole flows](#whole-flows), [every model draws it](#every-model-draws-it) |
+| Take it out | [Save as the right file](#out-in-the-right-file), [share a link](#share-outside-demesne), [a measured hand-off](#a-measured-hand-off), [check the build against your pick](#it-checks-what-was-built-against-your-pick) |
+
+The rest of this page is how each part works and where it lives in the code.
 
 ## The design guide
 
@@ -16,6 +31,19 @@ Your files are plain Markdown, up to 8 KB each. Write them however you like; sho
 
 ```markdown
 # Design guide
+
+## Rules
+
+- Blue stays the accent. Pink only marks where you are.
+- A list always has hairline dividers in one rounded box.
+- No menus and no side panels.
+```
+
+**Say a rule once and it is kept.** Tell a chat "never use purple" or "lists always get dividers" as a standing preference and the model saves it with the `remember` tool (`design: true`). It lands under `## Rules` in the project's guide, or in `~/.demesne/design.md` when the chat is outside a project, and holds from the next mockup on. It asks before writing, like any file change. A one-off ask about the page in front of you is not saved.
+
+The guide reaches the model as its own numbered block in its instructions, from the moment the chat has Foundry's tools, with your rules marked as winning. It used to be one long paragraph inside the `foundry_save` tool's description, with nowhere for your rules to go. The tool's description now only says how the tool is called.
+
+The ready kinds (deck, doc, dashboard) are drawn by Demesne from content, so the guide applies to pages the model designs itself: `html` and `svg`.
 
 ## It starts from what you have
 
@@ -33,7 +61,7 @@ What counts as looking is kept per chat (`apps/daemon/src/foundry-seen.ts`, and 
 
 Ask Foundry to look at something that exists and show what needs work ("look at my settings page and show me what most needs a redesign", "what in the sidebar needs work?"), for your app, a website or a picture you attach. It reviews before it draws:
 
-1. It starts from **a real picture** of it (pass 240 A): a capture of the window (`capture_window`, with application Demesne for Demesne itself), the browser's picture of a web page, or a picture you attach. When none can be had, it asks you for a screenshot instead of drawing the screen from what it read. Until pass 240 every real review read the source and drew "Today" again, and the redraw was never the screen you see (a light window for a dark one, an empty chat, no cards).
+1. It starts from **a real picture** of it: a capture of the window (`capture_window`, with application Demesne for Demesne itself), the browser's picture of a web page, or a picture you attach. When none can be had, it asks you for a screenshot instead of drawing the screen from what it read. Before that, every real review read the source and drew "Today" again, and the redraw was never the screen you see (a light window for a dark one, an empty chat, no cards).
 2. It goes through the screen in the order it critiques its own pages (first impression, usability, hierarchy, consistency, accessibility), rates each problem, and keeps **the two or three parts** that most need work, most important first (one only when nothing else comes close). A part is the smallest piece that holds the problem (a bar, a card, a row), never the whole page. A review saved with one part is asked once whether a second piece needs work as much. The sheet and its sections are written as plain markup, never built by a script, so Foundry can read the parts before it saves; a sheet built by a script is sent back saying so.
 3. It saves **one mockup**, a review sheet. On top is that picture, your screen exactly as it is, with each part outlined in pink and numbered. Under it is each part alone, at its own size, with one line on what is wrong: **Today**, cut from the picture, then Foundry's pick (edged), then one or two other options, which are drawn. Nothing else on the screen is redrawn.
 4. The chat answer names the parts in order, the pick for each and why. You answer there ("1 and 3 as picked, try 2 again").
@@ -59,7 +87,7 @@ Read about it: [how to conduct a heuristic evaluation](https://www.nngroup.com/a
 
 ## It checks what was built against your pick
 
-When you pick an option and say "build it" (or "build B", or @ the mockup), the chat writes the code and, before it says done, looks at what it built next to what you picked (pass 241 A). It works for whatever you are building:
+When you pick an option and say "build it" (or "build B", or @ the mockup), the chat writes the code and, before it says done, looks at what it built next to what you picked. It works for whatever you are building:
 
 1. **It looks at the result** the way it looks at anything it built: a web app or site through its local server or file (`look_at_page`), a desktop app, a phone app in its simulator or Demesne itself through its window (`capture_window`), or the browser's picture.
 2. **It sees your pick beside it.** `foundry_built` without differences shows the model the option you picked, drawn by Foundry alone the way the long page stages it (`?stack=1&option=N`), next to its own picture of the build.
@@ -70,19 +98,6 @@ When you pick an option and say "build it" (or "build B", or @ the mockup), the 
 When the result can't be seen (no server running, the app not open), the chat says what it could not look at instead of guessing. `foundry_read` of a mockup reminds the model to check a build this way, and the tool goes only to chats in a project, since it follows a build. The check is `scripts/check-foundry-built.ts` (a web app's plans page, built twice, in the real app).
 
 Read about it: [Visual comparisons](https://playwright.dev/docs/test-snapshots) (Playwright docs: a test that compares a screen with a picture of how it should look), and [Design critiques](https://www.nngroup.com/articles/design-critiques/) (Nielsen Norman Group: feedback on the real work, not on what should have made it).
-
-## Rules
-
-- Blue stays the accent. Pink only marks where you are.
-- A list always has hairline dividers in one rounded box.
-- No menus and no side panels.
-```
-
-**Say a rule once and it is kept.** Tell a chat "never use purple" or "lists always get dividers" as a standing preference and the model saves it with the `remember` tool (`design: true`). It lands under `## Rules` in the project's guide, or in `~/.demesne/design.md` when the chat is outside a project, and holds from the next mockup on. It asks before writing, like any file change. A one-off ask about the page in front of you is not saved.
-
-The guide reaches the model as its own numbered block in its instructions, from the moment the chat has Foundry's tools, with your rules marked as winning. It used to be one long paragraph inside the `foundry_save` tool's description, with nowhere for your rules to go. The tool's description now only says how the tool is called.
-
-The ready kinds (deck, doc, dashboard) are drawn by Demesne from content, so the guide applies to pages the model designs itself: `html` and `svg`.
 
 ## A mockup of Demesne is drawn with Demesne's own styles
 
@@ -99,7 +114,7 @@ The window is glass over your desktop; in a mockup a still grey backdrop stands 
 
 ## A front page for everything made
 
-Foundry opens on a front page, the way Claude's own artifacts page does (pass 273 A). Before it, Foundry was one long page of versions you mostly reached from the chat that made them: there was no search, nothing to pin, and no quick way to see what you had made across projects.
+Foundry opens on a front page, the way Claude's own artifacts page does. Before it, Foundry was one long page of versions you mostly reached from the chat that made them: there was no search, nothing to pin, and no quick way to see what you had made across projects.
 
 - **A card for each mockup**, from every project, newest first, with a picture of its newest version. The picture is the page itself, drawn small: a phone screen in a phone, a part as a part, the rest as a window. It loads only near the screen, takes no input, plays no demo and shows no scrollbars. A Markdown document shows its first lines. Under it are its name, its kind, its project, and when it last changed.
 - **Search** at the top ("Search everything made"), or just start typing anywhere on the page. It reads names, descriptions, kinds, projects and chats as you type, and a moment later the words on each page too (the daemon's `searchFoundry`, which also reads the asks and whys).
@@ -108,13 +123,13 @@ Foundry opens on a front page, the way Claude's own artifacts page does (pass 27
 - **Make something new.** A row of kinds under the title: Page, Deck, Doc, Sheet, Dashboard, Diagram and Whiteboard. A press opens a new chat in the project this window is in, with its first words ready ("/foundry Make a deck about "), and the cursor after them. You finish the sentence and send it; nothing runs until you do.
 - **A card opens the long page at that mockup**: every mockup made, by day, newest first, so a new one adds to the page and never replaces what is there; the one you opened is grown and scrolled to (open it full width, notes, compare, share). "← Foundry" goes back to the front page. A mockup's link in the chat opens the long page the same way.
 
-The rail of ticks on the long page's edge (pass 209 A) is gone: the front page and its search are how you find a past mockup now.
+The rail of ticks on the long page's edge is gone: the front page and its search are how you find a past mockup now.
 
 Read about it: [Recognition rather than recall](https://www.nngroup.com/articles/recognition-and-recall/) (Nielsen Norman Group: why a picture of each thing beats remembering which chat made it), and [Cards](https://m3.material.io/components/cards/overview) (Material Design: when a grid of cards is the right way to show a collection).
 
 ## The design has the screen
 
-Every mockup on the long page runs edge to edge across the window, with no box, border or margin around it; only its words keep a margin (pass 263 A did this for the opened one; since 2026-11-25 it is every one). The day is a quiet heading in the flow, not a band that sticks over the mockups. The opened mockup gets one calm 40 px canvas bar holding its back/close chevron, title, version ("v3 of 3"), centered variant tabs (when it has options) and **Open chat ↗**; the design starts right below it with no icon row or sliders crowding the top edge. What you asked, its description, why it looks so, and the rare tools (View source, Compare, Edit text, Present, Branch, Save copy, Share link) wait quietly below the design as plain words, above its walkthrough. While the long page shows, the sidebar folds to its slim strip, so the design is about 210 px wider (1386 px on a MacBook Air full screen). Leaving the page unfolds it again; if you fold or unfold the sidebar yourself meanwhile, yours stands. The fold is never saved. On the front page the cards grow to fill each row (four across at that width).
+Every mockup on the long page runs edge to edge across the window, with no box, border or margin around it; only its words keep a margin. The day is a quiet heading in the flow, not a band that sticks over the mockups. The opened mockup gets one calm 40 px canvas bar holding its back/close chevron, title, version ("v3 of 3"), centered variant tabs (when it has options) and **Open chat ↗**; the design starts right below it with no icon row or sliders crowding the top edge. What you asked, its description, why it looks so, and the rare tools (View source, Compare, Edit text, Present, Branch, Save copy, Share link) wait quietly below the design as plain words, above its walkthrough. While the long page shows, the sidebar folds to its slim strip, so the design is about 210 px wider (1386 px on a MacBook Air full screen). Leaving the page unfolds it again; if you fold or unfold the sidebar yourself meanwhile, yours stands. The fold is never saved. On the front page the cards grow to fill each row (four across at that width).
 
 Read more: [Fitts's law](https://www.nngroup.com/articles/fitts-law/) (why the controls stay together on one line), [Progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) (the story waits under the design), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) (Apple: hiding the sidebar to give content room), [grid-template-columns](https://developer.mozilla.org/en-US/docs/Web/CSS/grid-template-columns) (how the cards fill a row).
 
@@ -132,7 +147,7 @@ Read about it: [Element: moveBefore()](https://developer.mozilla.org/en-US/docs/
 
 ## Sheets
 
-A table people sort, type into and add up (samples, a budget, a list of records) is kind `sheet` (step 3 of pass 273 A). The model writes CSV, with the first row naming the columns and one row per record, and Demesne draws it ([foundry-more-kinds.ts](../apps/desktop/electron/foundry-more-kinds.ts), `sheetPage`):
+A table people sort, type into and add up (samples, a budget, a list of records) is kind `sheet`. The model writes CSV, with the first row naming the columns and one row per record, and Demesne draws it ([foundry-more-kinds.ts](../apps/desktop/electron/foundry-more-kinds.ts), `sheetPage`):
 
 - **Sort**: press a column's name to sort by it. Press again for the other way, and a third time to go back. Numbers sort as numbers, words as words.
 - **Type**: every cell takes typing. Enter moves down a row. **Add a row** adds one at the end.
@@ -145,7 +160,7 @@ Read about it: [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180) (the CSV forma
 
 ## Whiteboards
 
-Notes to move around, grouped and joined by arrows (a journey, a retro, ideas sorted into themes) are kind `board` (step 4 of pass 273 A). The model writes JSON and Demesne draws it ([foundry-board.ts](../packages/protocol/src/foundry-board.ts) reads it, `boardPage` in [foundry-more-kinds.ts](../apps/desktop/electron/foundry-more-kinds.ts) draws it):
+Notes to move around, grouped and joined by arrows (a journey, a retro, ideas sorted into themes) are kind `board`. The model writes JSON and Demesne draws it ([foundry-board.ts](../packages/protocol/src/foundry-board.ts) reads it, `boardPage` in [foundry-more-kinds.ts](../apps/desktop/electron/foundry-more-kinds.ts) draws it):
 
 ```json
 { "groups": [{ "label": "Before the visit", "x": 20, "y": 20, "w": 460, "h": 220 }],
@@ -167,7 +182,7 @@ Read about it: [Affinity diagramming](https://www.nngroup.com/articles/affinity-
 
 ## A mockup you can hold
 
-Foundry's long page is for looking. The one mockup you open is for using, the way a Claude artifact is (pass 262 C). A mockup's link in the chat, or its name on the long page, opens it where it sits: it grows to the full width the page has, as tall as the window, under one calm 40 px canvas bar.
+Foundry's long page is for looking. The one mockup you open is for using, the way a Claude artifact is. A mockup's link in the chat, or its name on the long page, opens it where it sits: it grows to the full width the page has, as tall as the window, under one calm 40 px canvas bar.
 
 - **v3 of 3** says which version it is. The others stand right under it, newest first, each at real size; press one's name and it comes up to the top.
 - **Open chat ↗** opens the chat that made the mockup, in its own project if that is another one. A version you saved yourself, or a copy you started, has no chat of its own, so it is the chat of the version it came from.
@@ -181,7 +196,7 @@ Read more: [What are artifacts](https://support.claude.com/en/articles/9487310-w
 
 ## Say it while you look at it
 
-A change used to be asked for somewhere else: you left the design for the chat, described which mockup and which variant you meant, waited there, and came back to look. Now an opened mockup has one line at its foot (pass 298 A), and it already knows what you are looking at: "Change Week grid…".
+A change used to be asked for somewhere else: you left the design for the chat, described which mockup and which variant you meant, waited there, and came back to look. Now an opened mockup has one line at its foot, and it already knows what you are looking at: "Change Week grid…".
 
 - **Type anywhere.** With a mockup open, the first letter you type is written in the line, also when the keyboard is inside the mockup and its page has no use for the key. Enter sends, Shift and Enter begins a new line, Esc leaves it with your words kept. What you wrote for one mockup waits there while you look at another, and through a restart.
 - **Everything goes together.** The notes you pinned and the sliders you moved gather in the same line, and one send carries your words, the notes and the sliders as one message, so they land as one version. Any of them alone is enough.
@@ -259,7 +274,7 @@ Read more: [The script element](https://developer.mozilla.org/en-US/docs/Web/HTM
 
 ## Start a new one from this
 
-The opened mockup's head line has a branch icon, "Start a new one from vN". Press it and Foundry makes a new mockup from the version shown: the same kind, page, files, pictures, surface and demo, named after the first with the next free number ("Orders 2"), in the same project, based on that version (the "based on" link under it goes back). It opens in place of the first, with a quiet line saying where it came from. From there it is a mockup like any other: pin notes on it, or name it in the chat (@Orders 2) to take it another way. The first one and its versions stay exactly as they were, so one good page can branch into a second idea without losing the first. No model is involved.
+**Branch**, one of the plain words under an opened mockup, starts a new one from the version shown. Press it and Foundry makes a new mockup from the version shown: the same kind, page, files, pictures, surface and demo, named after the first with the next free number ("Orders 2"), in the same project, based on that version (the "based on" link under it goes back). It opens in place of the first, with a quiet line saying where it came from. From there it is a mockup like any other: pin notes on it, or name it in the chat (@Orders 2) to take it another way. The first one and its versions stay exactly as they were, so one good page can branch into a second idea without losing the first. No model is involved.
 
 `copyFoundryArtifact` in `packages/storage/src/index.ts` makes it (through `POST /v1/foundry/<id>/copy`); the plain-word **Branch** link is in `openFoot` (`apps/desktop/workspace/foundry-page.ts`). `xvfb-run -a bun scripts/check-foundry-files.ts` checks it in the real app.
 
@@ -267,7 +282,7 @@ Read more: [Fork (software development)](https://en.wikipedia.org/wiki/Fork_(sof
 
 ## Share outside Demesne
 
-The opened mockup's head line has a link icon, "Share vN as a link". The first time you press it on a mockup, the quiet line under it asks: "Publish vN to a link anyone can open, on your GitHub Pages?" with **Publish** and **Not now**. Nothing leaves the computer until you say Publish. Then Demesne puts the page, standing on its own the way Save a copy makes it (kit, libraries, files and pictures inside), in a repository named `demesne-shares` in your own GitHub account, which it makes the first time (public, with GitHub Pages on), at a folder named by 20 random letters and digits. The line shows the link with **Copy link**, **Open** and **Stop sharing**. A new site can take a minute to appear.
+**Share link**, one of the plain words under an opened mockup, puts the version shown at an address. The first time you press it on a mockup, the quiet line under it asks: "Publish vN to a link anyone can open, on your GitHub Pages?" with **Publish** and **Not now**. Nothing leaves the computer until you say Publish. Then Demesne puts the page, standing on its own the way Save a copy makes it (kit, libraries, files and pictures inside), in a repository named `demesne-shares` in your own GitHub account, which it makes the first time (public, with GitHub Pages on), at a folder named by 20 random letters and digits. The line shows the link with **Copy link**, **Open** and **Stop sharing**. A new site can take a minute to appear.
 
 Pressing share again on the same mockup puts the version shown at the same link, without asking. **Stop sharing** takes the page down. Shared pages tell search engines to stay away (`noindex`), but anyone who has the link can open it, so share only what you would send. Every kind can be shared: a deck, doc or dashboard as its drawn page, a graphic, notes or code as Foundry draws them. A page that remembers keeps its saves in the visitor's browser; reading project files and asking the chat only work inside Demesne.
 
@@ -285,7 +300,7 @@ Read more: [clip-path](https://developer.mozilla.org/en-US/docs/Web/CSS/clip-pat
 
 ## Edit docs and decks in place
 
-The opened deck, doc or dashboard has a pencil in its head line (its newest version only). Press it and every piece of text becomes editable where it sits: headings, paragraphs, list items, table cells, stat tiles, captions. Leave a piece (click away, Enter) and the change goes into the content; Escape puts a piece back. The quiet line under it counts your changes, and **Done** (the check where the pencil was) keeps them all as one new version, "Edited by you", and shows it. No model is involved, so it costs nothing and is instant. While you edit, the demo, the deck's own playing and notes are off, and Esc on the Foundry page doesn't close it.
+An opened deck, doc or dashboard has **Edit text** among the words under it (its newest version only). Press it and every piece of text becomes editable where it sits: headings, paragraphs, list items, table cells, stat tiles, captions. Leave a piece (click away, Enter) and the change goes into the content; Escape puts a piece back. The quiet line under it counts your changes, and **Done editing** on the top bar keeps them all as one new version, "Edited by you", and shows it. No model is involved, so it costs nothing and is instant. While you edit, the demo, the deck's own playing and notes are off, and Esc on the Foundry page doesn't close it.
 
 How a change finds its place: the frame (`apps/desktop/foundry-kit/edit.js`, put in front of the page instead of the demo and notes) tells what the piece said and what it says now. `placeEdit` in `apps/desktop/workspace/foundry-edit.ts` takes the part that differs and finds it in the Markdown with as much of the text around it as matches, on either side, so the formatting around a change (bold, links) stays and only the words you changed move. Typed formatting characters are escaped. Text that is drawn from a chart, or that repeats so its place can't be told, goes back with a line saying to ask in the chat. Done saves with the version it was made on, so a newer one is never overwritten. `xvfb-run -a bun scripts/check-foundry-edit.ts` checks it in the real app.
 
@@ -318,7 +333,7 @@ The player is `apps/desktop/foundry-kit/demo.js`, put in front of pages on the F
 
 ## Notes, pinned where you point
 
-A correction used to mean going back to the chat and describing where the thing was ("the second row, the button on the right"). Then you could say it on the mockup, part by part (pass 233 A), but a pink box snapped to the nearest part and a note could only ask for a change. Now nothing outlines your design: you pin a note exactly where you point, like a comment, and a note can say what you like as well as what to change (pass 242 A). At rest the Foundry page shows nothing new, and no pink frame sits around a mockup or its recommended option; "recommended" is said in words on its line.
+A correction used to mean going back to the chat and describing where the thing was ("the second row, the button on the right"). Then you could say it on the mockup, part by part, but a pink box snapped to the nearest part and a note could only ask for a change. Now nothing outlines your design: you pin a note exactly where you point, like a comment, and a note can say what you like as well as what to change. At rest the Foundry page shows nothing new, and no pink frame sits around a mockup or its recommended option; "recommended" is said in words on its line.
 
 - **Rest, then click.** When the pointer rests on the newest version of a mockup, a small grey + sits beside it; moving puts it away. A click anywhere drops a pin exactly there, and a one-line note opens beside it. The pin is held by the smallest piece under it (a control, a row, a card, a heading; a word belongs to the piece that holds it) at that spot on the piece, so it moves with the page; on bare page it is held by the page itself. A control in the mockup (a button, a link, a field, a switch, a deck's arrows) still works when clicked, so a page that is a tool to keep stays one; to pin a note on a control, rest on it and click the +, and the pin goes where the pointer rested.
 - **Change or keep.** The note reads its own words: "keep this tag, it reads warm" is a keep, "less orange" is a change. Tab flips it while you type, and the note says which it is. A change's pin is numbered; a keep's has a small heart, the one bit of colour. Enter adds the note; Esc lets it go. A pin opens its note again, and clearing the words removes it.
@@ -354,7 +369,7 @@ On the Foundry page the why sits under the description as three quiet lines, one
 
 ## Your project's look
 
-A mockup for a project should look like that project, not like Foundry. So Foundry reads the project's own look from its code and draws in it (piece 1 of pass 274). Nothing is set up and nothing is written: the look is read from the code each time, so it is never out of date.
+A mockup for a project should look like that project, not like Foundry. So Foundry reads the project's own look from its code and draws in it. Nothing is set up and nothing is written: the look is read from the code each time, so it is never out of date.
 
 - **What is read** ([project-look.ts](../apps/daemon/src/project-look.ts)). Colours, fonts and corners from a Tailwind config (`tailwind.config.ts`) and from the custom properties of the project's stylesheets (`globals.css`, `tokens.css`, `theme.css` and the like, in the usual folders; shadcn's bare `173 77% 26%` triplets count). Component names from `components/` or `src/components/`. The kit the project is built on (shadcn/ui, MUI, Chakra and others) from `components.json` or `package.json`.
 - **Where you see it.** One quiet line under Make something new on the front page: the project's colours as small swatches, its fonts, its corners, how many components, and the files it was read from. There is nothing to press.
@@ -374,7 +389,7 @@ Read about it:
 
 ## Whole flows
 
-A sign-up, a checkout or a booking is several screens, and one screen alone doesn't show whether the journey works. An ask that spans screens now comes back as one mockup holding all of them (piece 2 of pass 274).
+A sign-up, a checkout or a booking is several screens, and one screen alone doesn't show whether the journey works. An ask that spans screens now comes back as one mockup holding all of them.
 
 - **How it is written.** The screens sit in a `<d-flow>`, each a place with a name (`data-view="Find a time"`), in the order a person meets them. A control that moves on says where (`data-go="Your details"`). This is the same "places" mechanism tabs in a mockup already used; a flow adds the map.
 - **The map.** Over the mockup, in the middle of its bar once it is open and never on the design itself, Foundry draws one quiet line: every screen by name with an arrow to the next, the one you are on marked. On the long page, before you open it, it also says where this screen's own controls lead: "Screen 2 of 4 · from here: Back → Find a time · Continue → Confirm". The page only says what its screens are ([parts.js](../apps/desktop/foundry-kit/parts.js), `d-flow`); the map is Foundry's (`flowMap` in [foundry-stage.ts](../apps/desktop/workspace/foundry-stage.ts)), so the model draws no steps bar of its own. A saved copy, on its own outside Demesne, draws the map itself.
@@ -388,7 +403,7 @@ Read about it:
 
 ## Every model draws it
 
-Demesne runs every model you have connected, so one design ask can go to several of them at once (piece 3 of pass 274). Ask for it in words: "have every model draw the booking page", "what would another model make of this". It is never done unasked, because it costs a full model run for each model.
+Demesne runs every model you have connected, so one design ask can go to several of them at once. Ask for it in words: "have every model draw the booking page", "what would another model make of this". It is never done unasked, because it costs a full model run for each model.
 
 - **What happens.** The chat's model draws its own take, then calls `foundry_models` with that take and a brief. Up to three other models, by default one from each other provider you have connected, each draw one take at the same time. They see the brief and the design guide and nothing of the chat, so their answers are their own.
 - **What comes back.** One mockup, with a tab per model, named by the model and the shape of its take ("GPT-6.2 · Slots first"). Each tab has its walkthrough. A model that failed or answered with something unusable is left out and named in the result; the mockup is saved with whoever drew.
@@ -403,7 +418,7 @@ Read about it:
 
 ## Point at the real app
 
-A mockup is one way to say what you want; the running app is the other. With your app open in the browser beside the chat, press the crosshair in the bar and click any part of the page (piece 4 of pass 274). Your next message then carries, for that part:
+A mockup is one way to say what you want; the running app is the other. With your app open in the browser beside the chat, press the crosshair in the bar and click any part of the page. Your next message then carries, for that part:
 
 - **What it is and where it is written.** The element, its selector and markup, and on a page served from this computer the file and line behind it (`findSource` in [point.ts](../apps/desktop/workspace/point.ts)).
 - **What it measures.** One line read off the page as drawn: "600 14px/20px Inter · #ffffff on #0f766e · 120 × 40 · padding 11px 18px · radius 10px" (`lookLine`). A change like "a little larger" or "match the header" starts from the real numbers.
@@ -418,7 +433,7 @@ Read about it:
 
 ## Knobs
 
-Some changes are easier to feel than to describe: a little more room, softer corners, a warmer colour. A mockup can now carry two to four knobs for exactly those values, chosen by the model for that page (piece 5 of pass 274).
+Some changes are easier to feel than to describe: a little more room, softer corners, a warmer colour. A mockup can now carry two to four knobs for exactly those values, chosen by the model for that page.
 
 - **Where they are.** Open a mockup and its knobs sit in the line at its foot: a name, a slider and the value ("Room 14px"); more than two get a row of their own there. A mockup that isn't opened shows none, so the long page stays a page for looking.
 - **What moving one does.** The page changes at once. No model runs and no version is made; you are trying values on the page you have.
@@ -435,7 +450,7 @@ Read about it:
 
 ## Out in the right file
 
-A mockup is rarely the end of the road: a deck gets presented from PowerPoint, a report gets sent as a Word file, a budget gets opened in Excel. Save a copy now gives each kind the file the rest of the world opens, with no menu (piece 6 of pass 274).
+A mockup is rarely the end of the road: a deck gets presented from PowerPoint, a report gets sent as a Word file, a budget gets opened in Excel. Save a copy now gives each kind the file the rest of the world opens, with no menu.
 
 | Kind | Save a copy gives | Then offered on the line after |
 | --- | --- | --- |
@@ -448,7 +463,7 @@ A mockup is rarely the end of the road: a deck gets presented from PowerPoint, a
 - **The words stay words.** A slide's title, bullets and tables are text you can edit in PowerPoint, in the deck's own colours; a doc's headings are real heading styles, so Word's outline and contents work; lists are lists, links are links. A chart comes along as its numbers in a table, not as a drawing.
 - **Totals are formulas.** Under every number column of a sheet sits `=SUM(…)`, so the total follows when someone changes a row. Money and percentages keep their format.
 - **Speaker notes.** A deck's slide can carry what to say: `<!-- notes: Open with the phone queue. -->`. Notes never show on the slide. They land in PowerPoint's notes pane.
-- **Present.** An opened deck has a play mark in its head line: the deck takes the whole window, one slide at a time. The arrow keys move, N shows the slide's notes under it, Esc gives the window back.
+- **Present.** An opened deck has **Present** among the words under it: the deck takes the whole window, one slide at a time. The arrow keys move, N shows the slide's notes under it, Esc gives the window back.
 - **Nothing is installed and nothing leaves the computer.** The files are written by Demesne itself ([foundry-files.ts](../apps/desktop/electron/foundry-files.ts)) as plain Office Open XML in a zip.
 
 Read about it:
@@ -459,7 +474,7 @@ Read about it:
 
 ## A measured hand-off
 
-"Build it" used to hand the chat a picture and the mockup's source, and the build came out close: a button a little short, a gap of 20 where the mockup had 24, the project's green typed again as a hex. Now a build starts from numbers (piece 7 of pass 274). Before it writes any code, the chat reads the mockup's **spec**: Foundry draws the mockup once more off screen, at the width it was designed for, and measures it.
+"Build it" used to hand the chat a picture and the mockup's source, and the build came out close: a button a little short, a gap of 20 where the mockup had 24, the project's green typed again as a hex. Now a build starts from numbers. Before it writes any code, the chat reads the mockup's **spec**: Foundry draws the mockup once more off screen, at the width it was designed for, and measures it.
 
 What the spec holds, for the page or for the one option you picked:
 
@@ -487,7 +502,7 @@ Read about it:
 
 ## Motion
 
-A mockup that stands still leaves half the design unsaid: does the confirmation appear, or rise? How fast? A builder ends up guessing, and the build feels different from what you approved. Now a mockup says how its parts move, plays it when you use it, and hands the build the numbers (piece 8 of pass 274).
+A mockup that stands still leaves half the design unsaid: does the confirmation appear, or rise? How fast? A builder ends up guessing, and the build feels different from what you approved. Now a mockup says how its parts move, plays it when you use it, and hands the build the numbers.
 
 - **A part says how it arrives.** `data-move` on any part: `rise` (a sheet or toast, up from below), `slide` (a drawer, in from the right), `pop` (a dialog or menu), `lift` (cards and rows, a short way up while fading in), `fade` (everything else). It plays once whenever the part appears: when the page opens, or when its place is shown.
 - **You see it by using the mockup.** Press Book on a booking page and the "Booked" sheet rises. Close it and press again, and it plays again. There is no play button and no timeline.
@@ -511,7 +526,7 @@ Read about it:
 
 ## Taste that carries over
 
-What you liked on one mockup used to stay with that mockup. A heart on the Plans page was kept for later versions of the Plans page, a pick lived in the chat, and the next chat that drew a checkout page started from the stock rules again. Now Foundry learns your taste per project and the next mockup starts from it (pass 245 A). It never asks, and there is nothing to press.
+What you liked on one mockup used to stay with that mockup. A heart on the Plans page was kept for later versions of the Plans page, a pick lived in the chat, and the next chat that drew a checkout page started from the stock rules again. Now Foundry learns your taste per project and the next mockup starts from it. It never asks, and there is nothing to press.
 
 - **What counts.** A ♥ keep counts at once, and so does a pick you had built. A change counts when the same kind of note comes on a second mockup of the project: "less orange" on the Plans page and "too orange" on the Gift page is taste, one of them alone is a fix to one page.
 - **Where it is kept.** Each one becomes a short line in the project's design guide, `.demesne/design.md`, under "Learned from your notes", and each line says where it came from:
@@ -537,7 +552,7 @@ Read about it:
 
 ## A range of styles
 
-Options used to be three takes on one look. They all follow one design guide and one kit of colours and type, so they differed in a button or an order, never in style, and nothing said what a style was made of. Now you can ask for a range (pass 246 A): "show me the checkout page in a few styles" gives the same screen in two or three clearly different styles.
+Options used to be three takes on one look. They all follow one design guide and one kit of colours and type, so they differed in a button or an order, never in style, and nothing said what a style was made of. Now you can ask for a range: "show me the checkout page in a few styles" gives the same screen in two or three clearly different styles.
 
 - **One page, drawn in each style.** A style is a short list of values: the paper, the ink, one accent, the heading typeface, the body typeface and the corners (plus any more the page needs). The model writes the styles and the page once; Foundry draws that one page in each style. The words and the layout cannot differ, so what you compare is the style and nothing else, and three styles cost little more than one.
 - **They have to differ.** A save is turned back when two styles share their paper and their heading typeface (one style twice), when a style has no name or does not say what it is made of, when there is one style or more than three, or when there is no pick among them.
@@ -572,7 +587,7 @@ Not every page is a poster, so not every number judges every page:
 - A mockup of the app itself (`<d-demesne>`) is not judged on Lead or Surface: no headline leads a window, and its surfaces are the app's own.
 - A small thing saved on the `part` surface (a button, a row, a toast) is not judged on Lead or Surface either, and it may hold one text size and two colours. Told that "nothing leads" and "the screen is mostly blank", a model grows a small ask into a page.
 
-After a look, the model tries the path the ask is about once with `foundry_try`. Controls off that path are drawn, not built, and may stay still: the model is told never to add a dialog, a form, a screen or data to make one work. (Until pass 222 it was told to click every control and make each dead one do something, which is how "a little dashboard" came back with two dialogs and saved data.)
+After a look, the model tries the path the ask is about once with `foundry_try`. Controls off that path are drawn, not built, and may stay still: the model is told never to add a dialog, a form, a screen or data to make one work. (It used to be told to click every control and make each dead one do something, which is how "a little dashboard" came back with two dialogs and saved data.)
 
 The quality eval (`scripts/eval-foundry-quality.ts`) has twelve whole-page asks, three small ones (`small-pin`, `small-toast`, `small-toggle`) and two reviews. Beside the look score it prints **As asked**: for the asks that fix something, the share of those points the page keeps (the surface the ask names, how many versions it asked for, and no more dialogs, forms, controls or bytes than the ask needs), with each miss in words. Open design questions are owed two or three options and a pick, and two review asks (`review-settings`, `review-sidebar`) are owed a review sheet that holds.
 

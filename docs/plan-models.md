@@ -1,6 +1,6 @@
 # Claude and Gemini on your own plans
 
-Demesne's model picker lists Claude Code's and Antigravity's models next to your providers' (pass 281):
+Demesne's model picker lists Claude Code's and Antigravity's models next to your providers':
 
 - **Claude Code**: Claude Fable 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5. A chat started on an older Claude model keeps it. The Thinking groove sets Claude Code's effort (`--effort low … max`).
 - **Antigravity**: every Gemini model `agy models` lists, one row per model; the levels Antigravity bakes into its ids (`gemini-4-argon-high`) become the Thinking groove.

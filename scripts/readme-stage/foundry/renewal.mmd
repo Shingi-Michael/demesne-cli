@@ -1,0 +1,7 @@
+flowchart LR
+  A[Plan ends in 14 days] --> B{Still ordering?}
+  B -- yes --> C[Send a reminder]
+  C --> D[Renew on the day]
+  D --> E[Next bag leaves Monday]
+  B -- paused --> F[Ask if they want a rest]
+  F --> G[Keep their place]

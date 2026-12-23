@@ -34,7 +34,7 @@ Values are cut a few levels deep. Functions only give their names, and values un
 
 **It can't write.** SQLite is opened read-only with `query_only` on. On Postgres every read runs in a `READ ONLY` transaction with a 15-second limit that is always rolled back, and functions that would step outside it (`set_config`, `dblink`, the server's files) are refused. A `try` runs on a copy of a SQLite file, or inside a Postgres transaction that is rolled back; a change that would `COMMIT`, `BEGIN` or `VACUUM` is refused. Nothing is kept: to really change the database, the model runs the project's own migration command, which asks like any command.
 
-**Asks.** Reading asks once per database in a chat. `try` asks every time, even when everything else is allowed. Columns named like secrets (`password_hash`, `api_token`) come back hidden.
+**Asks.** Reading asks once per database in a chat. `try` asks every time, also in a routine or a thread, where other commands run by themselves. A chat on Auto asks for neither. Columns named like secrets (`password_hash`, `api_token`) come back hidden.
 
 ## Production errors
 

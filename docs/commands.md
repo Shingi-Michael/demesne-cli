@@ -13,7 +13,7 @@ These commands are handled by the interface host. The canonical grammar is in [t
 | `/resume ID` (`/switch`) | Select a session |
 | `/rename TITLE` | Rename the current session |
 | `/delete` (`/archive`) | Archive, not erase, the session |
-| `/cleanup` | Delete sessions for good: lists empty ones, quick questions that changed nothing, ones that never finished, archived ones, ones whose folder is gone, and ones unused for 30+ days, each with its reason. Sessions with no real work come ticked; Delete asks twice. The open session and running ones are never listed. Also in Settings › Chats › Clean up. |
+| `/cleanup` | Delete sessions for good: lists empty ones, quick questions that changed nothing, ones that never finished, archived ones, ones whose folder is gone, and ones unused for 30+ days, each with its reason. Sessions with no real work come ticked; Delete asks twice. The open session and running ones are never listed. Also in **Settings › Chats and data**. |
 | `/model [ID]` | Select a model or open the picker |
 | `/subagent [MODEL]` | Choose the subagent default; `same` uses the main model |
 | `/providers` (`/login`, `/logout`) | List your providers to sign in to or out of each ([authentication](authentication.md#signing-in-and-out-in-the-app)) |
@@ -35,10 +35,13 @@ There is no separate `/thinking` command. Settings and the model picker expose s
 
 | Input | Current behavior |
 | --- | --- |
-| Enter / Shift+Enter | Send / newline; Enter does not resubmit a running turn |
+| Enter / Shift+Enter | Send / newline. While a turn runs, Enter steers it: your words arrive after its next step |
 | ⌘, (Ctrl+, elsewhere), or Tab on an empty composer | Settings |
 | ⌘K (Ctrl+K elsewhere) | Search the sidebar's chats |
 | ⌘N | New chat |
+| ⌥Enter (Alt+Enter) while a turn runs | Keep the message for after this turn |
+| ⌥M (Alt+M) in the composer | Next [mode](desktop.md#modes): Ask, Accept edits, Plan, Auto, Orchestrate |
+| ⌥P (Alt+P) on Home | Where this chat lives |
 | Esc | Close the current popup first; deny a waiting approval; otherwise arm turn cancellation |
 | Esc twice within 1.5 seconds | Cancel an active turn when no popup consumes Escape |
 | Ctrl+Q (⌘Q on macOS) | Close the window; daemon work continues |
@@ -53,7 +56,7 @@ There is no separate `/thinking` command. Settings and the model picker expose s
 | ↑ ↓ Home End, Delete | Move through the sidebar's chats, archive the focused one |
 | ⌘Z outside a text field | Bring back the chat you just archived |
 | ⌘= / ⌘- / ⌘0 | Zoom in, out, actual size |
-| ⋯ in the top bar | This conversation: rename, compact, new chat, settings |
+| Double-click a tab or a chat's row | Rename the chat |
 | `y`, `n`, `a`, `s` outside a text field | Allow once, deny, session grant, saved grant for an approval |
 
 In text fields, ordinary editing applies. On Linux and Windows, ⌘ is Ctrl. See [input dispatch](../apps/desktop/workspace/live.ts).

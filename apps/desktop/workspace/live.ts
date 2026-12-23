@@ -2621,7 +2621,8 @@ function renderStatus() {
   const working = Boolean(state.activeTurnId) && !["approval", "waiting", "failed"].includes(phase);
   // The composer names the model and the context used, and a session's top
   // bar carries its live state, so a session has no status bar.
-  el("status").dataset.quiet = String(phase === "ready");
+  // Offline and connecting are the banner's to say.
+  el("status").dataset.quiet = String(["ready", "offline", "connecting"].includes(phase));
   el("status").hidden = inSession();
   const housedAgent = housedHere(), modelChip = el("composer-model");
   // An agent's chat runs that agent: its name, and no model to pick.
@@ -8616,6 +8617,8 @@ function applyPalette(next: Snapshot) {
   for (const [name,color] of Object.entries(colors)) document.documentElement.style.setProperty(`--${name}`,color);
   document.documentElement.dataset.theme=fallback ? resolved!.name : next.theme;
   document.documentElement.dataset.appearance=dark?"dark":"light";
+  // What the starting screen wears next time (frontend.ts).
+  try { localStorage.setItem("demesne-appearance",dark?"dark":"light"); } catch {}
   renderedPalette=colors;
 }
 systemAppearance.addEventListener("change",()=>{if(window.demesne.mode!=="desktop" && state?.theme==="system"){applyPalette(state);renderFoot();}});
@@ -9343,8 +9346,13 @@ document.addEventListener("drop", (event) => {
   const files = [...event.dataTransfer?.files ?? []];
   if (files.length) void act(() => attachFiles(files));
 });
+// Enter before the app has answered at all: the message waits for its chat and goes then.
+editor.addEventListener("keydown", (event) => {
+  if (state || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  sendWaits = Boolean(editor.value.trim());
+});
 document.addEventListener("keydown", (event) => {
-  if (!state && event.target === editor && event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendWaits = Boolean(editor.value.trim()); return; }
   if (!state || event.isComposing) return;
   if (pointing && event.key === "Escape") {
     event.preventDefault();

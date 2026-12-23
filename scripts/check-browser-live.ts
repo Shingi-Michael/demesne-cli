@@ -130,7 +130,8 @@ try {
   // The model hands it over: your mouse and keys reach the real page.
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
   assert.equal(await split.locator(".bs-foot").isVisible(), false, "no line under the page, and no button to take it or give it back");
-  assert.match(await split.locator(".bs-doing").innerText(), /Sign in to the Slow Pour admin, then go back to the chat/);
+  // (The page can say it is yours a moment before the step that asks arrives.)
+  await until("the bar says what you are asked to do", () => split.locator(".bs-doing").innerText(), (words) => /Sign in to the Slow Pour admin, then go back to the chat/.test(words));
   await act("/admin", click(56 + 150, 150), "ada@slowpour.test");
   await act("/admin", click(56 + 60, 232));
   await until("your click signed in", () => real("/admin"), (page) => /Signed in as ada@slowpour.test \(1\)/.test(page?.said ?? ""));

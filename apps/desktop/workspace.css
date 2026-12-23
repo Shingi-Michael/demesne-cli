@@ -3505,11 +3505,10 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .
 /* × only on the open tab and the one under the pointer (a tab you clicked away from keeps focus). */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .bar-tab:not(.on, :hover) .bar-tab-close { opacity: 0; }
 /* Milky Way before the app is up, and when it can't come up: the galaxy alone on the night sky, about
-   where Home's sky will be (the flagship arrives with Home). The theme isn't known yet on these two
-   screens, so an unset data-theme counts as Demesne's own. */
-html:not([data-theme]) body.desktop { --blossom: #d5dbf0; }
-html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
-html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
+   where Home's sky will be (the flagship arrives with Home). They wear Demesne's own
+   light or dark, whichever the app last wore, until its theme is known (frontend.ts). */
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
 /* The browser's home (a new tab, and before the model opens a page): the same sky over the top of the
    page, the logo under it. */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home { position: relative; overflow: hidden; }

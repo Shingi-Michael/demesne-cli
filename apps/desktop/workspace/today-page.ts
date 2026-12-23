@@ -316,7 +316,7 @@ export function weekHtml(week: SocialWeek, view: SocialsView, ui: TodayUi): stri
 
 export function todayPage(view: SocialsView | null, ui: TodayUi, now = Date.now()): string {
   if (view && ui.profile) return `<div class="td-solo">${profileHtml(ui.profile, view, ui)}</div>`;
-  const title = `<header><h1 class="cp-title">Today</h1><p class="cp-lede">Your day in Demesne, told by the agents you work with.</p></header>`;
+  const title = `<h1 class="cp-title">Today</h1><p class="cp-lede">Your day in Demesne, told by the agents you work with.</p>`;
   if (!view) return `<div class="td-solo">${title}<p class="td-empty">Loading…</p></div>`;
   const error = ui.error ? `<p class="td-error" role="alert">${h(ui.error)}</p>` : "";
   // The share box stays at the bottom of the page, like the chat composer.

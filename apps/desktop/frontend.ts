@@ -35,6 +35,11 @@ const invoke: DesktopInvoke = <T>(command: string, args?: Record<string, unknown
 };
 const request = <T>(method: string, args: Record<string, unknown> = {}) =>
   invoke<T>("desktop_request", { method, args });
+/// The starting and error screens wear what the app last wore, or the system's light or dark the first time:
+/// a dark Demesne on a light Mac doesn't open with a white flash. live.ts puts the real theme on after.
+const wore = localStorage.getItem("demesne-appearance") ?? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+document.documentElement.dataset.theme = wore === "light" ? "demesne-light" : "demesne";
+document.documentElement.dataset.appearance = wore === "light" ? "light" : "dark";
 const listeners: (() => void)[] = [];
 const mac = /Mac/i.test(navigator.platform);
 // The Mac window has no title bar. The window is translucent under the shell
@@ -47,9 +52,9 @@ const bridge = createDesktopBridge(invoke, showError);
 window.demesne = bridge.bridge;
 const projectName = (path: string) => path.replace(/[\\/]$/, "").split(/[\\/]/).at(-1) || path;
 const errorMessage = (error: unknown): string => {
-  if (error instanceof Error) return error.message;
-  if (error && typeof error === "object" && "message" in error) return String(error.message);
-  return String(error || "The desktop backend stopped responding.");
+  const said = error instanceof Error ? error.message : error && typeof error === "object" && "message" in error ? String(error.message) : String(error || "The desktop backend stopped responding.");
+  // Electron puts its own words in front of an error that crossed from the app.
+  return said.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, "");
 };
 function setBusy(value: boolean, message?: string) {
   busy = value;

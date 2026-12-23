@@ -473,7 +473,7 @@ function applyDocument(
 function assertCodexProvider(provider: ProviderConfig): void {
   if (provider.auth !== "codex") return;
   for (const key of ["url", "apiKey", "authProfile"] as const) {
-    if (provider[key] !== undefined) throw new ConfigError(`provider.${key} is not used by Codex; sign in under Settings › Providers`);
+    if (provider[key] !== undefined) throw new ConfigError(`provider.${key} is not used by Codex; sign in under Settings › Models and agents`);
   }
   const namespaced = (model: string) => /^codex\/[^\s]+$/.test(model);
   if (provider.model && !namespaced(provider.model)) throw new ConfigError("provider.model for Codex must start with codex/");

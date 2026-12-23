@@ -248,7 +248,8 @@ export const GLASS_SHARP_DEFAULT = 70;
 
 /// The model an agent tool works on: your pick, else the tool's own default.
 export interface AgentRuns { model: string | null; effort: string | null; label: string; options: { id: string; label: string; note: string }[]; efforts: string[] | null }
-export interface SettingsRow { title: string; line?: string; control?: string; keywords?: string; fold?: string; tone?: "" | "bad" }
+/// `ok` puts the green mark before the title; `noFind` keeps a row that only opens others out of the search.
+export interface SettingsRow { title: string; line?: string; control?: string; keywords?: string; fold?: string; tone?: "" | "bad"; ok?: boolean; noFind?: boolean }
 /// A hidden group is only for search: its page draws the same things its own way.
 /// A pair group puts its short rows two on a line.
 interface Group { name: string; right?: string; rows: SettingsRow[]; hint?: string; hidden?: boolean; pair?: boolean }
@@ -297,52 +298,49 @@ function shortcuts(mac: boolean): Group[] {
 const listWords = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 const folderName = (root: string) => root.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) || root;
 
-/// Settings › Agents: one switch for every agent, then each
-/// agent everywhere, in some projects (ticked under it), or off.
-function agentsPage(view: SettingsView): Page {
+/// Where to get an agent tool this computer doesn't have.
+const AGENT_TOOLS = [["claude", "Claude Code", "Claude models on your Claude plan", "https://code.claude.com/docs/en/quickstart"], ["codex", "Codex", "GPT models on your ChatGPT plan", "https://developers.openai.com/codex/cli"], ["gemini", "Antigravity", "Gemini models on your Google plan", "https://antigravity.google"]] as const;
+
+/// Settings › Models and agents, the agent tools' part: each one found here on
+/// one row (its model, and everywhere, in some projects or off), the ones to
+/// get, and the switch for all of them.
+function agentRows(view: SettingsView): { ready: SettingsRow[]; more: SettingsRow[]; side: SettingsRow[]; hint?: string } {
   const choice = view.info?.agents;
-  const sub = "The agent tools on this computer. They can be opened as chats, used for side work, and they post on Today.";
-  if (!choice) return { id: "agents", title: "Agents", sub, groups: [{ name: "Agents", rows: [{ title: view.info ? "The daemon can't say" : "Reading…", line: view.info ? "Restart the daemon to choose agents here" : "", keywords: "agents claude code codex gemini" }] }] };
-  const found = choice.agents.map((agent) => agent.name);
-  if (!found.length) return { id: "agents", title: "Agents", sub, groups: [{ name: "Agents", rows: [{ title: "No agent tools found", line: "Install Claude Code, Codex or Antigravity (for Gemini) and they show here", keywords: "agents claude code codex gemini antigravity install" }] }] };
+  if (!choice) return { ready: [{ title: view.info ? "The daemon can't say which agents are here" : "Reading…", line: view.info ? "Restart the daemon to choose agents here" : "", keywords: "agents claude code codex gemini" }], more: [], side: [] };
+  const found = new Set(choice.agents.map((agent) => agent.id));
+  const more: SettingsRow[] = AGENT_TOOLS.filter(([id]) => !found.has(id)).map(([, name, what, url]) => ({ title: name, line: `${what} · not found on this computer`, control: link("open-link", "Get it ↗", { url }, " quiet"), keywords: "agents agent tool install claude code codex gemini antigravity" }));
+  if (!found.size) return { ready: [], more, side: [] };
   const on = !choice.off;
   // Projects to tick: the folders you trust, then any kept that you don't.
   const projects = [...new Set([...(view.info?.trusted ?? []), ...choice.agents.flatMap((agent) => agent.projects)])];
-  const rows: SettingsRow[] = choice.agents.map((agent) => {
-    const where = agent.mode === "every" ? "In every project" : agent.mode === "off" ? "Off everywhere" : agent.projects.length ? `In ${listWords(agent.projects.map(folderName))}` : "In no projects yet. Tick one below";
+  const ready: SettingsRow[] = choice.agents.map((agent) => {
+    const used = on && agent.mode !== "off", runs = used ? agent.runs : undefined;
     const pick = (mode: "every" | "some" | "off") => ({ agent: agent.id, mode });
+    const current = runs?.options.find((option) => option.id === (runs.model ?? "")) ?? runs?.options[0];
+    const model = !runs ? "" : runs.model ? `Your pick${current?.note && current.note !== "your pick" ? `, ${current.note}` : ""}` : current?.note ?? "Tool default";
+    const where = agent.mode === "off" ? "Off everywhere" : agent.mode === "every" ? "" : agent.projects.length ? `In ${listWords(agent.projects.map(folderName))}` : "In no projects yet. Tick one below";
+    const fold = `agent-model:${agent.id}`, open = Boolean(runs) && view.fold === fold;
+    const run = (id: string, effort: string | null) => ({ agent: agent.id, model: id, effort: effort ?? "" });
+    const models = open && runs ? choices(`${agent.name} model`, runs.options.map((option): [string, boolean, string, Record<string, unknown>] => [option.id ? option.label : `Tool default${current && !runs.model && option.note ? ` · ${option.note.split(",")[0]}` : ""}`, (runs.model ?? "") === option.id, "agent-model", run(option.id, runs.effort)]))
+      + (runs.efforts ? choices(`${agent.name} thinking`, [["Tool default", !runs.effort, "agent-model", run(runs.model ?? "", null)], ...runs.efforts.map((effort): [string, boolean, string, Record<string, unknown>] => [effort[0]!.toUpperCase() + effort.slice(1), runs.effort === effort, "agent-model", run(runs.model ?? "", effort)])], "Thinking") : "") : "";
+    const ticks = on && agent.mode === "some" ? (projects.length
+      ? choices(`Projects for ${agent.name}`, projects.map((root): [string, boolean, string, Record<string, unknown>] => {
+        const kept = agent.projects.includes(root);
+        return [`${kept ? "✓ " : ""}${folderName(root)}`, kept, "agent-choice", { agent: agent.id, mode: "some", projects: kept ? agent.projects.filter((item) => item !== root) : [...agent.projects, root] }];
+      }))
+      : `<p class="st-hint">Open a project once and it shows here to tick.</p>`) : "";
     return {
-      title: agent.name,
-      line: on ? where : "Off, with every agent",
-      control: on ? segments([["Everywhere", agent.mode === "every", "agent-choice", pick("every")], ["Some projects", agent.mode === "some", "agent-choice", pick("some")], ["Off", agent.mode === "off", "agent-choice", pick("off")]], `Where ${agent.name} works`) : "",
-      keywords: `agents agent project ${agent.name.toLowerCase()} off on`,
-      fold: on && agent.mode === "some" ? (projects.length
-        ? choices(`Projects for ${agent.name}`, projects.map((root): [string, boolean, string, Record<string, unknown>] => {
-          const kept = agent.projects.includes(root);
-          return [`${kept ? "✓ " : ""}${folderName(root)}`, kept, "agent-choice", { agent: agent.id, mode: "some", projects: kept ? agent.projects.filter((item) => item !== root) : [...agent.projects, root] }];
-        }))
-        : `<p class="st-hint">Open a project once and it shows here to tick.</p>`) : "",
+      title: agent.name, ok: used,
+      line: on ? where || model : "Off, with every agent",
+      control: on ? (runs ? word(fold, runs.label, open) : "") + segments([["Everywhere", agent.mode === "every", "agent-choice", pick("every")], ["Some projects", agent.mode === "some", "agent-choice", pick("some")], ["Off", agent.mode === "off", "agent-choice", pick("off")]], `Where ${agent.name} works`) : "",
+      keywords: `agents agent project model runs on thinking ${agent.name.toLowerCase()} off on`,
+      fold: models + ticks,
     };
   });
-  // The model each agent works on, picked here (it was only on an agent's Today profile).
-  const models: SettingsRow[] = choice.agents.filter((agent) => agent.mode !== "off" && agent.runs).map((agent) => {
-    const runs = agent.runs!, fold = `agent-model:${agent.id}`, open = view.fold === fold;
-    const current = runs.options.find((option) => option.id === (runs.model ?? "")) ?? runs.options[0];
-    const pick = (model: string, effort: string | null) => ({ agent: agent.id, model, effort: effort ?? "" });
-    return {
-      title: agent.name,
-      line: runs.model ? `Your pick${current?.note && current.note !== "your pick" ? `, ${current.note}` : ""}` : current?.note ?? "Tool default",
-      control: word(fold, runs.label, open),
-      keywords: `agents agent model ${agent.name.toLowerCase()} runs on thinking`,
-      fold: open ? choices(`${agent.name} model`, runs.options.map((option): [string, boolean, string, Record<string, unknown>] => [option.id ? option.label : `Tool default${current && !runs.model && option.note ? ` · ${option.note.split(",")[0]}` : ""}`, (runs.model ?? "") === option.id, "agent-model", pick(option.id, runs.effort)]))
-        + (runs.efforts ? choices(`${agent.name} thinking`, [["Tool default", !runs.effort, "agent-model", pick(runs.model ?? "", null)], ...runs.efforts.map((effort): [string, boolean, string, Record<string, unknown>] => [effort[0]!.toUpperCase() + effort.slice(1), runs.effort === effort, "agent-model", pick(runs.model ?? "", effort)])], "Thinking") : "") : "",
-    };
-  });
-  return { id: "agents", title: "Agents", sub, groups: [
-    { name: "All agents", rows: [{ title: "Agents", line: on ? `On: ${listWords(found)} ${found.length === 1 ? "was" : "were"} found on this computer` : "Off: no agent chats, side work, hand-offs or Today posts", control: toggle(on, "agent-choice", { off: on }, "Agents"), keywords: "agents off on turn off disable" }] },
-    { name: "Each agent", rows, hint: "Where one is off, side work and hand-offs run on the chat’s own model and it leaves the Agents list. Its old chats stay readable." },
-    ...(on && models.length ? [{ name: "The model each one runs on", rows: models, hint: "For its chats, side work and hand-offs. Tool default is what the tool itself is set to." }] : []),
-  ] };
+  return { ready, more,
+    side: [{ title: "Use agents", line: on ? "For chats, side work, hand-offs and posts on Today" : "Off: no agent chats, side work, hand-offs or Today posts", control: toggle(on, "agent-choice", { off: on }, "Use agents"), keywords: "agents off on turn off disable" }],
+    ...(on && choice.agents.some((agent) => agent.mode !== "every") ? { hint: "Where an agent is off, side work and hand-offs run on the chat’s own model and it leaves the Agents list. Its old chats stay readable." } : {}),
+  };
 }
 
 function pages(view: SettingsView): Page[] {
@@ -408,7 +406,7 @@ function pages(view: SettingsView): Page[] {
     { name: "Answers", rows: [
       { title: "Model", line: `${view.model.words}${view.model.provider ? ` from ${view.model.provider}` : ""}${view.model.reasoning ? `, ${view.model.reasoning} thinking` : ""}. This chat uses it`, control: link("overlay", "Change", { name: "models" }), keywords: "model reasoning thinking effort" },
       ...(view.model.chatgpt !== null ? [{ title: "ChatGPT plan", line: `Usage counts against ${view.model.chatgpt || "your"} plan`, control: link("open-link", "Manage ↗", { url: "https://chatgpt.com/settings/usage" }), keywords: "usage billing account chatgpt" }] : []),
-      ...(subagent ? [{ title: "Subagents run on", line: "Helpers a turn starts for side work. Auto runs them on Claude Code, Codex or Gemini when you have them", control: word("subagent", subagentLabel, view.fold === "subagent"), keywords: "subagent helper model",
+      ...(subagent ? [{ title: "Helpers run on", line: "What does the side work a turn hands out. Auto picks one of your agents for each piece", control: word("subagent", subagentLabel, view.fold === "subagent"), keywords: "subagent helper model",
         fold: view.fold === "subagent" ? choices("Subagent model", [["Auto · your agents", !subagent.model || subagent.model === "auto", "subagent-model", { model: null }], ["Same as the chat", subagent.model === "same", "subagent-model", { model: "same" }], ...subagent.models.map((model): [string, boolean, string, Record<string, unknown>] => [model.id.startsWith("agent:") ? agentWords(model.id) : view.modelWords({ id: model.id }), subagent.model === model.id, "subagent-model", { model: model.id }])]) : "" }] : []),
       ...(info?.images ? [{ title: "Images", line: "The model that makes pictures when you ask for one", control: `<form class="st-text" data-key="images.model"><input value="${h(info.images.model ?? "")}" aria-label="Image model" autocomplete="off" spellcheck="false"></form>`, keywords: "image picture generation" }] : []),
     ] },
@@ -417,7 +415,7 @@ function pages(view: SettingsView): Page[] {
       { title: "Tool calls", line: "And after this many tool calls", control: number("agent.max_tool_calls", info.agent.maxToolCalls, "", "Tool calls", AGENT_DEFAULTS.maxToolCalls), keywords: "limit tools turn" },
     ] : [{ title: "Reading…" }], hint: "The daemon reads these when it starts." },
   ] });
-  out.push(agentsPage(view));
+  const agents = agentRows(view);
   const providerRow = (item: SettingsView["providers"]["items"][number]): SettingsRow => {
     if (item.key === "new:compatible" || item.endpoint) return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
       control: link("compatible-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
@@ -433,15 +431,20 @@ function pages(view: SettingsView): Page[] {
     // Codex, ChatGPT and OpenRouter sign in through the browser: "api key" finds only providers that take one.
     return { title: item.label, line: signing ? "Waiting for your browser…" : `${item.active ? "In use. " : ""}${item.detail}`, control: action ? link(action, signing ? "Cancel" : item.status === "signed-in" ? "Sign out" : "Sign in", { key: item.key }, item.status === "signed-in" || signing ? "" : " key") : "", keywords: `sign in account local provider${item.kind === "api-key" ? " api key" : ""}` };
   };
-  // Put editable keys together, separate from browser sign-ins and configured servers.
-  const keyEditor = (item: SettingsView["providers"]["items"][number]) => item.kind === "anthropic" || item.kind === "google" || item.kind === "api-key" && Boolean(item.endpoint || item.key === "new:compatible");
-  const keys = view.providers.items.filter(keyEditor), others = view.providers.items.filter((item) => !keyEditor(item));
-  const signedIn = others.filter((item) => item.status === "signed-in"), notYet = others.filter((item) => item.status === "signed-out"), configured = others.filter((item) => item.status !== "signed-in" && item.status !== "signed-out");
-  out.push({ id: "providers", title: "Providers", sub: "Where models come from: accounts, API keys and model servers on this computer.", groups: [
-    ...(keys.length ? [{ name: "API keys", rows: keys.map(providerRow), hint: "Removing a saved key here does not revoke it with its provider." }] : []),
-    ...(signedIn.length ? [{ name: "Signed in", rows: signedIn.map(providerRow) }] : []),
-    ...(notYet.length ? [{ name: "Sign in with your browser", rows: notYet.map(providerRow) }] : []),
-    ...(configured.length ? [{ name: "Configured providers", rows: configured.map(providerRow) }] : []),
+  // What answers now comes first, then what you could add: a browser sign-in, or
+  // a key. The three kinds of key wait behind one row until you want one.
+  const items = view.providers.items, isKey = (item: SettingsView["providers"]["items"][number]) => item.kind === "anthropic" || item.kind === "google" || item.kind === "api-key" && Boolean(item.endpoint || item.key === "new:compatible");
+  const ready = items.filter((item) => item.status !== "signed-out"), signIns = items.filter((item) => item.status === "signed-out" && !isKey(item)), keys = items.filter((item) => item.status === "signed-out" && isKey(item));
+  const adding = view.fold === "add-key" || keys.some((item) => view.fold === `${item.kind === "api-key" ? "compatible" : item.kind}:${item.key}`);
+  const readyRows = [...agents.ready, ...ready.sort((a, b) => Number(b.active ?? false) - Number(a.active ?? false) || Number(a.status === "local") - Number(b.status === "local")).map((item) => ({ ...providerRow(item), ok: item.status !== "local" }))];
+  const revoke = "Removing a saved key here does not revoke it with its provider.";
+  out.push({ id: "providers", title: "Providers", sub: "", groups: [
+    ...(readyRows.length ? [{ name: "Ready", rows: readyRows, hint: [ready.some(isKey) ? revoke : "", agents.hint ?? ""].filter(Boolean).join(" ") }] : []),
+    { name: readyRows.length ? "Add another" : "Connect one to start", rows: [...signIns.map(providerRow), ...agents.more,
+      ...(keys.length ? [{ title: "An API key", line: "Google, Anthropic, OpenAI, or any model server by its address", control: link("settings-fold", adding ? "Close" : "Add a key", { fold: adding ? view.fold : "add-key" }, adding ? " quiet" : ""), noFind: true }] : []),
+      ...(adding ? keys.map(providerRow) : [])] },
+    ...(keys.length && !adding ? [{ name: "API keys", hidden: true, rows: keys.map(providerRow) }] : []),
+    { name: "Side work", rows: agents.side },
   ] });
   const running = new Map(view.connectors.servers.map((server) => [server.name, server]));
   const servers = info?.mcp ?? view.connectors.servers.map((server) => ({ name: server.name, command: "", mine: false }));
@@ -582,12 +585,14 @@ function memoryPage(view: SettingsView): Page {
 /// window and the System palette, and Notifications and Data get a picture.
 function sorted(out: Page[], view: SettingsView): Page[] {
   const page = (id: SettingsSection) => out.find((item) => item.id === id);
-  const models = page("models"), agents = page("agents");
-  const side = models?.groups[0]?.rows.filter((row) => row.title === "Subagents run on" || row.title === "How often") ?? [];
-  if (models && agents && side.length) {
+  const models = page("models"), answers = page("providers");
+  const side = models?.groups[0]?.rows.filter((row) => row.title === "Helpers run on") ?? [];
+  const sideWork = answers?.groups.find((group) => group.name === "Side work");
+  if (models && sideWork) {
     models.groups[0]!.rows = models.groups[0]!.rows.filter((row) => !side.includes(row));
-    agents.groups.push({ name: "Side work", rows: side });
+    sideWork.rows.push(...side);
   }
+  if (answers) answers.groups = answers.groups.filter((group) => group.rows.length);
   // Models has no page of its own: the model is picked in the composer, the
   // plan's link joins Usage, and what's left joins Data and daemon.
   const usage = page("usage");
@@ -630,7 +635,7 @@ function sorted(out: Page[], view: SettingsView): Page[] {
 /// pages take the list's order and their final titles.
 const RENAME: Partial<Record<SettingsSection, { title: string; sub: string }>> = {
   general: { title: "General", sub: "Where Demesne opens, what it tells you, and the keys you use most." },
-  providers: { title: "Models and agents", sub: "Where answers come from: your sign-ins and keys, and the agent tools on this computer." },
+  providers: { title: "Models and agents", sub: "What answers you, and what helps it." },
   connectors: { title: "Connections", sub: "Servers that add tools to every chat, the sign-ins the model's browser uses, and agents nearby." },
   data: { title: "Chats and data", sub: "What you've used, your chats, and the program that runs them." },
 };
@@ -638,7 +643,6 @@ const RENAME: Partial<Record<SettingsSection, { title: string; sub: string }>> =
 /// here keeps its place after these.
 const GROUP_ORDER: Partial<Record<SettingsSection, string[]>> = {
   general: ["Starting", "Tell me when", "While it works", "Updates"],
-  providers: ["Signed in", "API keys", "Sign in with your browser", "Configured providers", "Agents", "All agents", "Each agent", "The model each one runs on", "Side work"],
   data: ["Your plan", "Turns by model", "Your chats", "Archived", "The daemon", "Where it keeps things", "Pictures", "Limits for one turn"],
 };
 function merged(out: Page[]): Page[] {
@@ -762,7 +766,7 @@ function words(text: string, marks: string[]) {
   }).join("");
 }
 const rowHtml = (row: SettingsRow, marks: string[]) =>
-  `<div class="st-row${row.fold ? " has-fold" : ""}"><div class="st-tx"><b>${words(row.title, marks)}</b>${row.line ? `<small${row.tone ? ` class="${row.tone}"` : ""}>${words(row.line, marks)}</small>` : ""}</div>${row.control ? `<div class="st-ctl">${row.control}</div>` : ""}</div>${row.fold ? `<div class="st-fold">${row.fold}</div>` : ""}`;
+  `<div class="st-row${row.fold ? " has-fold" : ""}"><div class="st-tx"><b>${row.ok ? '<i class="st-ok" aria-hidden="true"></i>' : ""}${words(row.title, marks)}</b>${row.line ? `<small${row.tone ? ` class="${row.tone}"` : ""}>${words(row.line, marks)}</small>` : ""}</div>${row.control ? `<div class="st-ctl">${row.control}</div>` : ""}</div>${row.fold ? `<div class="st-fold">${row.fold}</div>` : ""}`;
 const groupHtml = (group: Group, marks: string[]) =>
   `<div class="st-head"><span>${h(group.name)}</span>${group.right ? `<span>${h(group.right)}</span>` : ""}</div><div class="st-group${group.pair ? " pair" : ""}">${group.rows.map((row) => rowHtml(row, marks)).join("")}</div>${group.hint ? `<p class="st-hint">${h(group.hint)}</p>` : ""}`;
 
@@ -787,7 +791,7 @@ function rowScore(page: Page, row: SettingsRow, marks: string[]) {
 export function settingsSearch(view: SettingsView) {
   const marks = view.query.trim().toLowerCase().split(/\s+/).filter((item) => item.length > 1);
   if (!marks.length) return { marks, found: [] as { page: Page; rows: SettingsRow[] }[] };
-  const scored = pages(view).map((page, order) => ({ page, order, rows: page.groups.flatMap((group) => group.rows).map((row, at) => ({ row, at, ...rowScore(page, row, marks) })).filter((item) => item.found) }));
+  const scored = pages(view).map((page, order) => ({ page, order, rows: page.groups.flatMap((group) => group.rows).filter((row) => !row.noFind).map((row, at) => ({ row, at, ...rowScore(page, row, marks) })).filter((item) => item.found) }));
   const every = scored.some((item) => item.rows.some((one) => one.found === marks.length));
   const found = scored
     .map((item) => ({ ...item, rows: item.rows.filter((one) => !every || one.found === marks.length) }))

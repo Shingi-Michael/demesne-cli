@@ -3067,6 +3067,8 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 /* On a bright page a tint of the dark ink reads as dirt: there the cards are white glass, like the composer. */
 html[data-appearance="light"] #page[data-kind="settings"] .st-group { background: linear-gradient(180deg, rgb(255 255 255 / .82), rgb(255 255 255 / .62)); box-shadow: 0 0 0 1px rgb(var(--ink-fg) / .08), 0 10px 24px -18px rgb(var(--ink-fg) / .3); }
 html[data-appearance="light"] #page[data-kind="settings"] .st-hint { color: var(--t3); }
+/* What answers now: a small green mark, the one colour on the row. */
+.st-ok { display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--ok); vertical-align: middle; }
 /* Short rows, two on a line. */
 @media (min-width: 900px) {
   #page[data-kind="settings"] .st-group.pair { display: grid; grid-template-columns: 1fr 1fr; }

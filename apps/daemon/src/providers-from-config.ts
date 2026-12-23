@@ -91,7 +91,7 @@ function createSingleProcessor(settings: ProviderConfig, dataDirectory: string):
   if (configuredContextCapacity && maxOutputTokens && maxOutputTokens >= configuredContextCapacity) {
     throw new Error("provider.max_output_tokens must be smaller than provider.context_window");
   }
-  if (settings.auth === "chatgpt" && !settings.authProfile) throw new Error("ChatGPT requires an auth_profile. Sign in under Settings › Providers.");
+  if (settings.auth === "chatgpt" && !settings.authProfile) throw new Error("ChatGPT requires an auth_profile. Sign in under Settings › Models and agents.");
   const auth = settings.auth === "chatgpt" ? new ChatGPTAuth(dataDirectory) : undefined;
   const codex = settings.auth === "codex" ? new CodexAuth(dataDirectory) : undefined;
   const provider = codex ? new CodexProvider({ accountId: "codex", accessToken: signal => codex.accessToken(signal), billingAccount: () => codex.accountId(), contextWindow: configuredContextCapacity, configuredModel: model })

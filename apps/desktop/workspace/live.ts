@@ -97,6 +97,8 @@ import { pills, type PillSpec } from "./pill.ts";
 import { lightRows } from "./row-light.ts";
 import { askDetails, askNote, askVerb } from "./approval-words.ts";
 import { failReason } from "./fail-reason.ts";
+import { commandLines } from "./command-lines.ts";
+import { resultHTML, resultOpens, stepWhy } from "./step-result.ts";
 import { CARD_LAP_MS, cardNews, cardWords } from "./card-light.ts";
 import { brokeNews, brokeSeen, type BrokeSeen } from "./broke-news.ts";
 import type {
@@ -3054,7 +3056,27 @@ const CHEVRON = chatIcon("chev", "chev");
 const foldable = (tool: ToolEntry) =>
   (tool.phase === "change" && tool.state !== "running" && !tool.drafting && (Boolean(tool.changes?.length) || Boolean(tool.diff))) ||
   (tool.name === "run_command" && !tool.waiting && !tool.drafting && Boolean(tool.toolCallId)) ||
-  (isAgentStep(tool) && !tool.drafting && Boolean(tool.toolCallId));
+  (isAgentStep(tool) && !tool.drafting && Boolean(tool.toolCallId)) ||
+  resultOpens(tool);
+/// What the steps you opened gave back, by tool call (pass 297 A). It is asked
+/// for when a step first opens; `slow` says so when it takes a moment.
+const stepResults = new Map<string, { key: string; text?: string; cut?: boolean; error?: string; slow?: boolean }>();
+/// How many opened steps' results stay in hand once they are closed again.
+const STEP_RESULTS_KEPT = 40;
+let stepResultsVersion = 0;
+function stepResult(run: WorkspaceRun, tool: ToolEntry) {
+  const id = tool.toolCallId, had = stepResults.get(id);
+  if (had) return had;
+  for (const [old, one] of stepResults) { if (stepResults.size < STEP_RESULTS_KEPT) break; if (!stepOpen.has(one.key)) stepResults.delete(old); }
+  const asked: { key: string; text?: string; cut?: boolean; error?: string; slow?: boolean } = { key: `${run.id}:${tool.id}` };
+  stepResults.set(id, asked);
+  const show = () => { stepResultsVersion++; if (stepOpen.has(asked.key)) renderConversation(); };
+  const wait = setTimeout(() => { asked.slow = true; show(); }, 250);
+  void api<{ text: string; cut: boolean }>("step-result", { turnId: run.id, toolCallId: id })
+    .then(({ text, cut }) => { asked.text = text; asked.cut = cut; }, (error: unknown) => { asked.error = errorWords(error); })
+    .finally(() => { clearTimeout(wait); show(); });
+  return asked;
+}
 /// A turn the answer to an open question started reads as that answer,
 /// not as a message you typed.
 function answerAsked(run: WorkspaceRun) {
@@ -3305,7 +3327,10 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // answer is done and the pile on the right has gone (pass 247 A).
   const taken = active(run) ? null : stepPicture(tool);
   const shot = taken ? stepShotHTML(taken, lookPicture) : "";
-  return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
+  // Why it didn't work, without a click; opened, the fold says it in full.
+  const why = historical || (open && canFold) ? "" : stepWhy(tool);
+  const whyLine = why ? `<div class="step-why">${h(why)}</div>` : "";
+  return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + whyLine + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
 }
 function retryRow(run: WorkspaceRun, group: EditAttempts) {
   const first = group.attempts[0]!, latest = group.attempts.at(-1)!;
@@ -3476,6 +3501,13 @@ function stepFold(run: WorkspaceRun, tool: ToolEntry) {
       return `${files.length > 1 ? `<div class="fold-path">${h(file.path)}</div>` : ""}<div class="diff">${out || '<div><span></span><span></span><span class="muted">no change</span></div>'}</div>`;
     });
     return `<div class="step-fold">${blocks.join("")}</div>`;
+  }
+  if (resultOpens(tool)) {
+    const got = stepResult(run, tool);
+    const inside = got.text !== undefined ? resultHTML(tool.name, tool.input, got.text, state!.workspace) + (got.cut ? `<div class="out muted">It goes on; this is as much as fits here.</div>` : "")
+      : got.error ? `<div class="out muted">${h(got.error)} ${btn("step-again", "Try again", { id: tool.toolCallId }, "link")}</div>`
+        : got.slow ? `<div class="out muted">Loading…</div>` : "";
+    return inside && `<div class="step-fold sr">${inside}</div>`;
   }
   const record = state!.processes.find((command) => command.toolCallId === tool.toolCallId);
   const key = `${run.id}:${tool.id}`;
@@ -4332,7 +4364,7 @@ function renderChatTurns() {
   // Everything a turn's look depends on besides the turn itself: while none
   // of it changes, a turn whose record is the same object is left alone
   // without working out its signature (a long chat streams far cheaper).
-  const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
+  const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], stepResultsVersion, [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
     state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id,
     // Hand-off and race cards' own state, so a click on one redraws its turn.
     [...handoffNow].map(([id, now]) => [id, now.status, now.patch !== undefined]), [...handoffOpenFile], [...handoffBusy], [...raceChoice], [...raceBusy]]);
@@ -4363,6 +4395,8 @@ function renderChatTurns() {
       [...stepOpen].filter((key) => key.startsWith(`${run.id}:`)).map((key) => {
         const tool = run.entries.find((entry) => entry.type === "tool" && String(entry.id) === key.slice(run.id.length + 1));
         const record = tool?.type === "tool" && tool.name === "run_command" ? state!.processes.find((command) => command.toolCallId === tool.toolCallId) : null;
+        const got = tool?.type === "tool" ? stepResults.get(tool.toolCallId) : undefined;
+        if (got) return `${key}:${got.text !== undefined}:${got.error ?? ""}:${Boolean(got.slow)}`;
         return record ? `${key}:${record.outputLoaded}:${record.stdout.length}:${record.stderr.length}:${record.serves}:${previewOutput.has(key)}` : key;
       }),
       state.questions.length > 0,
@@ -4563,17 +4597,21 @@ const awayPart = (part: AwayPart) => typeof part === "string" ? h(part)
   : "name" in part ? `<i>${h(part.name)}</i>`
   : "code" in part ? `<code>${h(part.code)}</code>`
   : btn(part.action, h(part.text), part.args ?? {}, `away-link${part.tone ? ` ${part.tone}` : ""}${part.open ? " on" : ""}`).replace("<button ", part.open === undefined ? "<button " : `<button aria-expanded="${part.open}" `);
+/// All of a command you are asked to allow, each part on its own line.
+const wholeCommand = (lines: string[], note = "") => `<div class="approval-fold approval-whole"><pre>${lines.map(h).join("\n")}</pre>${note ? `<small>${h(note)}</small>` : ""}</div>`;
 /// A chat's approval on Home: the same amber row the chat shows, answered
 /// here while the chat carries on.
 function awayApproval(sessionId: string, ask: Extract<AwayAsk, { kind: "permission" }>) {
   const icon = ask.verb === "run" ? APPROVAL_ICONS.command : /edit|append/.test(ask.verb) ? APPROVAL_ICONS.edit : APPROVAL_ICONS.other;
   const habit = Boolean(ask.rule) && ask.allowedBefore >= 3;
   const always = ask.rule ? btn("away-permission", habit ? "Always here" : "Always", { session: sessionId, id: ask.id, decision: "allow_always" }, habit ? "allow" : "always").replace("<button ", `<button title="Saved to your config (${h(ask.rule)})" `) : "";
-  return `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(ask.verb.replace(/^./, (c) => c.toUpperCase()))}</span>${ask.target ? `<code>${h(ask.target)}</code>` : ""}<span class="approval-space"></span>`
-    + (habit ? always + btn("away-permission", "Once", { session: sessionId, id: ask.id, decision: "allow_once" }, "always") : btn("away-permission", "Allow", { session: sessionId, id: ask.id, decision: "allow_once" }, "allow") + always)
+  const whole = ask.command ? commandLines(ask.command) : null, words = ask.cut ? "a long command" : whole?.words;
+  return `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(ask.verb.replace(/^./, (c) => c.toUpperCase()))}</span>${words ? `<span class="approval-what">${h(words)}</span>` : ask.target ? `<code>${h(ask.target)}</code>` : ""}<span class="approval-space"></span>`
+    // Too long to have all of it here: it is read, and allowed, in its chat.
+    + (ask.cut ? "" : habit ? always + btn("away-permission", "Once", { session: sessionId, id: ask.id, decision: "allow_once" }, "always") : btn("away-permission", "Allow", { session: sessionId, id: ask.id, decision: "allow_once" }, "allow") + always)
     + btn("away-permission", "Deny", { session: sessionId, id: ask.id, decision: "deny" }, "deny")
-    + btn("select-session", "Open chat ›", { id: sessionId }, "always")
-    + `</div>`;
+    + btn("select-session", ask.cut ? "Read it in its chat ›" : "Open chat ›", { id: sessionId }, "always")
+    + `</div>${whole ? wholeCommand(whole.lines) : ""}`;
 }
 function refreshHomeGreeting() {
   if (!state || inSession() || pageOpen || document.hidden) return;
@@ -6295,14 +6333,17 @@ function renderApproval() {
   const lines = (text: string | undefined) => (text ? text.replace(/\n$/, "").split("\n") : []);
   const removed = hunks ? hunks.reduce((n, hunk) => n + lines(hunk.oldText).length, 0) : 0,
     added = hunks ? hunks.reduce((n, hunk) => n + lines(hunk.newText).length, 0) : 0;
+  // A command the row can't hold is written out whole under it, so nothing
+  // you allow is out of sight (pass 297).
+  const whole = isCommand ? commandLines(Array.isArray(input.argv) ? input.argv.map(String) : command) : null;
   const preview = isCommand
-    ? `<pre>$ ${h(command)}</pre><small>in ${h(folder)}${approval.summary && approval.summary !== command && !approval.summary.startsWith("host command") ? ` · ${h(approval.summary)}` : ""}</small>`
+    ? ""
     : hunks
       ? `<pre class="approval-diff">${hunks.map((hunk) => [...lines(hunk.oldText).map((line) => `<span class="del">- ${h(line)}</span>`), ...lines(hunk.newText).map((line) => `<span class="add">+ ${h(line)}</span>`)].join("")).join('<span class="muted">⋯</span>')}</pre>`
       : askDetails(approval);
   const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
   const verb = isCommand ? "Run" : hunks ? (input.mode === "append" ? "Append to" : "Edit") : askVerb(approval),
-    target = isCommand ? clip(short, 64) : hunks ? relative(input.path) : "",
+    target = isCommand ? short : hunks ? relative(input.path) : "",
     note = isCommand ? "" : hunks ? counts({ added, removed }) : h(askNote(approval, (path) => state!.files.some((file) => file.status !== "D" && file.path === relative(path)))),
     icon = isCommand ? APPROVAL_ICONS.command : hunks ? APPROVAL_ICONS.edit : APPROVAL_ICONS.other;
   // The always-allow scope in words: the exact command, or the folder.
@@ -6310,20 +6351,30 @@ function renderApproval() {
   const scope = isCommand
     ? `Always allow ${command && rule.startsWith(command) ? short + rule.slice(command.length) : rule}`
     : hunks ? `Always allow edits to ${rule && rule !== "." ? relative(rule) : "this project"}` : "Always allow";
-  // A command is named on the row; where it runs and its full path are on
-  // hover, so it has nothing to unfold. An edit unfolds its diff.
+  // A command is named on the row, or written out under it; where it runs and
+  // its full path are on hover. An edit unfolds its diff.
   const where = `${command}\nin ${folder} · not sandboxed${approval.summary && approval.summary !== command && !approval.summary.startsWith("host command") ? ` · ${approval.summary}` : ""}`;
   // The same thing allowed three times is a habit: the row says so and
   // Always takes Enter, so one key ends that question for good.
   const habit = habitual(approval);
   const always = approval.rule ? btn("permission", habit ? `Always here ${k("↵")}` : "Always", { id: approval.id, decision: "allow_always" }, habit ? "allow" : "always").replace("<button ", `<button title="${h(scope)} · saved to your config (${h(approval.rule)})" `) : "";
   slot.innerHTML =
-    `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(verb)}</span>${target ? `<code${isCommand ? ` title="${h(where)}"` : ""}>${h(target)}</code>` : ""}${note ? `<span class="approval-note">· ${note}</span>` : ""}${habit ? `<span class="approval-note habit" title="You've allowed this ${approval.allowedBefore} times in a row in this project">· allowed ${approval.allowedBefore}×</span>` : ""}<span class="approval-space"></span>` +
+    `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(verb)}</span>${whole ? `<span class="approval-what" title="${h(where)}">${h(whole.words)}</span>` : ""}${target ? `<code${isCommand ? ` title="${h(where)}"` : ""}>${h(target)}</code>` : ""}${note ? `<span class="approval-note">· ${note}</span>` : ""}${habit ? `<span class="approval-note habit" title="You've allowed this ${approval.allowedBefore} times in a row in this project">· allowed ${approval.allowedBefore}×</span>` : ""}<span class="approval-space"></span>` +
     (isCommand || !preview ? "" : btn("approval-show", approvalOpen ? "hide" : hunks ? "diff" : "details", {}, `approval-show${approvalOpen ? " open" : ""}`)) +
     (habit ? always + btn("permission", "Once", { id: approval.id, decision: "allow_once" }, "always") : btn("permission", `Allow ${k("↵")}`, { id: approval.id, decision: "allow_once" }, "allow") + always) +
     btn("permission", `Deny ${k("Esc")}`, { id: approval.id, decision: "deny" }, "deny") +
-    `</div>${isCommand || !preview ? "" : `<div class="approval-fold"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
+    `</div>${whole ? wholeCommand(whole.lines, input.cwd && folder !== state.workspace.split("/").pop() ? `in ${folder}` : "") : ""}${isCommand || !preview ? "" : `<div class="approval-fold"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
+  fitCommand();
 }
+/// The row keeps a command it can show from end to end; one it would cut is
+/// written out under it. Measured, so a narrow window counts too.
+function fitCommand() {
+  const row = document.querySelector<HTMLElement>("#approval .approval-row:has(+ .approval-whole)"), code = row?.querySelector("code");
+  if (!row || !code) return;
+  row.classList.remove("whole");
+  row.classList.toggle("whole", code.scrollWidth > code.clientWidth + 1 || code.textContent!.includes("\n"));
+}
+addEventListener("resize", fitCommand);
 /// The site a browser approval asks to open, when it is one: "Browse example.com".
 const browserSiteAsk = (approval: WorkspaceApproval) => approval.name === "browser" && !approval.overlap && (approval.input as Record<string, unknown>)?.action === "open" && /^Browse \S+$/.test(approval.summary ?? "") ? approval.summary!.slice(7) : "";
 /// Allowed three times in a row in this project: Always goes under Enter.
@@ -6753,9 +6804,11 @@ function renderNotifications() {
       // What the banner can answer by itself: a question's suggestions and a
       // reply field, or Allow once and Deny.
       const current = question?.questions[question.answers?.length ?? 0];
-      const ask: NotifyAsk | undefined = approval ? { kind: "permission", id: approval.id, actions: ["Allow once", "Deny"] }
+      // A banner cuts a long command off, so that one is allowed in the app.
+      const short = (approval ? asked.length <= 160 : !(away?.kind === "permission" && (away.cut || away.command))) && !asked.includes("\n");
+      const ask: NotifyAsk | undefined = approval ? { kind: "permission", id: approval.id, actions: short ? ["Allow once", "Deny"] : ["Deny"] }
         : question && current ? { kind: "question", id: question.id, actions: current.multiple ? [] : (current.suggestions ?? []).slice(0, 3) }
-        : away?.kind === "permission" ? { kind: "permission", id: away.id, sessionId: item.id, actions: ["Allow once", "Deny"] }
+        : away?.kind === "permission" ? { kind: "permission", id: away.id, sessionId: item.id, actions: short ? ["Allow once", "Deny"] : ["Deny"] }
         : away?.kind === "question" && away.id ? { kind: "question", id: away.id, sessionId: item.id, actions: away.suggestions ?? [] }
         : undefined;
       const body = asked || current?.question || (away?.kind === "question" ? away.text : "") || (mine && state.questions.length ? "Has a question for you" : "Is waiting for you");
@@ -8211,6 +8264,12 @@ async function dispatch(
     return;
   }
   // A browser step opens the split again.
+  if (action === "step-again") {
+    stepResults.delete(String(args.id));
+    stepResultsVersion++;
+    renderConversation();
+    return;
+  }
   if (action === "tool") {
     const step = state?.runs.find((run) => run.id === args.runId)?.entries.find((entry) => entry.id === args.id);
     if (step?.type === "tool" && step.name === "browser") { split.open = true; split.closedTurn = null; renderCards(); }
@@ -9012,7 +9071,7 @@ function renderThreadSide() {
   form.querySelector(".send")!.setAttribute("aria-label", form.classList.contains("stopping") ? "Stop this thread" : "Send to this thread");
   const conv = aside.querySelector<HTMLElement>(".ts-conv")!, turns = aside.querySelector<HTMLElement>(".ts-turns")!;
   const atEnd = conv.scrollHeight - conv.scrollTop - conv.clientHeight < 40;
-  const shared = JSON.stringify([view!.list.map((item) => [item.id, item.status]), chat?.activeTurnId ?? null, [...stepsOpen], [...stepOpen], [...detailsOpen], [...expanded]]);
+  const shared = JSON.stringify([view!.list.map((item) => [item.id, item.status]), chat?.activeTurnId ?? null, [...stepsOpen], [...stepOpen], stepResultsVersion, [...detailsOpen], [...expanded]]);
   let moved = false;
   if (!chat) {
     if (!turns.firstElementChild?.classList.contains("ts-empty")) { turns.innerHTML = `<p class="ts-empty">Opening the thread…</p>`; threadSide.turns.clear(); }
@@ -9044,7 +9103,11 @@ function renderThreadSide() {
   else threadSide.working!.update(null);
   if (moved && atEnd) conv.scrollTop = conv.scrollHeight;
   // An approval answers here; a question comes to the chat on the left.
-  const asks = (chat?.approvals ?? []).map((approval) => `<div class="ts-ask"><span class="from">Before it goes on</span><span class="what">${h(approval.summary || approval.name)}</span><span class="acts">${btn("thread-approve", "Allow once", { id: approval.id }, "primary")}${btn("thread-approve", "Deny", { id: approval.id, decision: "deny" })}</span></div>`).join("");
+  const asks = (chat?.approvals ?? []).map((approval) => {
+    const argv = approval.name === "run_command" ? (Array.isArray(approval.input?.argv) ? approval.input.argv.map(String) : typeof approval.input?.command === "string" ? approval.input.command : null) : null;
+    const command = argv === null ? "" : typeof argv === "string" ? argv : argv.join(" "), whole = argv !== null && (command.length > 32 || command.includes("\n")) ? commandLines(argv) : null;
+    return `<div class="ts-ask"><span class="from">Before it goes on</span><span class="what">${h(whole ? `Run ${whole.words}` : command ? `Run ${command}` : approval.summary || approval.name)}</span><span class="acts">${btn("thread-approve", "Allow once", { id: approval.id }, "primary")}${btn("thread-approve", "Deny", { id: approval.id, decision: "deny" })}</span>${whole ? wholeCommand(whole.lines) : ""}</div>`;
+  }).join("");
   const askHost = aside.querySelector<HTMLElement>(".ts-asks")!;
   if (askHost.dataset.html !== asks) { askHost.innerHTML = asks; askHost.dataset.html = asks; }
 }

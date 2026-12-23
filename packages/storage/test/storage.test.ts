@@ -712,6 +712,10 @@ describe("DemesneStore", () => {
     };
     const bad = settled("one", { ok: false, exitCode: 1, passed: 40, failed: 2, failures: [{ name: "total > empty basket", message: "Expected: 0\nReceived: NaN" }] });
     expect(bad).toMatchObject({ exitCode: 1, message: "2 failed, 40 passed\n\ntotal > empty basket\nExpected: 0\nReceived: NaN" });
+    // The source a runner prints around an error doesn't crowd out what it wanted and got.
+    const source = Array.from({ length: 12 }, (_, line) => `${line + 1} |   ${"const row = 1; ".repeat(6)}`).join("\n");
+    expect(settled("framed", { ok: false, exitCode: 1, passed: 3, failed: 1, failures: [{ name: "rounds once", message: `${source}\n         ^\nerror: expect(received).toBe(expected)\nExpected: 14.99\nReceived: 15` }] }))
+      .toMatchObject({ message: "1 failed, 3 passed\n\nrounds once\nerror: expect(received).toBe(expected)\nExpected: 14.99\nReceived: 15" });
     expect(settled("two", { ok: true, exitCode: 0, passed: 41, failed: 0, skipped: 1, failures: [] })).toMatchObject({ exitCode: 0, message: "41 passed, 1 skipped" });
     expect(settled("three", { ok: false, exitCode: null, timedOut: true, tail: "still going" })).toMatchObject({ timedOut: true, message: "timed out\n\nstill going" });
     store.close();

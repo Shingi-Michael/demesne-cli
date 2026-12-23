@@ -70,7 +70,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("composer keyboard and ac
   let errors: string[];
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined });
-  });
+  }, 20_000);
   beforeEach(async () => {
     page = await browser.newPage();
     errors = [];

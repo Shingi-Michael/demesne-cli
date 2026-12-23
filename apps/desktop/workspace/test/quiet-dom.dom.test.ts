@@ -4,7 +4,7 @@ import { chromium, type Browser } from "playwright";
 // Writes that change nothing are skipped; real changes still land.
 describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("quiet DOM writes", () => {
   let browser: Browser;
-  beforeAll(async () => { browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined }); });
+  beforeAll(async () => { browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined }); }, 20_000);
   afterAll(async () => { await browser?.close(); });
 
   test("same-value writes queue no mutation, changes still land", async () => {

@@ -56,7 +56,7 @@ Keep the authenticated daemon client and credentials in the backend. Native dial
 | `packages/codex-auth/` | Codex plan sign-in, token storage and refresh |
 | `packages/storage/` | SQLite sessions, journal, checkpoints, artifacts and command records |
 | `packages/brand/` | Themes and slash-command grammar |
-| `packages/screen/` | Window capture on macOS, Windows and Linux, and the macOS helper for computer use |
+| `packages/screen/` | Window capture on macOS, Windows and Linux, and the macOS and Windows helpers for computer use |
 | `scripts/` | Build, desktop launch and checks, and deterministic provider utilities |
 
 ## Implementation conventions

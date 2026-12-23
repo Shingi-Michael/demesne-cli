@@ -17,7 +17,7 @@ bun run build:desktop
 
 ## The app doesn't open
 
-On macOS, move `Demesne.app` to `/Applications` or `~/Applications` and clear the download quarantine flag (`xattr -dr com.apple.quarantine`). From a checkout, `bun run desktop` builds and opens it. On Linux the window needs a desktop session; see [desktop prerequisites](desktop.md#prerequisites).
+On macOS, move `Demesne.app` to `/Applications` or `~/Applications`. If macOS says it can't verify the app, open **System Settings › Privacy & Security** and choose **Open Anyway** once, or clear the download quarantine flag (`xattr -dr com.apple.quarantine ~/Applications/Demesne.app`); releases aren't notarized yet ([why](macos-release-signing.md)). On Windows, if SmartScreen says it protected your PC, choose **More info › Run anyway**. From a checkout, `bun run desktop` builds and opens it. On Linux the window needs a desktop session; see [desktop prerequisites](desktop.md#prerequisites).
 
 ## ChatGPT sign-in or incomplete tool calls
 

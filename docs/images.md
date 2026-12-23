@@ -12,12 +12,12 @@ The daemon ingests static PNG, JPEG and WebP images. Files are limited to 20 MiB
 | --- | --- |
 | MCP tools returning image content blocks | Structured ingestion with source/tool attribution |
 | `view_image` | Import an image from the permitted workspace |
-| `capture_window` | macOS window capture when the tool is registered and OS permission is available |
+| `capture_window` | A picture of an app's window by its name, on macOS (needs Screen Recording permission), Windows, and Linux desktops that allow it. On macOS and Windows it can return the window's text too |
 | `open` | Opens an app, file, folder or link behind Demesne (asks once per app); returns a picture of the window it opened where windows can be pictured |
 | `show` | Puts a file, picture, the running app (live) or a web page (a picture) in the preview card on the right; never asks |
 | `generate_image` | Generate or edit using a separately configured Images-compatible backend |
 
-Enabling `vision`, image generation, or MCP servers registers the image path; `capture_window` is macOS-specific and needs OS screenshot permission. Generation credentials are separate from ChatGPT sign-in.
+Enabling `vision`, image generation, or MCP servers registers the image path; `capture_window` is there when the system can picture windows; macOS asks for Screen Recording permission once. Generation credentials are separate from ChatGPT sign-in.
 
 Storing an image does not give its pixels to the language model. With vision enabled, the latest two to four retained tool-image IDs in model context are resolved into image inputs at the provider boundary (older ones leave three at a time, so the conversation is not rewritten at every new picture; see [Prompt caching](caching.md)). Older images keep metadata; missing cached bytes fall back to text. The chat model, the image-generation model and the tool that captured a screenshot can all differ; keep those labels distinct when describing a result.
 
@@ -45,9 +45,9 @@ flowchart LR
 | Descriptor persistence and idempotent events | [storage](../packages/storage/src/index.ts) |
 | Workspace image import and structured tool output | [tools.ts](../apps/daemon/src/tools.ts) |
 | MCP image content normalization | [mcp.ts](../apps/daemon/src/mcp.ts) |
-| macOS window capture | [window-capture.ts](../apps/daemon/src/window-capture.ts) |
+| Window capture | [window-capture.ts](../apps/daemon/src/window-capture.ts), [screen package](../packages/screen/src/index.ts) |
 | Images-compatible generation/edit requests | [image-generation.ts](../apps/daemon/src/image-generation.ts) |
-| Last-two-image model inputs | [image-inputs.ts](../apps/daemon/src/image-inputs.ts) |
+| Latest-image model inputs | [image-inputs.ts](../apps/daemon/src/image-inputs.ts) |
 | Authenticated routes | [app.ts](../apps/daemon/src/app.ts) |
 | Metadata/content client | [client](../packages/client/src/index.ts) |
 

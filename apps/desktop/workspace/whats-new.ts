@@ -23,6 +23,8 @@ export interface NewsEntry {
 }
 
 export const NEWS: readonly NewsEntry[] = [
+  { id: "tools-just-a-chat", day: "2026-12-23", title: "Claude Code answers in Just a chat", line: "No project needed. Antigravity and OpenCode do too, each in a folder of Demesne's own.", ask: "What can you help me with here?", read: "https://code.claude.com/docs/en/headless" },
+  { id: "first-run", day: "2026-12-23", title: "A first run that asks one thing", line: "On a new computer Home shows what can answer you, one press each, with no setup screens.", read: "https://www.nngroup.com/articles/empty-state-interface-design/" },
   { id: "scheduled-back", day: "2026-12-23", title: "Scheduled shows what came back", line: "Each routine has its last answer, and can run every few hours, monthly or just once.", open: { page: "scheduled" }, read: "https://www.nngroup.com/articles/visibility-system-status/" },
   { id: "foundry-line", day: "2026-12-23", title: "Say it while you look at the design", line: "Open a mockup and type: your words, notes and sliders go together, and it is drawn there.", open: { page: "foundry" }, read: "https://www.nngroup.com/articles/direct-manipulation/" },
   { id: "steps-open", day: "2026-12-23", title: "Open any step to see what it found", line: "A failed step says why, and a long command is shown whole before you allow it.", ask: "Search this project for TODO and tell me what is left to do.", read: "https://www.nngroup.com/articles/progressive-disclosure/" },

@@ -85,7 +85,7 @@ try {
   await page.locator('.sidebar-nav [data-args=\'{"page":"scheduled"}\']').click();
   await page.locator("#routine-new input").fill("Every day at 8, what's on today");
   await page.locator("#routine-new input").press("Enter");
-  await page.locator(".sp-row .sp-where", { hasText: "Assistant" }).waitFor();
+  await page.locator(".sd-row em", { hasText: "Assistant" }).waitFor();
   assert.equal((await f.client.routines()).routines[0]?.assistant, true);
   assert.deepEqual(errors, []);
   console.log("Assistant check passed.");

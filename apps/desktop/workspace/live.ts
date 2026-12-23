@@ -31,7 +31,7 @@ import { noteKey, notesMessage, reviewRows, type DiffNote } from "./turn-review.
 import { pointLabel, pointMessage, type PointPick, type PointSource, type Pointed } from "./point.ts";
 import { linkMockups, mentionedMockups, mockupRefs, splitMockupRefs, type MockupName } from "./foundry-mention.ts";
 import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsSearch, type ChatsTab } from "./chats-page.ts";
-import { scheduledPage } from "./scheduled-page.ts";
+import { readingLine, scheduledPage } from "./scheduled-page.ts";
 import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPage, unseenStories, whoName, type TodayUi } from "./today-page.ts";
 import { agentFace } from "@demesne/brand";
 import type { AgentRunsOn, MemoryView, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
@@ -76,7 +76,7 @@ import { customizePage, type CustomizeUi } from "./customize-page.ts";
 import { tableCells, tableCsv, tableMarkdown } from "./md-table.ts";
 import { GLASS_DEFAULT, GLASS_SHARP_DEFAULT, glassAlphas, isInk, isSettingsSection, notifyKinds, parseNumber, settingsNav, settingsHome, settingsPage, SETTINGS_ORDER, type BrowserSigninsView, type Ink, type MemoryPageView, type NotifyKind, type SettingsInfo, type SettingsSection, type SettingsView } from "./settings-page.ts";
 import type { CustomizeView } from "./customize.ts";
-import type { ChatCache, FoundryArtifact, FoundryArtifactDetail, FoundryListResponse, FoundryShelfVersion, PlanLimits, ProjectLook, Routine } from "@demesne/protocol";
+import type { ChatCache, FoundryArtifact, FoundryArtifactDetail, FoundryListResponse, FoundryShelfVersion, PlanLimits, ProjectLook, Routine, RoutineReading } from "@demesne/protocol";
 import { cacheHalfHTML } from "./cache-line.ts";
 import { glanceHTML, type Glance } from "./glance.ts";
 import { backChoices, backState } from "./back-later.ts";
@@ -522,6 +522,27 @@ async function api<T = unknown>(
 /// seat on the composer unless `how` names another seat or mark.
 function notice(message: string, how: Partial<PillSpec> = {}) {
   pills.show({ seat: "middle", mark: "note", words: message, ...how });
+}
+/// The daemon went away (pass 296 A): one silver pill at the foot of the sidebar, where the app speaks for itself.
+/// "Starting Demesne again" while it is brought back; "Demesne stopped", with Start, only when that didn't work.
+let outageKey = "", outageTimer: ReturnType<typeof setTimeout> | undefined, outageOver: (() => void) | undefined;
+function renderOutage(next: Snapshot) {
+  const out = next.untrustedWorkspace || next.setup ? null : next.outage;
+  const key = out ? `${out.state} ${out.first} ${out.startable}` : "";
+  if (key === outageKey) return;
+  outageKey = key;
+  clearTimeout(outageTimer);
+  if (!out) { outageOver?.(); outageOver = undefined; return; }
+  const title = out.why ?? undefined;
+  const say = () => {
+    outageOver = out.state === "starting" ? pills.show({ seat: "left", mark: "dot", stays: true, title, words: out.first ? "Starting Demesne" : "Starting Demesne again" })
+      : out.startable ? pills.show({ seat: "left", mark: "bang", need: true, stays: true, title, words: "Demesne stopped", action: { label: "Start", run: () => void act(() => api("start-daemon")) } })
+      // It runs on another computer, or a scheduled task owns it: the window keeps asking.
+      : pills.show({ seat: "left", mark: "bang", need: true, stays: true, title, words: "Waiting for Demesne" });
+  };
+  // Usually back, or there, before you'd read it.
+  if (out.state === "starting") outageTimer = setTimeout(say, out.first ? 1200 : 400);
+  else say();
 }
 /// Something failed: the same pill, with the amber dot.
 function fail(error: unknown, how: Partial<PillSpec> = {}) {
@@ -1067,16 +1088,13 @@ function renderSidebar() {
       // Each project's line says its state on the right, so a closed project
       // still shows what it needs: a chat waiting on you, work in progress,
       // or how many chats it holds.
-      const link = active && state.connection !== "online" ? state.connection === "connecting" ? "connecting…" : "offline" : "";
       // Other agents at work here (Heartbeat): their marks lead the state, and
       // clicking them unfolds who they are, with Message.
       const here = agents.filter(agent => agent.project === projectSlug(path));
       const showing = here.length > 0 && agentsShown.has(path);
       const marks = here.length ? btn("agents-toggle", here.slice(0, 3).map(agentMark).join(""), { path }, "sidebar-agents")
         .replace("<button ", `<button title="${h(here.map(agent => `${agent.name} ${agentPlace(agent)}`).join(" · "))}" aria-label="${h(`${here.length} ${here.length === 1 ? "agent" : "agents"} working in ${name}`)}" aria-expanded="${showing}" `) : "";
-      const status = link ? `<span class="sidebar-project-state">${link}</span>`
-        // The face's ring shows the work; a folded project also says when one asks you.
-        : asking && !expanded ? `<span class="sidebar-project-state sidebar-say-state warn">${asks > 1 ? `${asks} ask` : "asks"} you</span>`
+      const status = asking && !expanded ? `<span class="sidebar-project-state sidebar-say-state warn">${asks > 1 ? `${asks} ask` : "asks"} you</span>`
         // An open project names its branch; a folded one, how many chats it holds.
         : expanded && active && state.session?.workspace?.gitBranch ? `<span class="sidebar-project-state sidebar-project-branch" title="On ${h(state.session.workspace.gitBranch)}">${ICON_BRANCH}<span>${h(state.session.workspace.gitBranch)}</span></span>`
         : here.length || expanded ? "" : `<span class="sidebar-group-count">${found.length || ""}</span>`;
@@ -2299,11 +2317,10 @@ function renderCards() {
   const showContext = c.percentage != null && contextInUse(c.percentage);
   const limits = currentPlan(), planTop = limits && planUsed(limits);
   const planHalfUsed = Boolean(planTop && planTop.window.usedPercent >= 50);
-  // The environment card leads in a project chat; a plain chat only gets it
-  // while the daemon isn't fine, so the chat keeps its width otherwise.
+  // The environment card leads in a project chat; a plain chat has none, so it keeps its width.
   const housed = housedHere(s), workspace = s.session?.workspace;
   const where = whereCard({ root, branch: workspace?.gitBranch, ahead: workspace?.gitAhead, behind: workspace?.gitBehind, uncommitted: s.files.filter((file) => file.status).length, model: housed ? { id: housed.model, displayName: housed.name, provider: "run by Demesne" } : s.model, reasoning: housed ? null : s.reasoning, capacity: c.capacity, connection: s.connection, server: s.server });
-  const showWhere = Boolean(root) || where.state !== "";
+  const showWhere = Boolean(root);
   // Screenshots waiting to go with your next message keep their own card;
   // the pictures of the turn that is running pile into one (pass 202 A), and
   // the pile goes when the answer is done (pass 247 A).
@@ -2336,7 +2353,7 @@ function renderCards() {
   const out: string[] = [];
   if (showWhere) {
     const open = cardsOpen.has("where");
-    out.push(`<section class="card env${open ? " open" : ""}${where.state ? ` env-${where.state}` : ""}" data-card="where"><button type="button" class="card-head" data-action="card-fold" data-args='{"name":"where"}' aria-expanded="${open}">${where.rows}</button>${where.state === "off" ? btn("start-daemon", "Start", {}, "env-start") : ""}<div class="card-body">${where.more}</div></section>`);
+    out.push(`<section class="card env${open ? " open" : ""}" data-card="where"><button type="button" class="card-head" data-action="card-fold" data-args='{"name":"where"}' aria-expanded="${open}">${where.rows}</button><div class="card-body">${where.more}</div></section>`);
   }
   const sourcesCard = sourcesCardHTML(sources, sourcesUsed, { ...sourceView, dragging, open: cardsOpen.has(SOURCES_CARD) });
   if (sourcesCard) out.push(sourcesCard);
@@ -5060,7 +5077,9 @@ const foundryChanged = new Set<string>();
 const foundryWant = new Map<string, string>();
 let archivedChats: ChatsPageChat[] | null = null;
 let routinesHere: Routine[] | null = null;
-const routineUi = { error: "", draft: "" };
+/// `draft` and `edit` are the words being typed, `reading` and `editReading` how the daemon reads them.
+const routineUi: { draft: string; reading: RoutineReading | null; refused: boolean; open: string | null; edit: string | null; editReading: RoutineReading | null; error: string }
+  = { draft: "", reading: null, refused: false, open: null, edit: null, editReading: null, error: "" };
 let customizeData: CustomizeView | null = null;
 const customizeUi: CustomizeUi = { editing: null, error: "" };
 async function customizeCall(method: string, args: Record<string, unknown> = {}) {
@@ -5326,7 +5345,7 @@ function openPage(kind: "" | PageKind) {
   sidebarSignature = heroSignature = "";
   if (kind === "active" || kind === "archived") { if (was !== "active" && was !== "archived") Object.assign(chatsSearch, { query: "", hits: null, error: "" }); void loadArchived(); }
   if (kind === "news") seeNews();
-  if (kind === "scheduled") { if (was !== "scheduled") routineUi.error = ""; void loadRoutines(); }
+  if (kind === "scheduled") { if (was !== "scheduled") Object.assign(routineUi, { error: "", open: null, edit: null, editReading: null }); void loadRoutines(); }
   if (kind === "customize") { if (was !== "customize") Object.assign(customizeUi, { editing: null, error: "" }); void loadCustomize(); }
   if (kind === "foundry") {
     if (was !== "foundry") {
@@ -5839,21 +5858,58 @@ function searchChats(query: string) {
 document.addEventListener("input", (event) => { if (event.target instanceof HTMLInputElement && event.target.id === "cp-q") searchChats(event.target.value); });
 document.addEventListener("submit", (event) => { if (event.target instanceof HTMLElement && event.target.matches(".cp-search")) event.preventDefault(); });
 async function loadRoutines(method = "routines", args: Record<string, unknown> = {}) {
-  try {
-    routinesHere = await api<Routine[]>(method, args);
-    routineUi.error = "";
-    if (method === "routine-add") {
-      routineUi.draft = "";
-      const input = document.querySelector<HTMLInputElement>("#routine-new input");
-      if (input) input.value = "";
-    }
-  } catch (error) {
+  let refused = "";
+  try { routinesHere = await api<Routine[]>(method, args); }
+  catch (error) {
     routinesHere = routinesHere ?? [];
-    routineUi.error = errorWords(error);
+    refused = errorWords(error);
   }
-  renderPage();
-  if (method === "routine-add") document.querySelector<HTMLInputElement>("#routine-new input")?.focus({ preventScroll: true });
+  if (method === "routine-add") {
+    if (refused) Object.assign(routineUi, { reading: { error: refused }, refused: true });
+    else Object.assign(routineUi, { draft: "", reading: null, refused: false });
+  } else if (method === "routine-edit" && refused) routineUi.editReading = { error: refused };
+  else if (method !== "routines") { routineUi.error = refused; if (method === "routine-edit") routineUi.edit = routineUi.editReading = null; }
+  if (method !== "routines" && !refused) void refreshPlaces();
+  if (method === "routine-add" || method === "routine-edit") {
+    const input = document.querySelector<HTMLInputElement>(method === "routine-add" ? "#routine-new input" : "#page .sd-edit input");
+    if (input && !refused) input.value = method === "routine-add" ? "" : routinesHere.find((routine) => routine.id === args.id)?.text ?? input.value;
+    renderPage();
+    paintRoutineWords();
+    if (method === "routine-add") document.querySelector<HTMLInputElement>("#routine-new input")?.focus({ preventScroll: true });
+  } else renderPage();
+  return !refused;
 }
+/// The words being typed on Scheduled and how they are read: put in the
+/// fields after a redraw, never part of the page's own words.
+function paintRoutineWords() {
+  const fresh = document.querySelector<HTMLInputElement>("#routine-new input"), rewrite = document.querySelector<HTMLInputElement>("#page .sd-edit input");
+  const open = routinesHere?.find((routine) => routine.id === routineUi.open);
+  if (fresh && fresh !== document.activeElement) fresh.value = routineUi.draft;
+  if (rewrite && rewrite !== document.activeElement) rewrite.value = routineUi.edit ?? open?.text ?? "";
+  const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state?.workspace || "";
+  const chat = inAssistant() ? "in the assistant’s chat" : isPlain() ? "a chat with no project" : `a chat in ${here.replace(/[\\/]$/, "").split(/[\\/]/).at(-1)}`;
+  const line = (which: string, html: string, bad: boolean) => { const at = document.querySelector<HTMLElement>(`#page [data-read="${which}"]`); if (at) { if (at.innerHTML !== html) at.innerHTML = html; at.classList.toggle("bad", bad); } };
+  line("new", routineUi.draft.trim() ? readingLine(routineUi.reading, chat) : "", routineUi.refused);
+  line("edit", readingLine(routineUi.editReading, null), Boolean(routineUi.editReading && "error" in routineUi.editReading));
+  rewrite?.form?.classList.toggle("changed", routineUi.edit !== null && routineUi.edit.trim() !== open?.text);
+}
+/// As you write, the daemon reads the sentence back: a moment after the last key, the newest words win.
+let routineReadTimer: ReturnType<typeof setTimeout> | undefined;
+function readRoutineWords(which: "draft" | "edit", text: string) {
+  routineUi[which] = text;
+  const kept = which === "edit" && routinesHere?.find((routine) => routine.id === routineUi.open)?.text === text.trim();
+  if (which === "draft") routineUi.refused = false;
+  if (!text.trim() || kept) { routineUi[which === "draft" ? "reading" : "editReading"] = null; }
+  paintRoutineWords();
+  clearTimeout(routineReadTimer);
+  if (text.trim() && !kept) routineReadTimer = setTimeout(() => void api<RoutineReading>("routine-read", { text }).then((reading) => {
+    if (routineUi[which] !== text) return;
+    routineUi[which === "draft" ? "reading" : "editReading"] = reading;
+    paintRoutineWords();
+  }, () => { /* the next key asks again */ }), 140);
+}
+/// While Scheduled is in front, its rows follow the runs.
+setInterval(() => { if (pageOpen === "scheduled" && !document.hidden && routinesHere) void loadRoutines(); }, 5000);
 /// Pass 277 B: one mockup open on its own page has the whole window; the
 /// sidebar folds while it shows and comes back after (frontend.ts keeps the
 /// fold only if you didn't fold it yourself, and never saves it).
@@ -5908,9 +5964,7 @@ function renderPage() {
   const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
   let html = "";
   if (pageOpen === "scheduled") {
-    // Typing in the new routine keeps the field as it is.
-    if (document.activeElement?.closest("#routine-new")) routineUi.draft = (document.activeElement as HTMLInputElement).value;
-    html = scheduledPage({ routines: routinesHere, here: isPlain() ? "" : here, assistant: inAssistant(), error: routineUi.error, draft: routineUi.draft });
+    html = scheduledPage({ routines: routinesHere, here: isPlain() ? "" : here, open: routineUi.open, error: routineUi.error });
   } else if (pageOpen === "foundry") {
     const saves = foundrySaveCount();
     if (saves !== foundrySaves) { foundrySaves = saves; void loadFoundry(); }
@@ -5946,10 +6000,13 @@ function renderPage() {
   const googleFocus = active instanceof HTMLElement && googleAIForm?.element.contains(active) ? active : null;
   const field = !googleFocus && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && root.contains(active)
     ? { form: active.closest("form")?.className ?? "", kind: (active.closest("form") as HTMLElement | null)?.dataset.kind ?? "", value: active.value, at: active.selectionStart ?? 0, scroll: active.scrollTop } : null;
+  // So does a row of Scheduled, whose page follows its runs.
+  const pressed = pageOpen === "scheduled" && active instanceof HTMLButtonElement && root.contains(active) ? { action: active.dataset.action, args: active.dataset.args } : null;
   if (pageOpen === "foundry") drawFoundry(root, html);
   else { leaveFoundry(); root.innerHTML = html; }
   root.dataset.html = html;
   if (pageOpen === "today") mountReel(root);
+  if (pageOpen === "scheduled") paintRoutineWords();
   const googleSlot = root.querySelector<HTMLElement>("[data-google-provider], [data-anthropic-provider], [data-compatible-provider]");
   if (googleSlot) {
     const key = googleSlot.dataset.compatibleProvider ?? googleSlot.dataset.anthropicProvider ?? googleSlot.dataset.googleProvider!;
@@ -5965,6 +6022,7 @@ function renderPage() {
     const again = [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("form input, form textarea")].find((node) => node.closest("form")?.className === field.form && ((node.closest("form") as HTMLElement).dataset.kind ?? "") === field.kind);
     if (again) { again.value = field.value; again.focus({ preventScroll: true }); again.setSelectionRange(field.at, field.at); again.scrollTop = field.scroll; }
   }
+  if (pressed) [...root.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.dataset.action === pressed.action && node.dataset.args === pressed.args)?.focus({ preventScroll: true });
 }
 // Glass follows the slider as it moves, and is kept when you let go.
 document.getElementById("page")?.addEventListener("input", (event) => {
@@ -5976,6 +6034,24 @@ document.getElementById("page")?.addEventListener("input", (event) => {
 document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
   if (input instanceof HTMLInputElement && input.closest("#today-share") && input.name === "text") todayUi.share!.text = input.value;
+});
+document.getElementById("page")?.addEventListener("input", (event) => {
+  const input = event.target as HTMLElement;
+  if (input instanceof HTMLInputElement && input.name === "routine") readRoutineWords(input.closest(".sd-edit") ? "edit" : "draft", input.value);
+});
+// Escape takes back what you typed on Scheduled; once nothing is typed, it closes the row.
+document.getElementById("page")?.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLElement;
+  if (event.key !== "Escape" || !(input instanceof HTMLInputElement) || input.name !== "routine") return;
+  if (input.closest(".sd-edit")) {
+    const kept = routinesHere?.find((routine) => routine.id === routineUi.open)?.text ?? "";
+    if (input.value === kept) routineUi.open = null;
+    input.value = kept;
+    Object.assign(routineUi, { edit: null, editReading: null, error: "" });
+    renderPage(); paintRoutineWords();
+  } else if (input.value) { input.value = ""; readRoutineWords("draft", ""); }
+  else return;
+  event.preventDefault(); event.stopPropagation();
 });
 // A screenshot pasted into the Today composer goes with your post.
 document.getElementById("page")?.addEventListener("paste", (event) => {
@@ -6073,6 +6149,12 @@ document.getElementById("page")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = form.querySelector("input")?.value.trim() ?? "";
     if (text) void commentOn(form.dataset.id ?? "", text);
+    return;
+  }
+  if (form.classList.contains("sd-edit")) {
+    event.preventDefault();
+    const text = form.querySelector("input")?.value.trim() ?? "";
+    if (text && text !== routinesHere?.find((routine) => routine.id === form.dataset.kind)?.text) void loadRoutines("routine-edit", { id: form.dataset.kind, text });
     return;
   }
   if (form.id !== "routine-new") return;
@@ -6344,6 +6426,7 @@ function composerFrame(width: number) {
     Boolean(editor.value.trim()),
     Boolean(state.activeTurnId),
     state.queue,
+    state.held,
     state.restored,
     Date.now() < stopArmed,
     inSession(),
@@ -6405,9 +6488,12 @@ function composerFrame(width: number) {
   composerDOM.toggle(form, "restored", Boolean(state.restored && !question));
   composerDOM.toggle(form, "stop-armed", Date.now() < stopArmed);
   composerDOM.toggle(form, "stopping", Boolean(state.activeTurnId) && !question);
-  composerDOM.property(el("queue-label"), "hidden", Boolean(question) || !queued && !state.restored);
-  composerDOM.html(el("queue-label"),
-    `<span>${queued ? 'Queued <span class="muted">sends when this turn completes</span>' : 'Restored · not sent <span class="muted">the turn did not finish</span>'}</span>${btn("clear-queue", "Clear ×")}`);
+  const waits = Boolean(state.held) && !question;
+  composerDOM.toggle(form, "held", waits);
+  composerDOM.property(el("queue-label"), "hidden", Boolean(question) || !queued && !state.restored && !waits);
+  composerDOM.html(el("queue-label"), waits
+    ? `${btn("queue-action", h(state.held.split("\n")[0]!), { action: "edit" }, "held-words").replace("<button ", '<button title="Change it" ')}<span>sends when Demesne is back</span>`
+    : `<span>${queued ? 'Queued <span class="muted">sends when this turn completes</span>' : 'Restored · not sent <span class="muted">the turn did not finish</span>'}</span>${btn("clear-queue", "Clear ×")}`);
   const suggestion = nextSuggestion();
   const asking = state.approvals.length > 0 && !question;
   composerDOM.property(editor, "placeholder", asking
@@ -6423,7 +6509,8 @@ function composerFrame(width: number) {
       : suggestion ? `${suggestion}   Tab` : inAssistant() ? "Ask your assistant…" : "Continue the conversation…"
     : isPlain() ? "Ask anything…" : "Ask about this project…");
   composerDOM.property(editor, "disabled",
-    state.connection !== "online" ||
+    // While the daemon is away you write on: what you send waits above the composer (pass 296 A).
+    state.connection !== "online" && (!state.session || Boolean(question)) ||
     state.busy ||
     answeringQuestion ||
     Boolean(answered));
@@ -6455,7 +6542,7 @@ function composerFrame(width: number) {
   composerDOM.toggle(form, "has-draft", draft);
   composerDOM.property(form.querySelector<HTMLElement>(".hints")!, "hidden", Boolean(state.activeTurnId) || (session && draft));
   composerDOM.property(send, "disabled",
-    state.connection !== "online" || state.busy || answeringQuestion);
+    state.connection !== "online" && (!state.session || Boolean(question)) || state.busy || answeringQuestion);
   composerDOM.property(form.querySelector<HTMLElement>(".send>kbd")!, "hidden", Boolean(
     state.activeTurnId && !question,
   ));
@@ -8336,7 +8423,16 @@ async function dispatch(
     notice("Restarting the daemon…", { seat: "left", mark: "up" });
     return settingsCall("restart-daemon");
   }
-  if (action === "routine-set" || action === "routine-remove") return loadRoutines(action, args);
+  if (action === "routine-open") {
+    Object.assign(routineUi, { open: routineUi.open === args.id ? null : String(args.id), edit: null, editReading: null, error: "" });
+    return renderPage();
+  }
+  if (action === "routine-set" || action === "routine-run") return void await loadRoutines(action, args);
+  if (action === "routine-remove") {
+    const gone = routinesHere?.find((routine) => routine.id === args.id);
+    if (await loadRoutines(action, args) && gone) notice(`Deleted “${gone.prompt.length > 40 ? `${gone.prompt.slice(0, 39).trimEnd()}…` : gone.prompt}”`, { mark: "tray", seconds: 8, action: { label: "Undo", run: () => void loadRoutines("routine-restore", { id: gone.id }) } });
+    return;
+  }
   if (action === "cz-edit") return editCustomizable(String(args.path));
   if (action === "cz-cancel") { customizeUi.editing = null; return renderPage(); }
   if (action === "cz-run") { openPage(""); return setDraft(`/${String(args.name)} `); }
@@ -9524,17 +9620,16 @@ function renderState(next: Snapshot) {
   const trust = next.untrustedWorkspace;
   const message = trust
     ? `Do you trust the files in ${trust}? Demesne will follow its instructions and may run commands there.`
-    : next.error ??
-      (next.connection === "connecting" ? "Connecting to the daemon…" : "");
+    // A lost connection is the sidebar's to say (renderOutage).
+    : next.outage ? "" : next.error ?? "";
+  renderOutage(next);
   const bannerKey = JSON.stringify([message, next.connection, trust]);
   if (bannerKey !== bannerSignature) {
     bannerSignature = bannerKey;
     el("banner").hidden = !message;
     const actions = trust
       ? ` ${btn("trust-workspace", "Trust folder")} ${btn("quit", "Quit")}`
-      : next.connection === "offline"
-        ? ` ${btn("connect", "Retry")} ${btn("start-daemon", "Start daemon")}`
-        : "";
+      : "";
     el("banner").innerHTML = `${h(message)}${actions}`;
   }
 }

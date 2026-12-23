@@ -28,7 +28,8 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Windows opt-in Markdown 
       document.getElementById("output")!.append(view.element);
       (window as any).normalized = () => {
         const copy = view.element.cloneNode(true) as HTMLElement;
-        for (const fade of copy.querySelectorAll(".md-in")) fade.replaceWith(...fade.childNodes);
+        // A word still fading in, or one that has: its wrapper stays, bare (markdown.ts, animationend).
+        for (const fade of copy.querySelectorAll('.md-in, span[class=""]')) fade.replaceWith(...fade.childNodes);
         const walker = document.createTreeWalker(copy, NodeFilter.SHOW_COMMENT), comments: Node[] = [];
         while (walker.nextNode()) comments.push(walker.currentNode);
         for (const comment of comments) comment.parentNode!.removeChild(comment);

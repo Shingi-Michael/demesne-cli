@@ -5,7 +5,7 @@ import { listSourceDocuments, sourceDocumentResponse } from "./source-documents.
 import { CommandMonitor } from "./command-monitor.ts";
 import { workspaceReview } from "./workspace-review.ts";
 import { parseMailTurn } from "@demesne/protocol";
-import type { AssistantResponse, QuestionState, ReviewScope, RoutinesResponse, TrustedResponse } from "@demesne/protocol";
+import { firstSentence, waitingAsk, waitingWords, type AssistantResponse, type QuestionState, type ReviewScope, type RoutineReading, type RoutinesResponse, type TrustedResponse } from "@demesne/protocol";
 import { readArtifact, ingestImage, imageSize, svgToPng, feedPicture } from "./artifacts.ts";
 import { useSkillTool } from "./skills.ts";
 import { assertPublic, webFetchTool, webSearchTool } from "./web.ts";
@@ -710,13 +710,15 @@ export function createDaemonApp(options: {
   // Routines: chats that start on their own at their time, with or without a window.
   const routines = new Routines(join(dirname(options.databasePath), "routines.json"), {
     trusted: (workspace) => workspaceTrust.isTrusted(workspace),
-    start: (routine) => {
+    start: (routine, chat) => {
       const title = routine.prompt.length > 60 ? `${routine.prompt.slice(0, 57).trimEnd()}…` : routine.prompt;
       // The assistant's routines are one more turn in its chat, marked as
       // the routine's; while that chat is busy, the next minute tries again.
       const assistantId = routine.assistant ? assistantChat.id() : null;
       const workspace = assistantId ? store.getSession(assistantId)?.workspace?.root : routine.workspace ? canonicalWorkspace(routine.workspace) : undefined;
-      const sessionId = assistantId ?? store.createSession(title, workspace).session.id;
+      // The day's chat of a routine that runs every few hours, unless you put it away.
+      const same = chat && !store.getSession(chat)?.archivedAt ? chat : null;
+      const sessionId = assistantId ?? same ?? store.createSession(title, workspace).session.id;
       // Nobody is at the window to approve, so a project's routine runs on
       // Auto; a plain chat has no tools to approve.
       const { turn } = store.createTurn(sessionId, routine.prompt, workspace ? "allow" : "deny", false, false, "chat", [], false, assistantId ? title : undefined);
@@ -729,7 +731,20 @@ export function createDaemonApp(options: {
         const message = done && routineMessage(title, done.status, done.responseText, sessionId);
         if (message) await phone.send(message);
       }).catch((error) => console.warn("Couldn't send a routine's answer to the phone", error));
-      return sessionId;
+      return { sessionId, turnId: turn.id };
+    },
+    look: (run) => {
+      // Runs from before each kept its turn: the chat's first.
+      const turn = run.turnId ? store.getTurn(run.turnId) : store.firstTurn(run.sessionId);
+      if (!turn) return { state: "gone" };
+      if (turn.status === "completed") return { state: "done", said: firstSentence(turn.responseText, 24)?.replace(/[.:]$/, "") ?? "Finished, with nothing to say" };
+      if (turn.status === "queued" || turn.status === "running") {
+        const state = store.getSessionState(run.sessionId), mine = <T extends { turnId: string }>(asks: T[]) => asks.filter((ask) => ask.turnId === turn.id);
+        const ask = state && waitingAsk(mine(state.pendingPermissions), mine(state.pendingQuestions));
+        return ask ? { state: "needs", said: waitingWords(ask) } : { state: "working" };
+      }
+      const reason = store.turnStopReason(turn.id);
+      return turn.status === "failed" ? { state: "failed", ...(reason ? { said: firstSentence(reason, 24)?.replace(/\.$/, "") } : {}) } : { state: "stopped" };
     },
   });
   routinesRef = routines;
@@ -1311,13 +1326,28 @@ export function createDaemonApp(options: {
         if ("error" in added) return apiError("invalid_routine", added.error, 400);
         return json({ routines: routines.list() } satisfies RoutinesResponse);
       }
+      // How a sentence would be read, as you write it.
+      if (request.method === "POST" && url.pathname === "/v1/routines/read") {
+        const body = await readJson(request) as { text?: unknown };
+        if (typeof body?.text !== "string" || !body.text.trim() || body.text.length > 2000) return apiError("invalid_request", "Expected the routine as a sentence", 400);
+        return json(routines.read(body.text) satisfies RoutineReading);
+      }
+      if (request.method === "POST" && path.length === 4 && path[0] === "v1" && path[1] === "routines" && (path[3] === "run" || path[3] === "restore")) {
+        const done = path[3] === "run" ? routines.run(path[2]!) : routines.restore(path[2]!);
+        if (!done) return apiError("not_found", "Routine not found", 404);
+        if (typeof done === "object" && "error" in done) return apiError("invalid_routine", done.error, 409);
+        return json({ routines: routines.list() } satisfies RoutinesResponse);
+      }
       if ((request.method === "PATCH" || request.method === "DELETE") && path.length === 3 && path[0] === "v1" && path[1] === "routines") {
         if (request.method === "DELETE") {
           if (!routines.remove(path[2]!)) return apiError("not_found", "Routine not found", 404);
         } else {
-          const body = await readJson(request) as { on?: unknown };
-          if (typeof body?.on !== "boolean") return apiError("invalid_request", "Expected on", 400);
-          if (!routines.set(path[2]!, body.on)) return apiError("not_found", "Routine not found", 404);
+          const body = await readJson(request) as { on?: unknown; text?: unknown };
+          const written = typeof body?.text === "string" && body.text.trim() && body.text.length <= 2000 ? body.text : null;
+          if (typeof body?.on !== "boolean" && !written) return apiError("invalid_request", "Expected on, or the sentence", 400);
+          const changed = written ? routines.edit(path[2]!, written) : routines.set(path[2]!, body.on as boolean);
+          if (!changed) return apiError("not_found", "Routine not found", 404);
+          if ("error" in changed) return apiError("invalid_routine", changed.error, 400);
         }
         return json({ routines: routines.list() } satisfies RoutinesResponse);
       }

@@ -30,8 +30,6 @@ export interface WhereCard {
   rows: string;
   /// What hover unfolds: folder, provider, daemon.
   more: string;
-  /// "" when the daemon is fine, else "wait" or "off".
-  state: "" | "wait" | "off";
 }
 
 const h = (value: unknown) =>
@@ -69,11 +67,10 @@ export function whereCard(view: WhereView): WhereCard {
   const folder = view.root ? home(view.root.replace(/[\\/]$/, "")) : "";
   const model = view.model.id ? words(view.model) : "No model";
   const dots = effortDots(view.reasoning);
-  const state: WhereCard["state"] = view.connection === "online" ? "" : view.connection === "connecting" ? "wait" : "off";
+  const online = view.connection === "online";
   const rows: string[] = [];
-  rows.push(state === "off" ? row('<i class="env-dot off" aria-hidden="true"></i>', "Daemon is offline")
-    : state === "wait" ? row('<i class="env-dot wait" aria-hidden="true"></i>', "Connecting to the daemon…")
-    : row(ICON.machine, h(runsOn(view.server)), '<i class="env-dot on" title="Daemon online"></i>'));
+  // The pill at the foot of the sidebar says when the daemon is away (pass 296 A); here only its light goes out.
+  rows.push(row(ICON.machine, h(runsOn(view.server)), `<i class="env-dot${online ? " on" : ""}" title="Daemon ${online ? "online" : "away"}"></i>`));
   if (view.root) {
     const sync = [view.ahead ? `↑${view.ahead}` : "", view.behind ? `↓${view.behind}` : ""].filter(Boolean).join(" ");
     const right = [sync, view.uncommitted ? `${view.uncommitted} uncommitted` : ""].filter(Boolean).join(" · ");
@@ -87,5 +84,5 @@ export function whereCard(view: WhereView): WhereCard {
     view.model.provider ? `<span class="env-k">Provider</span><span class="env-m">${h(view.model.provider)}</span>` : "",
     view.server ? `<span class="env-k">Daemon</span><span class="env-m">${h(view.server.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</span>` : "",
   ].join("");
-  return { rows: rows.join(""), more: `<div class="env-more">${more}</div>`, state };
+  return { rows: rows.join(""), more: `<div class="env-more">${more}</div>` };
 }

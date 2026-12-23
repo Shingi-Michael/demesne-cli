@@ -5615,6 +5615,12 @@ let composerSignature = "",
 let composerSlot = "chat", questionDraftVersion = 0;
 let answeringQuestion = false;
 let composerSession: string | null = null, heldChatDraft: string | null = null;
+/// Since when the composer has stood without a chat (from the start, while the window opens its first one).
+let noChatSince = 0;
+/// Enter came before the window had its first chat: your message goes as soon as it does.
+/// (Earlier still, before this script listened, that Enter was a new line at the end.)
+let sendWaits = /\S[^\S\n]*\n$/.test(editor.value);
+if (sendWaits) editor.value = editor.value.trimEnd();
 /// The question the turn waits on, which the composer answers. An open
 /// question doesn't hold the composer: you answer it in its card.
 function pendingQuestion() { return state?.questions.find((q) => !q.open); }
@@ -6948,8 +6954,8 @@ function renderCompletion() {
     .querySelector(".selected")
     ?.scrollIntoView({ block: "nearest" });
 }
-/// When you last typed in the composer, and last sent from it.
-let draftTypedAt = 0, draftSentAt = 0;
+/// When you last typed in the composer (words already there came before this script did), and last sent from it.
+let draftTypedAt = editor.value.trim() ? Date.now() : 0, draftSentAt = 0;
 function changedDraft() {
   draftTypedAt = Date.now();
   const question=pendingQuestion();
@@ -7034,6 +7040,7 @@ async function pointAt(key: string) {
   editor.focus();
 }
 async function submitText(value = editor.value, wait = false) {
+  if (state && !state.session && state.connection !== "offline" && !state.setup && !state.untrustedWorkspace && value === editor.value) { sendWaits = Boolean(value.trim()); return; }
   draftSentAt = Date.now();
   if (!state) return;
   // Notes on the diff open the next message; a message may be only notes.
@@ -8915,9 +8922,12 @@ function renderState(next: Snapshot) {
     lastDraftVersion = next.draftVersion;
     // The host clearing the message you sent can land after you began the
     // next one: what you typed since stays (and becomes the draft).
-    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && next.session?.id === composerSession) changedDraft();
+    // So does what you typed before the window had opened its first chat.
+    const sameChat = next.session?.id === composerSession || (composerSession === null && draftTypedAt > noChatSince);
+    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && sameChat) changedDraft();
     else editor.value = next.draft;
   }
+  if (composerSession !== null && !next.session) noChatSince = Date.now();
   composerSession=next.session?.id ?? null;
   applyPalette(next);
   const start = !inSession(next) && !pageOpen;
@@ -8961,6 +8971,7 @@ function renderState(next: Snapshot) {
     (editorFocused || document.activeElement === document.body)
   )
     editor.focus({ preventScroll: true });
+  if (sendWaits && next.session && next.connection === "online" && !next.busy) { sendWaits = false; void act(() => submitText()); }
   const trust = next.untrustedWorkspace;
   const message = trust
     ? `Do you trust the files in ${trust}? Demesne will follow its instructions and may run commands there.`
@@ -9044,6 +9055,7 @@ document.addEventListener("input", (event) => {
     return;
   }
   if (input === (editor as unknown as HTMLInputElement)) {
+    sendWaits = false;
     changedDraft();
     return;
   }
@@ -9330,6 +9342,7 @@ document.addEventListener("drop", (event) => {
   if (files.length) void act(() => attachFiles(files));
 });
 document.addEventListener("keydown", (event) => {
+  if (!state && event.target === editor && event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendWaits = Boolean(editor.value.trim()); return; }
   if (!state || event.isComposing) return;
   if (pointing && event.key === "Escape") {
     event.preventDefault();

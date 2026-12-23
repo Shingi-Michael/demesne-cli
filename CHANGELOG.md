@@ -13,6 +13,9 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Changed
 
+- **Scheduled** shows what came back: each routine has its last answer in a line and when it runs next, with what waits on you first. A row opens in place to rewrite it, see its last runs, run it now, turn it off or delete it (with Undo). Routines can also run every few hours, more than once a day, once a month, or just once, and the sentence is read back to you as you write it.
+- When the daemon stops, one silver pill at the foot of the sidebar says so, with **Start** when it isn't started for you. You can keep writing: a message you send waits above the composer and goes once Demesne is back.
+- The page in the browser has round corners, like the rest of the window.
 - **All chats** lists chats by day, with one line on what each one waits for, does, or was last asked. Its new search looks through what was said in every chat, not only the titles, and a result opens the chat at that message with the words marked.
 - **Settings › Models and agents** starts with what is ready to answer, one row for each: an agent tool has its model and where it works on the same row. What you could add comes after (browser sign-ins, the agent tools this computer doesn't have and where to get them, and one row for the API keys), then side work. Six groups are now three.
 - Claude Code's models in the picker are up to date: Claude Opus 5.6 and Claude Sonnet 5.6 take the place of 5.5. A chat you started on 5.5 keeps it.

@@ -8,7 +8,7 @@ export const ROUTINE_TOOL = "routine";
 export const ROUTINES_CARD = "routines";
 
 /// The step row's verb for each action.
-export const ROUTINE_VERBS: Record<string, string> = { add: "Made a routine", list: "Looked at routines", pause: "Paused a routine", resume: "Resumed a routine", remove: "Removed a routine" };
+export const ROUTINE_VERBS: Record<string, string> = { add: "Made a routine", list: "Looked at routines", edit: "Changed a routine", run: "Started a routine", pause: "Paused a routine", resume: "Resumed a routine", remove: "Removed a routine" };
 
 export interface ChatRoutine { id: string; when: string; prompt: string; on: boolean }
 
@@ -27,7 +27,7 @@ function resultOf(step: RoutineStep): Record<string, unknown> | null {
 export function routineTarget(step: RoutineStep): string {
   const result = resultOf(step);
   if (result && typeof result.when === "string") return `${whenInClock(result.when)}, ${String(result.prompt ?? "")}`;
-  return step.input.action === "add" && typeof step.input.text === "string" ? step.input.text : "";
+  return (step.input.action === "add" || step.input.action === "edit") && typeof step.input.text === "string" ? step.input.text : "";
 }
 
 /// The routines this chat made or changed, oldest first, as it last left them.

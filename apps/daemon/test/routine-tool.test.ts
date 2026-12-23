@@ -8,7 +8,7 @@ import type { ToolContext } from "../src/tools.ts";
 
 const setup = (project: string | null) => {
   const folder = mkdtempSync(join(tmpdir(), "demesne-routine-tool-"));
-  const routines = new Routines(join(folder, "routines.json"), { trusted: () => true, start: () => "chat" }, () => Date.parse("2026-11-11T12:00:00Z"));
+  const routines = new Routines(join(folder, "routines.json"), { trusted: () => true, start: () => ({ sessionId: "chat", turnId: "t" }), look: () => ({ state: "done", said: "Two wait on you" }) }, () => Date.parse("2026-11-11T12:00:00Z"));
   const tool = routineTool(() => routines, () => project);
   const context: ToolContext = { workspaceRoot: folder, signal: new AbortController().signal, sessionId: "s" };
   const run = async (input: Record<string, unknown>) => JSON.parse(await tool.execute(input, context)) as Record<string, unknown>;
@@ -45,4 +45,15 @@ test("outside a project, the routine is Just a chat", async () => {
   const { routines, run } = setup(null);
   await run({ action: "add", text: "Every morning, tell me the weather" });
   expect(routines.list()[0]).toMatchObject({ workspace: null, at: "09:00" });
+});
+
+test("a chat changes a routine's sentence and runs one now", async () => {
+  const { tool, run } = setup("/work/app");
+  const { id } = await run({ action: "add", text: "Every day at 9, list the PRs" }) as { id: string };
+  expect(tool.permission({ action: "edit", id, text: "Every 2 hours from 9 to 5, list the PRs" })!.summary).toBe("Change a routine to: Every 2 hours · 9:00 to 17:00, List the PRs");
+  expect(await run({ action: "edit", id, text: "Every 2 hours from 9 to 5, list the PRs" })).toMatchObject({ routine: "changed", when: "Every 2 hours · 9:00 to 17:00" });
+  await expect(run({ action: "edit", id, text: "sometimes, list the PRs" })).rejects.toThrow(/when first/i);
+  expect(tool.permission({ action: "run", id })!.summary).toBe("Run the routine Every 2 hours · 9:00 to 17:00, List the PRs");
+  expect(await run({ action: "run", id })).toMatchObject({ routine: "started", runs: 1 });
+  expect(await run({ action: "list" })).toMatchObject({ routines: [{ last: { state: "done", said: "Two wait on you" } }] });
 });

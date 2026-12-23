@@ -596,16 +596,43 @@ export interface Session {
   orchestrate?: boolean;
 }
 
+/// When a routine runs, in this computer's local time.
+export interface RoutineWhen {
+  /// Days of the week, 0 is Sunday; empty for a date or a day of the month.
+  days: number[];
+  /// The time of day "HH:MM": the only one, or the day's first.
+  at: string;
+  /// The day's other times ("at 9 and 17:00").
+  more?: string[];
+  /// Minutes between runs, from `at` until `until` ("every 2 hours from 9 to 5").
+  every?: number;
+  until?: string;
+  /// Once a month: the day's number, or -1 for the last day.
+  monthly?: number;
+  /// Once a month: which `days[0]` of the month, 1 to 4, or -1 for the last.
+  nth?: number;
+  /// Runs once, on this date ("YYYY-MM-DD").
+  date?: string;
+}
+/// How a run went: `needs` waits for you, `failed` stopped with a reason,
+/// `stopped` was cancelled, `gone` has no chat any more.
+export type RoutineRunState = "working" | "done" | "needs" | "failed" | "stopped" | "gone";
+export interface RoutineRun {
+  at: string;
+  sessionId: string;
+  turnId?: string;
+  state?: RoutineRunState;
+  /// The answer in a line, what it waits for, or why it stopped.
+  said?: string;
+}
+
 /// A chat that starts on its own: one sentence, when and then what.
-export interface Routine {
+export interface Routine extends RoutineWhen {
   id: string;
   /// The sentence as written.
   text: string;
   /// What the chat is asked, its first message.
   prompt: string;
-  /// Days of the week, 0 is Sunday, and the local time "HH:MM".
-  days: number[];
-  at: string;
   /// The project the chat opens in; null for Just a chat.
   workspace: string | null;
   /// Runs in the assistant's one chat instead of opening a chat of its own.
@@ -613,12 +640,17 @@ export interface Routine {
   on: boolean;
   createdAt: string;
   resumedAt?: string;
-  runs: Array<{ at: string; sessionId: string }>;
+  runs: RoutineRun[];
+  /// It was to run once, and this computer was asleep or off at that time.
+  missed?: boolean;
   /// "Weekdays · 8:30", and the next time it runs.
   when?: string;
   next?: string | null;
 }
 export interface RoutinesResponse { routines: Routine[] }
+/// How a sentence would be read, before it is kept: its when in words, what
+/// it asks and when it first runs, or why it can't be read.
+export type RoutineReading = { when: string; prompt: string; next: string | null; once?: boolean } | { error: string };
 
 /// The always-on assistant's one chat: which session it is (null until it is
 /// first opened), the names of the folders it may read, and whether
@@ -1266,6 +1298,8 @@ export * from "./foundry-knobs.ts";
 export * from "./foundry-files.ts";
 export * from "./agents-nearby.ts";
 export * from "./pull-requests.ts";
+export * from "./first-sentence.ts";
+export * from "./waiting-ask.ts";
 
 /// Builds the persisted `[permissions] allow` entry for a pending approval.
 ///

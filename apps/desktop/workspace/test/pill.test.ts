@@ -61,3 +61,11 @@ test("the pill is the memory pill's glass: mark, words, at most one action, a ri
   expect(quick).not.toContain("pill-act");
   expect(quick).not.toContain("pill-need");
 });
+
+test("a pill that says a state holds still: a dot, no ring, and the whole story on resting", () => {
+  const html = pillHTML({ seat: "left", mark: "dot", words: "Starting Demesne again", stays: true, title: "Can’t reach Demesne’s daemon at 127.0.0.1:7337." });
+  expect(html).toContain('<i class="pill-dot"></i>');
+  expect(html).toContain('title="Can’t reach Demesne’s daemon at 127.0.0.1:7337."');
+  expect(html).not.toContain("mp-ring");
+  expect(html).not.toContain("undefined");
+});

@@ -691,6 +691,9 @@
 .pill-act { all: unset; cursor: pointer; flex: none; padding: 4px 9px; border-radius: 99px; background: rgba(255, 255, 255, .1); font-size: 12px; line-height: 1; color: rgba(235, 236, 239, .92); }
 .pill-act:hover { background: rgba(255, 255, 255, .16); }
 .pill-act:focus-visible { outline: 2px solid var(--accent, #7aa7ff); outline-offset: 2px; }
+/* A state holds still: nothing moves on it. */
+.pill-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(235, 236, 239, .85); }
+.seat-pill.stays .mp-pill::before { animation: none; }
 .seat-pill.held .mp-ring-fg { animation-play-state: paused; }
 .seat-pill.at .mp-pill { height: 26px; padding: 0 10px 0 4px; gap: 6px; font-size: 12px; }
 .seat-pill.at .mp-knot { width: 18px; height: 18px; border-radius: 6px; }
@@ -725,6 +728,10 @@
   line-height: 18px;
   color: var(--thinking);
 }
+/* Sent while the daemon was away: the words, and when they go. */
+.composer.held #queue-label { align-items: center; font-size: 13px; color: var(--t3); }
+.held-words { flex: 1; min-width: 0; overflow: hidden; color: var(--t1); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.held-words:hover { text-decoration: underline; text-decoration-color: var(--t4); text-underline-offset: 3px; }
 .composer.queued {
   border-color: var(--composerQueuedBorder);
 }

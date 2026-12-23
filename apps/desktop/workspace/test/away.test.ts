@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { awaySentences, lastAsk, lastPrompt, sinceWords, waitingAsk, type AwayInput, type AwayPart } from "../away.ts";
+import { awaySentences, lastAsk, lastPrompt, sinceWords, waitingAsk, waitingWords, type AwayInput, type AwayPart } from "../away.ts";
 
 const base: AwayInput = {
   now: new Date(2026, 9, 24, 9, 0).getTime(),
@@ -54,6 +54,8 @@ test("reads what an approval wants from its summary", () => {
   expect(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: `run_command: ${JSON.stringify({ argv })}` }])).toMatchObject({ command: argv });
   expect(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: `run_command: ${JSON.stringify({ argv })}`.slice(0, 90) }])).toMatchObject({ verb: "run", target: "", cut: true });
   expect(waitingAsk([])).toBeNull();
+  expect(waitingWords(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: 'run_command: {"argv":["git","push"]}' }])!)).toBe("Wants to run git push");
+  expect(waitingWords(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: 'run_command: {"argv":["git","comm' }])!)).toBe("Wants to run a long command");
 });
 
 test("the last thing you asked skips background turns, mail and compactions", () => {

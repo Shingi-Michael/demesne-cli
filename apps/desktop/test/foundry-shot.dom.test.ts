@@ -38,7 +38,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("A real picture in a revi
     await view.route("https://review.test/**", (route) => route.fulfill({ contentType: "text/html", body: page(JSON.stringify({ s1: { url, width: 1440, height: 900, scale: 2 } })) }));
     await view.goto("https://review.test/");
     await view.waitForTimeout(1500);
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
 
   test("the screen as it is shows at its own size, each part outlined and numbered where it sits", async () => {

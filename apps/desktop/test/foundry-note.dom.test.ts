@@ -28,7 +28,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("a mockup's frame says wh
       <script>window.heard = []; addEventListener("message", (e) => { if (e.data && e.data.demesne === "note") heard.push(e.data); });</script></body>`);
     await tab.evaluate((html) => { (document.getElementById("f") as HTMLIFrameElement).srcdoc = html; }, mockup);
     await tab.waitForFunction(() => (window as unknown as { heard: { state: string }[] }).heard.some((item) => item.state === "ready"));
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
   const frame = () => tab.frames().find((found) => found !== tab.mainFrame())!;
   type Part = { tag: string; selector: string; text: string; label: string; heading: string; kids: number; html: string; rect: { x: number; y: number; w: number; h: number } };

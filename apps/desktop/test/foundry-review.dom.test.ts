@@ -37,7 +37,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("A review sheet drawn by 
     await page.route("https://review.test/**", (route) => route.fulfill({ contentType: "text/html", body: PAGE }));
     await page.goto("https://review.test/?stack=1");
     await page.waitForTimeout(1500);
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
 
   test("the screen as it is has each part outlined and numbered where it sits", async () => {

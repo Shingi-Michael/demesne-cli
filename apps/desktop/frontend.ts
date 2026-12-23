@@ -133,8 +133,8 @@ async function openProject(path?: string, sessionId?: string, fresh?: { draft: s
 for (const id of ["desktop-error-choose", "sidebar-open-project"])
   el(id).addEventListener("click", () => { void openProject(); });
 document.addEventListener("demesne:open-project", (event) => {
-  const { path, sessionId, fresh, draft } = (event as CustomEvent<{ path?: string; sessionId?: string; fresh?: boolean; draft?: string }>).detail;
-  void openProject(path, sessionId, fresh ? { draft: draft ?? "" } : undefined);
+  const { path, sessionId, fresh, draft, settled } = (event as CustomEvent<{ path?: string; sessionId?: string; fresh?: boolean; draft?: string; settled?: () => void }>).detail;
+  void openProject(path, sessionId, fresh ? { draft: draft ?? "" } : undefined).finally(() => settled?.());
 });
 el("desktop-retry").addEventListener("click", () => window.location.reload());
 document.addEventListener("keydown", (event) => {

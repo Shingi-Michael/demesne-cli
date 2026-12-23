@@ -154,6 +154,23 @@ describe("DemesneStore", () => {
     store.close();
   });
 
+  test("a turn's text keeps its messages apart", () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
+    temporaryDirectories.push(directory);
+    const store = new DemesneStore(join(directory, "demesne.sqlite"));
+    const { session } = store.createSession("Two messages");
+    const { turn } = store.createTurn(session.id, "Fix the basket");
+    store.startTurn(turn.id);
+    store.appendMessageDelta(turn.id, "Reading the ");
+    store.appendMessageDelta(turn.id, "file first.");
+    store.appendModelMessage(turn.id, { role: "assistant", content: "Reading the file first." });
+    store.appendMessageDelta(turn.id, "An empty basket ");
+    store.appendMessageDelta(turn.id, "now totals 0.");
+    store.appendModelMessage(turn.id, { role: "assistant", content: "An empty basket now totals 0." });
+    expect(store.getTurn(turn.id)?.responseText).toBe("Reading the file first.\n\nAn empty basket now totals 0.");
+    store.close();
+  });
+
   test("cancelling a permission wait clears persisted permission state", () => {
     const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
     temporaryDirectories.push(directory);
@@ -648,6 +665,27 @@ describe("DemesneStore", () => {
     expect(events.find((event) => event.type === "tool.call_completed" && event.payload.name === "run_command")?.payload).toMatchObject({
       exitCode: 1, stdout: "x".repeat(16_000), stderr: "test failed", outputTruncated: true,
     });
+    store.close();
+  });
+
+  test("a test run's step carries how its tests ended and which ones failed", () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
+    temporaryDirectories.push(directory);
+    const store = new DemesneStore(join(directory, "demesne.sqlite"));
+    const { session } = store.createSession("Tests", directory);
+    const { turn } = store.createTurn(session.id, "Run the tests");
+    store.startTurn(turn.id);
+    const { providerCallId } = store.startProviderCall(turn.id, "provider", "model");
+    store.settleProviderCall(providerCallId, "completed");
+    const settled = (id: string, result: Record<string, unknown>) => {
+      const { toolCallId } = store.recordToolCall(turn.id, providerCallId, id, "run_tests", "{}");
+      store.startToolCall(toolCallId);
+      return store.settleToolCall(toolCallId, "completed", JSON.stringify(result)).payload;
+    };
+    const bad = settled("one", { ok: false, exitCode: 1, passed: 40, failed: 2, failures: [{ name: "total > empty basket", message: "Expected: 0\nReceived: NaN" }] });
+    expect(bad).toMatchObject({ exitCode: 1, message: "2 failed, 40 passed\n\ntotal > empty basket\nExpected: 0\nReceived: NaN" });
+    expect(settled("two", { ok: true, exitCode: 0, passed: 41, failed: 0, skipped: 1, failures: [] })).toMatchObject({ exitCode: 0, message: "41 passed, 1 skipped" });
+    expect(settled("three", { ok: false, exitCode: null, timedOut: true, tail: "still going" })).toMatchObject({ timedOut: true, message: "timed out\n\nstill going" });
     store.close();
   });
 });

@@ -291,9 +291,11 @@
 .tool-row.switch { cursor: default; color: var(--muted); }
 .tool-row.switch .verb { color: var(--muted); font-weight: 400; }
 /* Words you sent mid-turn, where the model read them. */
-.tool-row.steer { cursor: default; }
+.steps .tool-row.steer { cursor: default; align-items: baseline; }
 .tool-row.steer .steer-mark { width: 14px; text-align: center; color: var(--acc); flex: none; }
-.tool-row.steer .verb { color: var(--t1); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Your own words are never cut to one line: they wrap, up to eight. */
+.desktop .steps .tool-row.steer .verb { flex: 0 1 auto; min-width: 0; color: var(--t1); font-weight: 400; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; }
+.tool-row.steer .meta { flex: none; }
 .tool-row.steer .tn-who { margin-right: 8px; color: var(--muted); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; }
 .tn-text { margin: 0 0 4px 24px; color: var(--t3); font-size: 12.5px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .thread-note .tn-purpose { color: var(--t1); font-size: 12.5px; font-weight: 500; white-space: normal; }
@@ -1827,6 +1829,29 @@ button:disabled {
 .approval-fold {
   margin-top: 4px;
   max-height: 240px;
+  overflow: auto;
+}
+.approval-fold pre,
+.approval-fold dl {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* What a tool was given: its name for each thing, then the thing. */
+.approval-input {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 14px;
+}
+.approval-input dt {
+  color: var(--muted);
+}
+.approval-input dd {
+  margin: 0;
+  color: var(--strong);
 }
 .approval-fold[hidden] {
   display: none;
@@ -1851,7 +1876,7 @@ button:disabled {
 }
 
 /* Saved context replaces the older conversation, which remains expandable. */
-.compaction-card { margin: 20px 0 28px; padding: 18px 20px; border: 1px solid var(--borderBright); border-radius: 8px; background: var(--surface); }
+.compaction-card { margin: 20px 0 28px 32px; padding: 18px 20px; border: 1px solid var(--borderBright); border-radius: 8px; background: var(--surface); }
 .compaction-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .compaction-heading strong { color: var(--strong); font-weight: 500; }
 .compaction-heading span { font-size: 11px; }

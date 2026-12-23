@@ -33,6 +33,17 @@ export function toolTarget(name: string, input: Record<string, unknown>): string
   // message_thread: who was told, and what for.
   if (name === "message_thread") return [input.thread, input.purpose].filter((part): part is string => typeof part === "string" && part.length > 0).join(" · ") || undefined;
   if (name === "move_path" && typeof input.from === "string" && typeof input.to === "string") return `${input.from} → ${input.to}`;
+  // search_files: what it looked for, then where.
+  if (name === "search_files" && typeof input.query === "string")
+    return `"${input.query}"${typeof input.path === "string" && !/^\.?\/?$/.test(input.path) ? ` in ${input.path}` : ""}`;
+  // run_tests: the files it ran, and the test names it asked for; nothing for the whole suite.
+  if (name === "run_tests") {
+    const files = Array.isArray(input.files) ? input.files.filter((file): file is string => typeof file === "string") : [];
+    return [files.length > 1 ? `${files.length} files` : files[0], typeof input.name === "string" && input.name ? `“${input.name}”` : undefined].filter(Boolean).join(" ") || undefined;
+  }
+  // What a phone note said, what a picture is of, which app's window it looked at.
+  const told = name === "notify_phone" ? input.title || input.text : name === "generate_image" ? input.prompt : name === "capture_window" ? input.application || input.title : undefined;
+  if (typeof told === "string" && told.trim()) return told.trim().length > 80 ? `${told.trim().slice(0, 79)}…` : told.trim();
   if (typeof input.path === "string") return input.path;
   if (Array.isArray(input.paths) && input.paths.every((value) => typeof value === "string")) return input.paths.length === 1 ? input.paths[0] : `${input.paths.length} files`;
   // read_files: the one file, or how many.

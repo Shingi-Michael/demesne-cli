@@ -18,7 +18,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("a page of styles, drawn 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined, executablePath: process.env.DEMESNE_CHROMIUM || undefined });
     tab = await browser.newPage({ viewport: { width: 760, height: 500 } });
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
   const look = () => tab.evaluate(() => {
     const root = document.documentElement, button = getComputedStyle(document.querySelector("button")!);

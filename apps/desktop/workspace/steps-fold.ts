@@ -55,7 +55,7 @@ export const fileName = (path: string) => path.split(/[\\/]/).at(-1) || path;
 export interface StretchWords {
   /// "Changed 9 files", "Read 7 files", "Explored · 4 steps".
   verb: string;
-  /// The dim part after it: "2 new · read 7 · live.ts, host.ts".
+  /// The dim part after it: "2 new · 1 deleted · read 7 · live.ts, host.ts".
   files: string;
   /// Distinct files changed, and how many of those were new.
   changed: number; fresh: number;
@@ -69,7 +69,7 @@ export interface StretchWords {
 export function stretchWords(tools: readonly Step[], totals: (tool: Step) => { added: number; removed: number }): StretchWords {
   const changed = new Map<string, boolean>();
   let reads = 0, looks = 0, added = 0, removed = 0, durationMs = 0;
-  const last: string[] = [];
+  const last: string[] = [], gone = new Set<string>();
   for (const tool of tools) {
     durationMs += tool.durationMs ?? 0;
     if (CHANGE_TOOLS.has(tool.name)) {
@@ -78,6 +78,7 @@ export function stretchWords(tools: readonly Step[], totals: (tool: Step) => { a
       for (const path of changedPaths(tool)) {
         const fresh = tool.created === true || tool.changes?.some((change) => change.path === path && change.beforeExists === false) === true;
         changed.set(path, (changed.get(path) ?? false) || fresh);
+        if (tool.name === "delete_path") gone.add(path); else gone.delete(path);
         const name = fileName(path);
         if (last.at(-1) !== name) { if (last.includes(name)) last.splice(last.indexOf(name), 1); last.push(name); }
       }
@@ -88,7 +89,7 @@ export function stretchWords(tools: readonly Step[], totals: (tool: Step) => { a
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   if (changed.size) return {
     verb: `Changed ${plural(changed.size, "file")}`,
-    files: [fresh ? `${fresh} new` : "", reads ? `read ${reads}` : "", last.slice(-2).join(", ")].filter(Boolean).join(" · "),
+    files: [fresh ? `${fresh} new` : "", gone.size ? `${gone.size} deleted` : "", reads ? `read ${reads}` : "", last.slice(-2).join(", ")].filter(Boolean).join(" · "),
     changed: changed.size, fresh, reads, added, removed, durationMs,
   };
   if (reads && !looks) return { verb: `Read ${plural(reads, "file")}`, files: "", changed: 0, fresh: 0, reads, added, removed, durationMs };

@@ -1182,6 +1182,7 @@ export class DemesneStore {
       message.role === "assistant" && message.responses ? JSON.stringify(message.responses) : null,
       message.role === "user" && message.notes?.length ? JSON.stringify(message.notes) : null,
     );
+    if (message.role === "assistant" && message.content) this.proseEnded.add(turnId);
     return { id: Number(result.lastInsertRowid), turnId, message };
   }
 
@@ -1703,6 +1704,10 @@ export class DemesneStore {
     return event;
   }
 
+  /// Turns whose last message is whole: what the model says next is a new
+  /// message, and starts its own paragraph in the turn's text.
+  private readonly proseEnded = new Set<string>();
+
   appendMessageDelta(turnId: string, delta: string): EventEnvelope {
     const event = this.database.transaction(() => {
       const turn = this.getTurnOrThrow(turnId);
@@ -1710,7 +1715,7 @@ export class DemesneStore {
       const now = new Date().toISOString();
       this.database
         .query("UPDATE turns SET response_text = response_text || ? WHERE id = ?")
-        .run(delta, turnId);
+        .run(this.proseEnded.delete(turnId) && turn.responseText ? `\n\n${delta}` : delta, turnId);
       return this.insertEvent("message.delta", turn.sessionId, turnId, { delta }, now);
     })();
     this.eventSink?.(event);
@@ -3055,6 +3060,19 @@ function toolResultMetadata(name: string, resultText: string): Record<string, un
     return { message: JSON.stringify({ command: typeof value.command === "string" ? value.command.slice(0, 200) : "", status: value.status, afterMs: typeof value.afterMs === "number" ? value.afterMs : 0,
       line: typeof value.line === "string" ? value.line.slice(0, 300) : null, exitCode: typeof value.exitCode === "number" ? value.exitCode : null,
       tail: typeof value.tail === "string" ? value.tail.slice(-1_200) : "" }) };
+  }
+  // A test run ended as its tests did: the step says how many failed, and
+  // which ones in the lines after it.
+  if (name === "run_tests" && typeof value.ok === "boolean") {
+    const count = (n: unknown, word: string) => typeof n === "number" && n > 0 ? `${n} ${word}` : "";
+    const said = [value.timedOut === true ? "timed out" : "", count(value.failed, "failed"), count(value.passed, "passed"), count(value.skipped, "skipped")].filter(Boolean).join(", ");
+    const failures = (Array.isArray(value.failures) ? value.failures : []).flatMap((one) => typeof one === "object" && one !== null ? [one as Record<string, unknown>] : [])
+      .map((one) => [String(one.name ?? "").slice(0, 200), String(one.message ?? "").slice(0, 600)].filter(Boolean).join("\n"));
+    return {
+      ...(typeof value.exitCode === "number" ? { exitCode: value.exitCode } : {}),
+      ...(value.timedOut === true ? { timedOut: true } : {}),
+      message: [said || (value.ok ? "passed" : "failed"), ...failures, typeof value.tail === "string" ? value.tail.slice(-1_200) : ""].filter(Boolean).join("\n\n").slice(0, 8_000),
+    };
   }
   if (name === "run_command") {
     const limit = 16_000;

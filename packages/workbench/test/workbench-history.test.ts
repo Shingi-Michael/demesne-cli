@@ -80,6 +80,14 @@ test("a command's row names the program, not its install path; its arguments sta
   expect(toolTarget("read_files", { files: [{ path: "src/a.ts" }] })).toBe("src/a.ts");
   expect(toolTarget("read_files", { files: [{ path: "src/a.ts" }, { path: "src/b.ts", offset: 10 }] })).toBe("2 files");
   expect(toolTarget("run_command", { argv: ["./scripts/build.sh", "/tmp/out"] })).toBe("$ build.sh /tmp/out");
+  expect(toolTarget("notify_phone", { title: "Build done", text: "All green" })).toBe("Build done");
+  expect(toolTarget("generate_image", { prompt: "x".repeat(200) })).toHaveLength(80);
+  expect(toolTarget("capture_window", {})).toBeUndefined();
+  expect(toolTarget("search_files", { query: "toFixed", path: "src" })).toBe('"toFixed" in src');
+  expect(toolTarget("search_files", { query: "toFixed", path: "." })).toBe('"toFixed"');
+  expect(toolTarget("run_tests", {})).toBeUndefined();
+  expect(toolTarget("run_tests", { files: ["test/total.test.ts"], name: "empty basket" })).toBe("test/total.test.ts “empty basket”");
+  expect(toolTarget("run_tests", { files: ["a.test.ts", "b.test.ts"] })).toBe("2 files");
 });
 
 test("a provider switch is one quiet line on the guide", () => {

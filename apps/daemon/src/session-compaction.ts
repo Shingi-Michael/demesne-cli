@@ -48,7 +48,7 @@ export class SessionCompactor {
       this.store.completeTurn(turnId);
     };
     if (history.length <= RETAINED_TURNS) {
-      noChange(`Nothing older to compact. Keeping the latest ${history.length} conversation turn${history.length === 1 ? "" : "s"} in full.`);
+      noChange(`Nothing older to compact. Keeping the latest ${history.length === 1 ? "turn" : `${history.length} turns`} in full.`);
       return;
     }
     if (!inference.contextCapacity || !inference.maxOutputTokens) throw new Error("Compaction requires a configured context window and output budget");

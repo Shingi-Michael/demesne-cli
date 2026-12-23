@@ -213,6 +213,21 @@ export class DemesneClient {
   async setRoutine(id: string, on: boolean): Promise<import("@demesne/protocol").RoutinesResponse> {
     return this.request(`/v1/routines/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ on }) });
   }
+  /// Writes its sentence again; its runs stay.
+  async editRoutine(id: string, text: string): Promise<import("@demesne/protocol").RoutinesResponse> {
+    return this.request(`/v1/routines/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ text }) });
+  }
+  /// How a sentence would be read, without keeping it.
+  async readRoutine(text: string): Promise<import("@demesne/protocol").RoutineReading> {
+    return this.request("/v1/routines/read", { method: "POST", body: JSON.stringify({ text }) });
+  }
+  async runRoutine(id: string): Promise<import("@demesne/protocol").RoutinesResponse> {
+    return this.request(`/v1/routines/${encodeURIComponent(id)}/run`, { method: "POST", body: "{}" });
+  }
+  /// Puts back one just deleted.
+  async restoreRoutine(id: string): Promise<import("@demesne/protocol").RoutinesResponse> {
+    return this.request(`/v1/routines/${encodeURIComponent(id)}/restore`, { method: "POST", body: "{}" });
+  }
   async removeRoutine(id: string): Promise<import("@demesne/protocol").RoutinesResponse> {
     return this.request(`/v1/routines/${encodeURIComponent(id)}`, { method: "DELETE" });
   }

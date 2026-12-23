@@ -2,12 +2,12 @@
 
 [Documentation index](README.md) · [Session tools](session-tools.md) · [Web, search and remember tools](web-and-memory-tools.md)
 
-The tools a chat uses to change files, run commands and check its work, beyond reading and editing. How each one asks depends on the chat's mode: **Ask** asks for every change and command, **Accept edits** lets file edits and moves through but still asks for deletes and commands, **Plan** offers none of these tools, and **Auto** runs them all.
+The tools a chat uses to change files, run commands and check its work, beyond reading and editing. How each one asks depends on the chat's mode: **Ask** asks for every change and command, **Accept edits** lets file edits and moves through but still asks for deletes and commands, **Plan** offers none of these tools, and **Auto**, where a new chat starts, runs them all.
 
 ## Files
 
 - **`move_path`** moves or renames a file or folder, making the destination's parent folders. It won't replace something that is already there unless the call says `overwrite: true`, won't turn a file into a folder or the other way round, and won't move a folder into itself. It asks like an edit, so Accept edits covers it.
-- **`delete_path`** deletes a file, or a folder when the call says `recursive: true`. It refuses protected files such as `.env` and keys. It always asks, even under Accept edits.
+- **`delete_path`** deletes a file, or a folder when the call says `recursive: true`. It refuses protected files such as `.env` and keys. It asks even under Accept edits; only Auto deletes without asking.
 
 ## Type errors after an edit
 

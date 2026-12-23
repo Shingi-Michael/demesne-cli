@@ -47,7 +47,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   await editor.fill("/foundry mock the class schedule, a few ways"); await editor.press("Enter");
@@ -73,9 +73,12 @@ try {
   assert.ok((await item.locator(".fd-why").textContent())?.includes("A month view."), "what was dropped stays above");
   console.log("PASS: four variants are tabs over one stage, the pick first, its walkthrough under it.");
 
-  // Its parts are numbered on the page where the walkthrough points.
+  // Its parts are numbered on the page where the walkthrough points, while you read it: looking at the design, nothing is on it.
   const dots = () => frame()!.evaluate(() => [...document.querySelectorAll("#demesne-marks i")].map((dot) => dot.textContent)).catch(() => [] as (string | null)[]);
-  await step(71, async () => !!frame() && (await dots()).length === 3);
+  await step(70, async () => !!frame() && await frame()!.evaluate(() => !!(window as { __demesneNote?: boolean }).__demesneNote).catch(() => false));
+  assert.equal((await dots()).length, 0, "nothing on the design at first");
+  await item.locator(".fd-walk").scrollIntoViewIfNeeded();
+  await step(71, async () => (await dots()).length === 3);
   assert.deepEqual(await dots(), ["1", "2", "3"]);
   await shownWalk().locator("li").nth(2).hover();
   await step(75, async () => await frame()!.evaluate(() => document.querySelectorAll("#demesne-marks b").length === 1).catch(() => false));

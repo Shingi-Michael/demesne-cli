@@ -56,8 +56,8 @@ try {
   await eventually(async () => (await f.client.listSessions()).some(session => !session.workspace));
   const plain = (await f.client.listSessions()).find(session => !session.workspace)!;
   await page.waitForFunction(id => { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return host?.session === id && !host.busy; }, plain.id);
-  await page.locator("textarea").fill("Make me a trip checklist that remembers what I tick");
-  await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").fill("Make me a trip checklist that remembers what I tick");
+  await page.locator("#composer textarea").press("Enter");
   const frame = page.frameLocator("#page .fd-item iframe.fd-frame").first();
   // The page arrives as its link in the chat; opening it shows the Foundry page.
   await page.locator("#conversation .fd-chip").filter({ hasText: "Lisbon checklist" }).first().click();

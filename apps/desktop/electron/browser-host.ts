@@ -340,6 +340,9 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     // Added again, it goes on top of the pages put away under it.
     root.addChildView(cover);
   };
+  /// The page's corners, round like the chat it sits beside. One put away stays square: the one point of
+  /// it left in the window is a corner, and a round one would cut that point off.
+  const PAGE_CORNERS = 12;
   /// A real view of the app's window as a tab's pane.
   const viewPane = (view: WebContentsView): Pane => {
     let size: number[] = [TRY_WIDTHS.desktop.width, TRY_WIDTHS.desktop.height], shown: Rect | null = null, added = false, gone = false;
@@ -353,6 +356,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     const lay = () => {
       if (gone || inApp!.window.isDestroyed()) return;
       if (!added) { inApp!.window.contentView.addChildView(view); added = true; }
+      view.setBorderRadius(shown ? PAGE_CORNERS : 0);
       if (shown) view.setBounds({ x: Math.round(shown.x), y: Math.round(shown.y), width: Math.max(1, Math.round(shown.width)), height: Math.max(1, Math.round(shown.height)) });
       else { view.setBounds({ x: 1 - size[0]!, y: 1 - size[1]!, width: size[0]!, height: size[1]! }); coverUp(); }
     };

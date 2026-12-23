@@ -6,13 +6,16 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Added
 
-- **Lessons from failures**: when a check that failed in a chat passes, or you turn a change down, the model keeps a short lesson tied to the files and the check (`.demesne/memory/LESSONS.md`). When later work touches those files or runs that check, the lesson comes back, shown as a quiet line under that step. New lessons show first in the memory pill, where **Undo** forgets them.
+- **Say it while you look at the design**: an opened mockup in Foundry has one line at its foot, and typing anywhere writes in it. Your words, the notes you pinned and the sliders you moved go as one message to the chat that made it. The line says the next version is being drawn and what changed when it takes its place, and it is where the model's questions and the yes it needs are asked and answered. Back and Esc go where you came from (the front page or the chat), and a mockup's part numbers show only while you read about them ([docs](docs/foundry.md#say-it-while-you-look-at-it)).
 - **What's new**: after an update the line above your name says so, and opens a page of every change you can see, newest first. **Open** goes to it, **Try it** starts a chat with the words ready, and **Read ↗** opens an article on the idea. A dot marks what you haven't opened yet. It is also in **Settings › General › Updates**.
 - **Steps open in place**: click a finished step in a chat and what it found unfolds under it, such as a file, a search with the matched words marked, a git diff, or what each failing test wanted and got. A step that failed says why on a line under it, without a click.
 - **A long command is written out whole before you allow it**, one command per line, above the composer, on Home and beside a thread. A notification can't show all of one, so it offers only **Deny**.
 
 ### Changed
 
+- **Scheduled** shows what came back: each routine has its last answer in a line and when it runs next, with what waits on you first. A row opens in place to rewrite it, see its last runs, run it now, turn it off or delete it (with Undo). Routines can also run every few hours, more than once a day, once a month, or just once, and the sentence is read back to you as you write it.
+- When the daemon stops, one silver pill at the foot of the sidebar says so, with **Start** when it isn't started for you. You can keep writing: a message you send waits above the composer and goes once Demesne is back.
+- The page in the browser has round corners, like the rest of the window.
 - **All chats** lists chats by day, with one line on what each one waits for, does, or was last asked. Its new search looks through what was said in every chat, not only the titles, and a result opens the chat at that message with the words marked.
 - **Settings › Models and agents** starts with what is ready to answer, one row for each: an agent tool has its model and where it works on the same row. What you could add comes after (browser sign-ins, the agent tools this computer doesn't have and where to get them, and one row for the API keys), then side work. Six groups are now three.
 - Claude Code's models in the picker are up to date: Claude Opus 5.6 and Claude Sonnet 5.6 take the place of 5.5. A chat you started on 5.5 keeps it.

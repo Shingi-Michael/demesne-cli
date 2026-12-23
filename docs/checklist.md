@@ -2,7 +2,7 @@
 
 On a task of several steps the model calls `update_plan` with its steps, then
 again as each one completes. The chat draws the newest list as the checklist
-ribbon at the top of the turn (pass 226 A, `apps/desktop/workspace/plan-ribbon.ts`);
+ribbon at the top of the turn (`apps/desktop/workspace/plan-ribbon.ts`);
 once the turn ends it shrinks into a small pill ("5 steps").
 
 ## How many steps

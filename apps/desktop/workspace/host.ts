@@ -43,7 +43,7 @@ import {
   stopDaemon,
 } from "@demesne/setup/daemon-control.ts";
 import { replaySession } from "@demesne/workbench/history.ts";
-import type { ReplayEvent } from "@demesne/protocol";
+import type { QuestionState, ReplayEvent } from "@demesne/protocol";
 import { expandMentions } from "./prompt-editor.ts";
 import {
   isPlaceholderTitle,
@@ -52,7 +52,7 @@ import {
 import { ProviderAccounts, type ProviderEntry } from "./providers.ts";
 import { GoogleAIConnection } from "./google-ai.ts";
 import { BreakageWatch } from "./breakage.ts";
-import { FoundryMail, type MailPicture } from "./foundry-mail.ts";
+import { askAbout, FoundryMail, type MailPicture } from "./foundry-mail.ts";
 import { ThreadWatch } from "./thread-watch.ts";
 import { expandCustomCommand, loadCustomCommands, mergeSlashCommands, type CustomCommand } from "./custom-commands.ts";
 import { customizeView, newCustomizable, readCustomizable, writeCustomizable } from "./customize.ts";
@@ -159,6 +159,8 @@ export function remoteDaemonTokenPath(server: string, directory: string) {
 
 /// How often the sidebar looks in on chats still working in the background.
 const BACKGROUND_POLL_MS = 4_000;
+/// A chat that draws for the mockup you look at: what it wants a yes for shows under it soon after.
+const FOUNDRY_POLL_MS = 1_500;
 /// How often the sidebar looks for other agents (Heartbeat).
 const AGENTS_POLL_MS = 15_000;
 
@@ -242,6 +244,15 @@ export class WorkspaceHost {
     if (this.current!.questions.has(id)) return this.current!;
     return this.threads.chats().find(({ chat }) => chat.questions.has(id))?.chat ?? this.current!;
   }
+  /// A question answered, dismissed or drafted: its chat shows it so, unless it already knows something newer.
+  private questionMoved(home: ReturnType<WorkspaceHost["questionHome"]>, question: QuestionState) {
+    const latest = home.questions.get(question.id);
+    if (latest && question.revision >= (latest.revision ?? 0)) {
+      if (["answered", "cancelled"].includes(question.status)) home.questions.delete(question.id);
+      else if (question.revision > (latest.revision ?? 0) || question.draftVersion >= (latest.draftVersion ?? 0)) home.questions.set(question.id, question);
+    }
+    this.publish();
+  }
   /// The threads the chat you're in started, and the one whose line is open.
   readonly threads = new ThreadWatch({
     client: () => this.client,
@@ -260,7 +271,8 @@ export class WorkspaceHost {
     plans: (id) => this.plans.get(id) ?? false,
     taken: (id, turn, text) => {
       const session = this.current;
-      if (session?.session.id !== id) return;
+      // Another chat works on it: it is looked in on, so a question or an approval it stops at is heard here.
+      if (session?.session.id !== id) { void this.refreshSessions().catch(() => {}); return; }
       session.ensureTurn(turn);
       this.publish();
       void this.nameChat(session, text);
@@ -395,6 +407,8 @@ export class WorkspaceHost {
       revision: this.revision,
       connection: this.connection,
       error: this.error,
+      outage: this.outage,
+      held: this.held && this.held.session === this.current?.session.id ? this.held.text : "",
       untrustedWorkspace: this.untrustedWorkspace,
       server: this.client.server,
       session: this.current
@@ -510,8 +524,48 @@ export class WorkspaceHost {
     const library=await this.client.themes();
     if (revision===this.themeRevision) this.setThemes(library);
   }
+  /// How a lost connection stands (pass 296 A): being brought back, or stopped until you or the daemon's own task
+  /// starts it. The quiet retries in between don't change it, so the window's notice holds still.
+  private lost: "starting" | "stopped" | null = null;
+  private everOnline = false;
+  private get outage() {
+    if (this.connection === "online") return null;
+    const startable = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(new URL(this.client.server).hostname) && !managedDaemonBy(this.settings.dataDirectory);
+    return { state: this.lost ?? "starting" as const, first: !this.everOnline, startable, why: this.error };
+  }
+  /// A message sent while the daemon is away: it stands above the composer and goes once the daemon is back.
+  /// `had` is the chat's turns when a send was cut off halfway, since the daemon may have taken it already.
+  private held: { session: string; text: string; had?: Set<string> } | null = null;
+  private hold(text: string, had?: Set<string>) {
+    const session = this.current!.session.id;
+    if (!text.trim() && this.attachments.length) text = "Take a look at the attached image.";
+    if (!text.trim()) return;
+    this.held = this.held?.session === session ? { ...this.held, text: `${this.held.text}\n\n${text}` } : { session, text, ...(had ? { had } : {}) };
+    this.draft = "";
+    this.draftVersion++;
+    this.publish();
+    return { held: true };
+  }
+  private async sendHeld() {
+    const held = this.held;
+    if (!held || this.connection !== "online" || !this.current) return;
+    this.held = null;
+    if (this.current.session.id !== held.session) {
+      // Another chat is open now: the words wait in their own chat's composer.
+      this.drafts.set(held.session, [held.text, this.drafts.get(held.session) ?? ""].filter((text) => text.trim()).join("\n\n"));
+      return this.publish();
+    }
+    if (held.had && this.current.state.session.turns.some((turn) => !held.had!.has(turn.id))) return this.publish();
+    try { await this.submit(held.text, this.planOnly, "ask", false, true); }
+    catch (error) {
+      this.draft = this.draft.trim() ? `${held.text}\n\n${this.draft}` : held.text;
+      this.draftVersion++;
+      this.fail(error);
+    }
+  }
   async connect(waitForModel = true) {
     this.connection = "connecting";
+    this.lost ??= "starting";
     this.error = null;
     this.publish();
     try {
@@ -545,13 +599,15 @@ export class WorkspaceHost {
       try { this.assistant = await this.client.assistant(); } catch { this.assistant = null; }
       this.sessions = await this.client.listSessions();
       this.connection = "online";
+      this.lost = null;
+      this.everOnline = true;
       // A daemon that stops later gets started again once.
       this.autoStarted = false;
       if (this.reconnectTimer) {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
       }
-      if (this.selectedSession) await this.reopen(this.selectedSession, waitForModel);
+      if (this.selectedSession) { await this.reopen(this.selectedSession, waitForModel); void this.sendHeld(); }
       else if (this.options.home === "plain") await this.newSession(undefined, { plain: true, reuse: true, waitForModel });
       else {
         try {
@@ -580,6 +636,7 @@ export class WorkspaceHost {
         } catch {}
       }
       this.connection = "offline";
+      this.lost = "stopped";
       this.error = managedBy ? managedDaemonMessage(this.settings.dataDirectory, managedBy) : gone(error) ? `Can’t reach Demesne’s daemon at ${new URL(this.client.server).host}. Trying again.` : error instanceof Error ? error.message : String(error);
       this.publish();
       this.scheduleReconnect();
@@ -674,7 +731,7 @@ export class WorkspaceHost {
   /// doesn't wait for the chat's model to come back, as when the daemon was up.
   async startDaemon(waitForModel = true) {
     const result = await startDaemon(this.daemonControl());
-    if (!result.health) throw new Error(result.message);
+    if (!result.health) { this.lost &&= "stopped"; throw new Error(result.message); }
     this.client = new DemesneClient({
       server: this.client.server,
       token: daemonCredential(this.client.server, this.settings.dataDirectory),
@@ -1142,9 +1199,9 @@ export class WorkspaceHost {
   /// While another chat of this project is still working, look in on it now
   /// and then, so the sidebar shows when it asks for you or settles.
   private async checkBackground() {
-    // This project's chats, and its thread chats running in their own worktrees.
+    // This project's chats, its thread chats running in their own worktrees, and any chat that works on words from Foundry's page.
     const branched = new Set(this.threads.state.list.map((job) => job.sessionId).filter(Boolean));
-    const busy = this.sessions.filter((session) => session.id !== this.current?.session.id && (session.workspace?.root === this.workspace || branched.has(session.id)) && ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
+    const busy = this.sessions.filter((session) => session.id !== this.current?.session.id && (session.workspace?.root === this.workspace || branched.has(session.id) || this.foundryMail.works(session.id)) && ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
     const waiting = new Set<string>(), asks = new Map<string, AwayAsk>();
     await Promise.all(busy.map(async (session) => {
       try {
@@ -1157,7 +1214,7 @@ export class WorkspaceHost {
     this.waitingSessions = waiting;
     this.waitingAsks = asks;
     if (this.backgroundTimer) clearTimeout(this.backgroundTimer);
-    this.backgroundTimer = busy.length && !this.disposed ? setTimeout(() => { this.backgroundTimer = null; void this.refreshSessions(); }, BACKGROUND_POLL_MS) : null;
+    this.backgroundTimer = busy.length && !this.disposed ? setTimeout(() => { this.backgroundTimer = null; void this.refreshSessions(); }, busy.some((session) => this.foundryMail.works(session.id)) ? FOUNDRY_POLL_MS : BACKGROUND_POLL_MS) : null;
   }
   private loadingFiles: Promise<void> | null = null;
   async refreshFiles() {
@@ -1208,9 +1265,11 @@ export class WorkspaceHost {
       session.session.title = title;
     } catch {}
   }
-  async submit(content: string, planOnly = this.planOnly, permissionMode: "ask" | "allow" = "ask", wait = false) {
-    if (!this.current || this.connection !== "online")
-      throw new Error("Connect to the daemon first.");
+  /// `later` is a message that waited for the daemon: the words typed since stay in the composer.
+  async submit(content: string, planOnly = this.planOnly, permissionMode: "ask" | "allow" = "ask", wait = false, later = false) {
+    if (this.current && this.connection !== "online") return this.hold(content);
+    if (!this.current) throw new Error("Connect to the daemon first.");
+    const sent = () => { if (later) return; this.draft = ""; this.draftVersion++; };
     if (!content.trim() && this.attachments.length) content = "Take a look at the attached image.";
     if (!content.trim()) return;
     if (this.active && !wait && !this.attachments.length && this.active.kind !== "compaction" && this.active.kind !== "themefy") {
@@ -1218,8 +1277,7 @@ export class WorkspaceHost {
       // its current step. If the turn has already ended, they queue.
       const steer = { id: crypto.randomUUID(), text: content.trim() };
       this.steers = [...this.steers, steer];
-      this.draft = "";
-      this.draftVersion++;
+      sent();
       this.publish();
       try {
         await this.client.steer(this.current.session.id, steer);
@@ -1233,8 +1291,7 @@ export class WorkspaceHost {
     if (this.active) {
       // ⌥↵ while a turn runs queues the text as the next message.
       this.queue = this.queue.trim() ? `${this.queue}\n\n${content}` : content;
-      this.draft = "";
-      this.draftVersion++;
+      sent();
       this.publish();
       return { queued: true };
     }
@@ -1262,8 +1319,7 @@ export class WorkspaceHost {
       if (attached.some((one) => one.kind === "file")) session.state.sources = (await this.client.listSources(id).catch(() => null))?.sources ?? session.state.sources;
       if (this.current?.session.id === id) {
         session.ensureTurn(result.turn);
-        this.draft = "";
-        this.draftVersion++;
+        sent();
         this.restored = false;
       }
       await this.nameChat(session, content);
@@ -1458,8 +1514,8 @@ export class WorkspaceHost {
       this.panelWatchTimer.unref();
     }
   }
-  /// One action from the window. When the daemon turns out to be gone, it is brought back first: a message is
-  /// then sent again unless the chat already has it, anything else says what happened in plain words.
+  /// One action from the window. When the daemon turns out to be gone, it is brought back: a message waits above
+  /// the composer and goes then, unless the chat already has it; anything else says what happened in plain words.
   async handle(method: string, raw: unknown): Promise<unknown> {
     const had = new Set(this.current?.state.session.turns.map((turn) => turn.id));
     try { return await this.perform(method, raw); }
@@ -1467,8 +1523,12 @@ export class WorkspaceHost {
       if (!gone(error) || this.disposed || this.restarting || this.replacingDaemon || ["connect", "start-daemon", "restart-daemon"].includes(method)) throw error;
       // Something else refused (a model server being set up, say): the daemon still answers.
       if (method !== "submit" && await this.client.health().then(() => true, () => false)) throw error;
+      if (method === "submit" && this.current) {
+        const waits = this.hold(string(argsRecord(raw ?? {}).text, "prompt"), had);
+        if (this.connection === "online") void this.recover().catch(() => {});
+        return waits;
+      }
       if (this.connection === "online") await this.recover().catch(() => {});
-      if (method === "submit" && (this.connection as string) === "online") return this.current?.state.session.turns.some((turn) => !had.has(turn.id)) ? undefined : this.perform(method, raw);
       throw new Error((this.connection as string) === "online" ? "Demesne lost its daemon for a moment; it is back. Try that again." : "Demesne can’t reach its daemon. It keeps trying; try that again in a moment.");
     }
   }
@@ -1591,11 +1651,15 @@ export class WorkspaceHost {
     if (method === "manual") this.onManual?.();
     if (method === "bootstrap") return this.snapshot();
     if (method === "connect") {
+      this.lost &&= "starting";
       await this.connect();
       return this.snapshot();
     }
     if (method === "start-daemon") {
-      await this.startDaemon();
+      this.lost &&= "starting";
+      this.publish();
+      try { await this.startDaemon(); }
+      catch (error) { if (this.connection !== "online") { this.lost = "stopped"; this.publish(); } throw error; }
       return this.snapshot();
     }
     if (method === "trust-workspace") {
@@ -1721,7 +1785,11 @@ export class WorkspaceHost {
     if (method === "cancel") return this.interrupt();
     if (method === "queue-action") {
       const action = string(args.action, "queue action", 10);
-      if (action === "edit") {
+      if (this.held && action === "edit") {
+        this.draft = this.draft.trim() ? `${this.held.text}\n\n${this.draft}` : this.held.text;
+        this.draftVersion++;
+        this.held = null;
+      } else if (action === "edit") {
         // Back into the composer, ahead of anything typed since.
         this.draft = this.draft.trim() ? `${this.queue}\n\n${this.draft}` : this.queue;
         this.draftVersion++;
@@ -2053,14 +2121,7 @@ export class WorkspaceHost {
       if (!pending) throw new Error("This question is no longer pending");
       if (pending.revision === undefined) throw new Error("Restart the updated daemon to answer questions in the composer");
       const result=await this.client.questionAction(id,parseQuestionActionRequest(args.action));
-      if (this.current === selected || this.threads.chats().some(({ chat }) => chat === selected)) {
-        const latest=selected.questions.get(id);
-        if (latest && result.question.revision >= (latest.revision ?? 0)) {
-          if (["answered","cancelled"].includes(result.question.status)) selected.questions.delete(id);
-          else if (result.question.revision > (latest.revision ?? 0) || result.question.draftVersion >= (latest.draftVersion ?? 0)) selected.questions.set(id,result.question);
-        }
-        this.publish();
-      }
+      if (this.current === selected || this.threads.chats().some(({ chat }) => chat === selected)) this.questionMoved(selected, result.question);
       return result;
     }
     if (method === "answer") {
@@ -2115,6 +2176,10 @@ export class WorkspaceHost {
       return (await this.client.addRoutine(string(args.text, "routine", 2000), plain ? null : this.current?.session.workspace?.root ?? this.workspace)).routines;
     }
     if (method === "routine-set") return (await this.client.setRoutine(string(args.id, "routine", 200), args.on === true)).routines;
+    if (method === "routine-edit") return (await this.client.editRoutine(string(args.id, "routine", 200), string(args.text, "routine", 2000))).routines;
+    if (method === "routine-read") return await this.client.readRoutine(string(args.text, "routine", 2000));
+    if (method === "routine-run") return (await this.client.runRoutine(string(args.id, "routine", 200))).routines;
+    if (method === "routine-restore") return (await this.client.restoreRoutine(string(args.id, "routine", 200))).routines;
     if (method === "routine-remove") return (await this.client.removeRoutine(string(args.id, "routine", 200))).routines;
     // Foundry: what the agent made. The list and a source are read by the
     // window and by the viewer frame (which has no session).
@@ -2167,6 +2232,25 @@ export class WorkspaceHost {
       return this.foundryMail.send(string(args.letter, "message", 100), string(args.id, "chat", 200), string(args.text, "message"), pictures);
     }
     if (method === "foundry-sent") return this.foundryMail.state(string(args.letter, "message", 100));
+    // What the chat that draws a mockup asks about it, and your answer from under the mockup: no chat is opened for either.
+    if (method === "foundry-asks") {
+      const id = string(args.id, "artifact", 200), made = (Array.isArray(args.made) ? args.made : []).filter((turn): turn is string => typeof turn === "string").slice(0, 500);
+      return askAbout(await this.client.getSessionState(string(args.session, "chat", 200)), { id, made }, this.foundryMail.answered(id));
+    }
+    if (method === "foundry-answer" || method === "foundry-dismiss") {
+      const session = string(args.session, "chat", 200), id = string(args.question, "question id", 200), revision = Number(args.revision);
+      const answer = method === "foundry-answer" ? string(args.answer, "answer", 2000).trim() : null;
+      if (answer === "") throw new Error("The answer is empty");
+      const { question, turnId } = await this.client.questionAction(id, answer === null ? { action: "cancel", revision }
+        : { action: "answer", index: Number(args.index), revision, answer: { answer, source: args.source === "suggestion" ? "suggestion" : "typed" } });
+      // The chat you have open shows it answered at once.
+      if (this.current) this.questionMoved(this.questionHome(id), question);
+      void this.refreshSessions();
+      if (answer === null) return null;
+      // More to answer first, or a turn that started nothing: there is nothing to follow yet.
+      const turn = question.status === "answered" ? turnId ?? question.turnId : null;
+      return turn ? this.foundryMail.follow(string(args.letter, "message", 100), session, turn, string(args.id, "artifact", 200)) : null;
+    }
     if (method === "foundry-data-set") return this.client.foundrySetData(string(args.id, "artifact", 200), string(args.name, "name", 200), args.value ?? null);
     if (method === "foundry-ask") return this.client.foundryAsk(string(args.id, "artifact", 200), string(args.question, "question", 8000));
     if (method === "foundry-branch") {
@@ -2471,7 +2555,7 @@ export class WorkspaceHost {
     this.publish();
   }
   get hasUnsentDrafts() {
-    return Boolean(this.draft.trim() || this.queue.trim()) ||
+    return Boolean(this.draft.trim() || this.queue.trim() || this.held) ||
       [...this.drafts].some(([id, text]) => id !== this.current?.session.id && text.trim() && this.sessions.some(session => session.id === id));
   }
   dispose() {

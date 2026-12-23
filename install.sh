@@ -16,11 +16,8 @@
 # Environment: DEMESNE_VERSION, DEMESNE_FROM_SOURCE=1, DEMESNE_NO_RESTART=1,
 # DEMESNE_HOME (Linux install root, default ~/.local/share/demesne), DEMESNE_REPO,
 # DEMESNE_RELEASE_URL (a base URL that holds the release assets, for mirrors),
-# and GH_TOKEN or GITHUB_TOKEN (else a logged-in `gh`) for a private repository.
-#
-# While the repository is private, fetch this script with gh as well:
-#
-#   gh api repos/shingi-michael/demesne-cli/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+# and GH_TOKEN or GITHUB_TOKEN (else a logged-in `gh`), used when present and
+# needed only for a private fork (DEMESNE_REPO).
 #
 # Linux installs into $DEMESNE_HOME with a launcher in ~/.local/share/applications
 # and `demesne` in ~/.local/bin. macOS installs Demesne.app into
@@ -51,7 +48,8 @@ Usage: sh install.sh [options]
   --uninstall                remove the app, launcher and icon; keep ~/.demesne
   -h, --help                 show this help
 
-A private repository needs a GitHub login: GH_TOKEN, GITHUB_TOKEN or gh auth login.
+No GitHub login is needed. A private fork (DEMESNE_REPO) downloads with
+GH_TOKEN, GITHUB_TOKEN or a logged-in gh.
 EOF
 }
 
@@ -112,8 +110,8 @@ release_url() {
   fi
 }
 
-# A private repository's releases need a GitHub login: GH_TOKEN or
-# GITHUB_TOKEN, else the token of a logged-in `gh`. With one, release assets
+# A private fork's releases need a GitHub login: GH_TOKEN or GITHUB_TOKEN,
+# else the token of a logged-in `gh`. With one, release assets
 # come through the GitHub API, which works for a public repository too. The
 # token goes to curl in a header file, never on a command line.
 TOKEN=""

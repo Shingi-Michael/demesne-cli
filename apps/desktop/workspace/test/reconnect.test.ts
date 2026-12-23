@@ -134,8 +134,9 @@ describe("WorkspaceHost reconnect", () => {
   /// A daemon that can be stopped and started, as the window sees it.
   const stoppable = () => {
     let up = true, submitted: string[] = [];
+    const turns: never[] = [];
     const ask = <T,>(answer: () => T) => async () => { if (!up) throw Object.assign(new TypeError("ECONNREFUSED: Unable to connect."), { code: "ECONNREFUSED" }); return answer(); };
-    const session = { id: "s1", workspace: null, turns: [], title: "Chat", updatedAt: "2026-12-23T00:00:00.000Z" };
+    const session = { id: "s1", workspace: null, turns, title: "Chat", updatedAt: "2026-12-23T00:00:00.000Z" };
     const client = {
       server: "http://127.0.0.1:7337",
       health: ask(() => ({ model: "fake-model", provider: "fake", contextCapacity: 8000 })),
@@ -143,11 +144,11 @@ describe("WorkspaceHost reconnect", () => {
       listModels: ask(() => []),
       listSessions: ask(() => [session]),
       updateSession: ask(() => ({ session })),
-      getSessionState: ask(() => ({ session, events: [], pendingPermissions: [], userQuestions: [], checkpoints: [] })),
+      getSessionState: ask(() => ({ session: { ...session, turns: [...turns] }, lastEventId: 0, events: [], pendingPermissions: [], userQuestions: [], checkpoints: [] })),
       submitTurn: async (_id: string, turn: { content: string }) => { await ask(() => null)(); submitted.push(turn.content); return { turn: { id: `t${submitted.length}`, status: "running", content: turn.content, createdAt: "2026-12-23T00:00:00.000Z" } }; },
       events: async function* () {}, streamEvents: async function* () {},
     } as unknown as DemesneClient;
-    return { client, submitted, stop: () => { up = false; }, start: () => { up = true; } };
+    return { client, submitted, turns, stop: () => { up = false; }, start: () => { up = true; } };
   };
   const hostFor = async (client: DemesneClient) => {
     const home = mkdtempSync(join(tmpdir(), "demesne-lost-"));
@@ -176,19 +177,52 @@ describe("WorkspaceHost reconnect", () => {
     host.dispose();
   }, 20_000);
 
-  test("a message sent to a daemon that just stopped goes once it is back, and says so plainly when it is not", async () => {
+  test("a message sent while the daemon is away waits, and goes once it is back", async () => {
     const daemon = stoppable(), host = await hostFor(daemon.client);
+    const until = async (met: () => boolean) => { for (const end = Date.now() + 8000; !met() && Date.now() < end;) await Bun.sleep(20); expect(met()).toBe(true); };
     daemon.stop();
-    await expect(host.handle("submit", { text: "hello", sessionId: "s1" })).rejects.toThrow("can’t reach its daemon");
+    // The first send finds it gone; the next one is sent while it is still away.
+    expect(await host.handle("submit", { text: "hello", sessionId: "s1" })).toEqual({ held: true });
+    await until(() => host.connection === "offline");
+    expect(await host.handle("submit", { text: "and one more thing", sessionId: "s1" })).toEqual({ held: true });
+    const { held, outage } = host.snapshot();
+    expect({ held, outage }).toMatchObject({ held: "hello\n\nand one more thing", outage: { state: "stopped", first: false, startable: true } });
+    expect(host.hasUnsentDrafts).toBe(true);
     expect(daemon.submitted).toEqual([]);
+    // What you type meanwhile stays in the composer when the message goes.
+    await host.handle("draft", { text: "typed since", sessionId: "s1" });
+    daemon.start();
+    await until(() => daemon.submitted.length > 0);
+    await until(() => !host.busy);
+    expect(daemon.submitted).toEqual(["hello\n\nand one more thing"]);
+    expect(host.snapshot()).toMatchObject({ held: "", outage: null, draft: "typed since" });
+    host.dispose();
+  }, 20_000);
+
+  test("a waiting message can be taken back, and one the daemon already had is not sent twice", async () => {
+    const daemon = stoppable(), host = await hostFor(daemon.client);
+    const until = async (met: () => boolean) => { for (const end = Date.now() + 8000; !met() && Date.now() < end;) await Bun.sleep(20); expect(met()).toBe(true); };
+    daemon.stop();
+    await host.handle("submit", { text: "hello", sessionId: "s1" });
+    await until(() => host.connection === "offline");
+    await host.handle("queue-action", { action: "edit", sessionId: "s1" });
+    expect(host.snapshot()).toMatchObject({ held: "", draft: "hello" });
     daemon.start();
     await host.connect();
-    // Gone for the first request only: the message still arrives, once.
-    const health = daemon.client.health;
-    daemon.stop();
-    daemon.client.health = async () => { daemon.start(); return health.call(daemon.client); };
-    await host.handle("submit", { text: "hello again", sessionId: "s1" });
-    expect(daemon.submitted).toEqual(["hello again"]);
+    expect(daemon.submitted).toEqual([]);
+
+    // The daemon took the message, and the connection broke before it could say so.
+    const take = daemon.client.submitTurn.bind(daemon.client);
+    daemon.client.submitTurn = (async (...args: Parameters<typeof take>) => {
+      const { turn } = await take(...args);
+      daemon.turns.push({ ...turn, sessionId: "s1", status: "completed", responseText: "Hi." } as never);
+      throw Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ECONNRESET" });
+    }) as typeof take;
+    await host.handle("submit", { text: "once only", sessionId: "s1" });
+    await until(() => host.connection === "online" && !host.snapshot().held);
+    await Bun.sleep(100);
+    expect(daemon.submitted).toEqual(["once only"]);
+    expect(host.draft).toBe("");
     host.dispose();
-  });
+  }, 20_000);
 });

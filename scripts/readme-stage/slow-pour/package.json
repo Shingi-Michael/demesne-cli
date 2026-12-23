@@ -1,0 +1,10 @@
+{
+  "name": "slow-pour",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/server.ts",
+    "measure": "bun src/measure.ts",
+    "test": "bun test"
+  }
+}

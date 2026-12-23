@@ -89,7 +89,7 @@ test("[assistant] model names the one model the assistant's chat runs on", () =>
 });
 
 test("a routine written in the assistant's chat belongs to that chat, not a folder", () => {
-  const routines = new Routines(join(temporary(), "routines.json"), { trusted: () => false, start: () => "s" });
+  const routines = new Routines(join(temporary(), "routines.json"), { trusted: () => false, start: () => ({ sessionId: "s", turnId: "t" }), look: () => ({}) });
   expect(routines.add("Every day at 8, what's on today", "/untrusted", true)).toMatchObject({ assistant: true, workspace: null });
 });
 

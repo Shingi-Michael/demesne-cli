@@ -469,7 +469,7 @@ export class DemesneStore {
     if (!turnId) return "";
     const row = this.database.query("SELECT content FROM turns WHERE id = ?").get(turnId) as { content: string } | null;
     // What the app folded under the message (pasted text, the marked parts of a mockup) is not what the person said.
-    const said = row?.content.replace(/(^|\n)```(?:paste|parts)\n[\s\S]*$/, "") ?? "";
+    const said = row?.content.replace(/(^|\n)`{3,}(?:paste|parts)\n[\s\S]*$/, "") ?? "";
     const text = (said.trim() ? said : row?.content ?? "").replace(/\s+/g, " ").trim();
     return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
   }
@@ -515,7 +515,7 @@ export class DemesneStore {
       .all(`%(id ${id.replace(/[\\%_]/g, (char) => `\\${char}`)}, v%`) as { content: string }[];
     const liked: string[] = [];
     for (const row of rows) {
-      const said = row.content.replace(/(^|\n)```parts\n[\s\S]*$/, "");
+      const said = row.content.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "");
       for (const line of said.split("\n")) {
         const keep = /^♥ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
         if (!keep) continue;
@@ -628,7 +628,7 @@ export class DemesneStore {
       for (const part of row.content.split(/(?=^On “[^\n]*”:$)/m)) {
         const from = /\(id ([\w-]+), v\d+\)/.exec(part)?.[1], on = /^On “([^\n]*)”:$/m.exec(part)?.[1];
         if (!from || !on || !others.has(from)) continue;
-        for (const line of part.replace(/(^|\n)```parts\n[\s\S]*$/, "").split("\n")) {
+        for (const line of part.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "").split("\n")) {
           const note = /^\d+ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
           if (note && !found.some((one) => one.on === on && one.note === note)) found.push({ on: on.slice(0, 120), note });
           if (found.length >= limit) return found;
@@ -1200,6 +1200,20 @@ export class DemesneStore {
 
   getTurn(id: string): Turn | null {
     const row = this.database.query("SELECT * FROM turns WHERE id = ?").get(id) as TurnRow | null;
+    return row ? mapTurn(row) : null;
+  }
+
+  /// Why a turn stopped, in the words it stopped with; null while it runs or when it finished.
+  turnStopReason(id: string): string | null {
+    const row = this.database.query(`SELECT payload FROM events WHERE session_id = (SELECT session_id FROM turns WHERE id = ?1) AND turn_id = ?1
+      AND type IN ('turn.failed', 'turn.cancelled', 'turn.interrupted') ORDER BY id DESC LIMIT 1`).get(id) as { payload: string } | null;
+    const message = row && (JSON.parse(row.payload) as { message?: unknown }).message;
+    return typeof message === "string" && message ? message : null;
+  }
+
+  /// A chat's first turn, without reading the rest of it.
+  firstTurn(sessionId: string): Turn | null {
+    const row = this.database.query("SELECT * FROM turns WHERE session_id = ? ORDER BY created_at, rowid LIMIT 1").get(sessionId) as TurnRow | null;
     return row ? mapTurn(row) : null;
   }
 

@@ -68,7 +68,7 @@ The first chat you open after a tidy shows the silver pill once: **Demesne tidie
 
 ## Settings › Memory
 
-Both halves on one page (pass 291 A), for the project open now. At the top, one row for the last tidy: when it ran and what it did, **What changed** unfolds the changes in place, **Put back** restores the night before. Then About you and This project, newest line first, each with the chat it was learned in and the day. **Change** (on hover) rewrites a line's words, **×** forgets it.
+Both halves on one page, for the project open now. At the top, one row for the last tidy: when it ran and what it did, **What changed** unfolds the changes in place, **Put back** restores the night before. Then About you and This project, newest line first, each with the chat it was learned in and the day. **Change** (on hover) rewrites a line's words, **×** forgets it.
 
 ## Read more
 

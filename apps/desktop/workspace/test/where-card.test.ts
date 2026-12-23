@@ -16,7 +16,6 @@ const view = {
 
 test("three facts and no greeting: machine, branch, model", () => {
   const card = whereCard(view);
-  expect(card.state).toBe("");
   expect(card.rows.match(/class="env-row"/g)?.length).toBe(3);
   expect(card.rows).toContain("This computer");
   expect(card.rows).toContain('class="env-dot on"');
@@ -47,14 +46,13 @@ test("the branch says what's behind, and nothing when in step", () => {
   expect(whereCard({ ...view, branch: undefined }).rows).toContain("Not a git checkout");
 });
 
-test("the daemon only speaks up when it isn't fine", () => {
-  const off = whereCard({ ...view, connection: "offline" });
-  expect(off.state).toBe("off");
-  expect(off.rows).toContain("Daemon is offline");
-  expect(off.rows).toContain('class="env-dot off"');
-  const wait = whereCard({ ...view, connection: "connecting" });
-  expect(wait.state).toBe("wait");
-  expect(wait.rows).toContain("Connecting to the daemon…");
+test("a daemon that is away only puts out its light: the pill in the sidebar says it", () => {
+  expect(whereCard(view).rows).toContain('class="env-dot on" title="Daemon online"');
+  for (const connection of ["offline", "connecting"] as const) {
+    const rows = whereCard({ ...view, connection }).rows;
+    expect(rows).toContain('class="env-dot" title="Daemon away"');
+    expect(rows.replace('env-dot" title="Daemon away', 'env-dot on" title="Daemon online')).toBe(whereCard(view).rows);
+  }
 });
 
 test("a plain chat, a model with no name, and a remote daemon", () => {

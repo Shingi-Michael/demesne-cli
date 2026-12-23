@@ -70,7 +70,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   const chips = page.locator("#conversation .fd-chip");
@@ -109,10 +109,10 @@ try {
   await page.screenshot({ path: join(output, "foundry-kind-react.png") });
   // Save a copy: a page that runs on its own, then its .jsx.
   await app.getByRole("button", { name: "Save copy" }).click();
-  await step(97, async () => /Saved Counter app v1\.html to Downloads/.test((await app.locator(".fd-said").textContent()) ?? ""));
+  await step(97, async () => /Saved Counter app v1\.html to Downloads/.test((await page!.locator("#foundry-line .fl-say").textContent()) ?? ""));
   const copy = readFileSync(join(downloads, "Counter app v1.html"), "utf8");
   assert.ok(!copy.includes('src="foundry://kit/') && copy.includes("createRoot") && copy.length > 500_000, "the copy carries its libraries");
-  await app.getByRole("button", { name: "Also as the .jsx" }).click();
+  await page.locator("#foundry-line").getByRole("button", { name: "Also as the .jsx" }).click();
   await step(101, async () => existsSync(join(downloads, "Counter app v1.jsx")));
   assert.equal(readFileSync(join(downloads, "Counter app v1.jsx"), "utf8"), APP);
   console.log("PASS: a React component with Tailwind, lucide icons and a recharts chart runs from the kit; its copy stands on its own, or is its .jsx.");

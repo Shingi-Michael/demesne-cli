@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="foundry://kit/base.css"><script src="foundry://kit/parts.js"></script>
+<meta name="knob" content="Room | --room | 28 | 72 | px"><meta name="knob" content="Corners | --round | 0 | 28 | px">
+<style>
+:root{--room:52px;--round:18px;--paper:#f5efe6;--ink:#2b1d14;--soft:#7a6656;--clay:#b4532a}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+.site header{display:flex;justify-content:space-between;padding:22px var(--room);font-size:14px;color:var(--soft)}
+.site header b{font:600 21px Georgia,serif;color:var(--ink)}
+.site main{padding:18px var(--room) var(--room)}
+.site h1{font:400 50px/1.05 Georgia,serif;letter-spacing:-.015em;margin:0 0 12px;max-width:13ch;color:var(--ink)}
+.site p{margin:0;color:var(--soft);max-width:40ch}
+.two{min-height:calc(100vh - 150px);display:grid;grid-template-columns:1fr 1.05fr;gap:var(--room);align-items:center}
+.long{display:flex;gap:10px;margin:28px 0 22px}
+.long span{border:1px solid #dcccb8;border-radius:calc(var(--round)*.7);padding:13px 18px;font-weight:600;line-height:1.3}
+.long span small{display:block;font-weight:400;color:var(--soft)}
+.long .on{background:#fffaf3;border-color:var(--clay);box-shadow:inset 0 0 0 1px var(--clay)}
+.go{display:inline-block;background:var(--clay);color:#fff;font-weight:600;border-radius:calc(var(--round)*.7);padding:14px 26px}
+.parcel{position:relative;height:min(68vh,560px);min-height:430px;border-radius:var(--round);background:linear-gradient(160deg,#c9693a,#8a3b22);overflow:hidden}
+.parcel:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 80% 10%,#ffffff2b,transparent 55%)}
+.parcel .card{position:absolute;left:50%;top:50%;width:74%;transform:translate(-50%,-52%) rotate(-3deg);background:#fffdf8;border-radius:6px;padding:34px 32px 26px;box-shadow:0 24px 50px #2b1d1455;font:italic 23px/1.45 Georgia,serif;color:var(--ink)}
+.card small{display:block;margin-top:22px;font:13px system-ui,sans-serif;color:var(--soft)}
+.bags{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:28px 0 20px}
+.bag{height:236px;border-radius:var(--round);padding:20px;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;font-size:14px}
+.bag b{font:400 24px Georgia,serif}
+.bag.on{outline:3px solid var(--clay);outline-offset:4px}
+.line{display:flex;justify-content:space-between;align-items:center;background:#fffaf3;border-radius:var(--round);padding:14px 14px 14px 22px;font:italic 18px Georgia,serif;color:var(--soft)}
+.line .go{font:600 15px system-ui,sans-serif;color:#fff}
+</style></head><body>
+<d-compare recommended="The note first">
+<section data-option="The note first" note="Write the words, and the parcel fills in around them"><div class="site">
+<header><b>Slow Pour</b><span>Gifts</span></header>
+<main class="two"><div><h1>Send someone a slow morning</h1><p>Write a note. We print it on a card and put it on top of the coffee.</p>
+<div class="long"><span>One bag<small>£18</small></span><span class="on">Three months<small>£52</small></span><span>A year<small>£180</small></span></div><span class="go">Choose the coffee</span></div>
+<div class="parcel"><div class="card">Happy new kitchen. The first cup is on me, the second one you owe me.<small>From Sam, with three bags of Red Kettle</small></div></div></main></div></section>
+<section data-option="The coffee first" note="Pick a bag, then add a line"><div class="site">
+<header><b>Slow Pour</b><span>Gifts</span></header>
+<main><h1>Pick a bag to give</h1><p>Three coffees this season, each from one farm.</p>
+<div class="bags"><div class="bag on" style="background:#8a3b22"><b>Red Kettle</b>Plum, cocoa</div><div class="bag" style="background:#55623f"><b>Hillside</b>Pear, honey</div><div class="bag" style="background:#2f4858"><b>Long Night</b>Fig, walnut</div></div>
+<div class="line">Add a line for them<span class="go">Send it</span></div></main></div></section>
+</d-compare></body></html>

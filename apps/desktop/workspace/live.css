@@ -139,6 +139,9 @@
   font-size: 13px;
   line-height: 20px;
   overflow-wrap: anywhere;
+  /* Over Home's sky: the ship does not fly across the buttons. */
+  position: relative;
+  z-index: 2;
 }
 #banner button {
   margin: 4px 0 0 8px;

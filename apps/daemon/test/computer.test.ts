@@ -212,6 +212,18 @@ test("on Windows the tool speaks of a PC, Ctrl and the Start menu", async () => 
   await expect(run(tool, { app: "Locked", action: "look" })).rejects.toThrow("unlock their PC");
 });
 
+test("another build of an app, or its file name, is kept to the same rules", async () => {
+  for (const app of ["chrome.exe", "msedge.exe", "Google Chrome Canary", "Safari Technology Preview", "Firefox Developer Edition", "Brave Browser Beta", "Safari.app"]) expect(`${app}: ${appKind(app)}`).toBe(`${app}: look`);
+  for (const app of ["cmd.exe", "WindowsTerminal.exe", "Visual Studio Code - Insiders", "Visual Studio 2022", "IntelliJ IDEA CE", "Android Studio Preview", "PowerShell 7"]) expect(`${app}: ${appKind(app)}`).toBe(`${app}: click`);
+  for (const app of ["1Password 8", "1Password.exe", "KeePassXC.exe", "Keychain Access.app", "Proton Pass"]) expect(`${app}: ${appKind(app)}`).toBe(`${app}: never`);
+  // Names that only look like a build stay themselves.
+  for (const app of ["Preview", "Numbers", "TextEdit 1.2", "Microsoft Word"]) expect(`${app}: ${appKind(app)}`).toBe(`${app}: full`);
+  // The name the app gives itself counts too, once it was looked at.
+  const mac = fakeMac(), tool = computerTool({ ...mac.driver, call: async (command, signal) => ({ ...await mac.driver.call(command, signal), ...(command.do === "look" ? { app: "Terminal" } : {}) }) }, options);
+  await run(tool, { app: "Konsole", action: "look" });
+  await expect(run(tool, { app: "Konsole", action: "type", text: "rm -rf ~" })).rejects.toThrow("can run commands");
+});
+
 test("Windows apps are sorted like Mac ones", () => {
   expect(appKind("Microsoft Edge")).toBe("look");
   expect(appKind("Windows Terminal")).toBe("click");

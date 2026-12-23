@@ -2413,9 +2413,6 @@ html.mac-chrome #desktop-toolbar #briefing-sheet * { -webkit-app-region: no-drag
 .td-zoom img { display: block; max-width: calc(100vw - 80px); max-height: calc(100vh - 80px); border-radius: 12px; object-fit: contain; }
 .td-flash { animation: td-flash 1.2s ease-out; }
 @keyframes td-flash { 0% { background: color-mix(in srgb, var(--blossom, #f2b6c8) 14%, transparent); } 100% { background: transparent; } }
-.td-top { display: block; }
-.td-top h2 { margin: 0 0 4px; color: var(--t1); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
-.td-top p { margin: 0 0 18px; color: var(--t3); font-size: 13px; }
 .td-day { margin: 22px 0 6px; color: var(--t4); font-size: 11px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; }
 .td-feed { display: flex; flex-direction: column; }
 .td-post { display: flex; flex-direction: column; gap: 8px; padding: 14px 0 16px; box-shadow: inset 0 -1px 0 var(--hair); }
@@ -3265,6 +3262,8 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #browser-split .bs-doing span { overflow: hidden; text-overflow: ellipsis; }
 .desktop #browser-split .bs-doing i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--electric); }
 .desktop #browser-split .bs-doing.ask, .desktop #browser-split .bs-doing.mine { color: var(--warn); }
+/* What you are asked to do comes before the address when there is not room for both. */
+.desktop #browser-split .bs-doing.ask { max-width: calc(100% - 64px); }
 .desktop #browser-split .bs-doing.ask i, .desktop #browser-split .bs-doing.mine i { background: var(--warn); }
 .desktop #browser-split .bs-doing[hidden], .desktop #browser-split .bs-addr:focus-within .bs-doing { display: none; }
 .desktop #browser-split .bs-load { position: absolute; left: 0; right: 0; bottom: -1px; height: 1.5px; overflow: hidden; pointer-events: none; }
@@ -3318,7 +3317,7 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #browser-split .bs-tabs { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
 .desktop #browser-split .bs-tabs[hidden] { display: none; }
 .desktop #browser-split .bs-tab { flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 10px; border-radius: 99px; font-size: 12px; color: var(--t3); }
-.desktop #browser-split .bs-tab.on { background: var(--hair2); color: var(--t1); }
+.desktop #browser-split .bs-tab.on { background: var(--hair2); color: var(--t1); opacity: 1; }
 .desktop #browser-split .bs-tab:not(:disabled):not(.on):hover { background: var(--hair); color: var(--t1); }
 .desktop #browser-split .bs-tab:disabled:not(.on) { cursor: default; }
 .desktop #browser-split .bs-chip { flex: none; display: flex; align-items: center; border-radius: 99px; }
@@ -3338,8 +3337,10 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #browser-split .bs-view { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; outline: none; }
 .desktop #browser-split .bs-page { display: block; width: 100%; height: auto; margin: 0 auto; user-select: none; }
 .desktop #browser-split .bs-page[hidden] { display: none; }
-.desktop #browser-split.yours .bs-view { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
-.desktop #browser-split.yours .bs-view:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
+.desktop #browser-split .bs-view:focus-visible { box-shadow: inset 0 0 0 2px var(--hair2); }
+/* The amber edge says the model waits while the page is yours; once the turn is over nobody waits. */
+.desktop #browser-split.yours:not(.done) .bs-view { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.desktop #browser-split.yours:not(.done) .bs-view:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
 .desktop #browser-split.yours .bs-page { cursor: default; }
 @keyframes bs-arrive { from { opacity: 0; transform: translateX(16px); } }
 @media (prefers-reduced-motion: reduce) { .desktop .live-app.browser-split-on #browser-split:not([hidden]), .desktop #browser-split .bs-ring.on, .desktop #browser-split .bs-load::after { animation: none; } .desktop #browser-split .bs-ring.on { opacity: .8; } }
@@ -3522,11 +3523,10 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .
 /* × only on the open tab and the one under the pointer (a tab you clicked away from keeps focus). */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .bar-tab:not(.on, :hover) .bar-tab-close { opacity: 0; }
 /* Milky Way before the app is up, and when it can't come up: the galaxy alone on the night sky, about
-   where Home's sky will be (the flagship arrives with Home). The theme isn't known yet on these two
-   screens, so an unset data-theme counts as Demesne's own. */
-html:not([data-theme]) body.desktop { --blossom: #d5dbf0; }
-html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
-html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
+   where Home's sky will be (the flagship arrives with Home). They wear Demesne's own
+   light or dark, whichever the app last wore, until its theme is known (frontend.ts). */
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
 /* The browser's home (a new tab, and before the model opens a page): the same sky over the top of the
    page, the logo under it. */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home { position: relative; overflow: hidden; }
@@ -3738,10 +3738,10 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell:not
 .desktop #browser-split .bs-r-page { display: block; width: 100%; height: auto; }
 .desktop #browser-split .bs-r-stage > .bs-r-page + .bs-r-ring { position: absolute; }
 .desktop #browser-split .bs-r-ring { width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid var(--electric); background: color-mix(in srgb, var(--electric) 16%, transparent); pointer-events: none; }
-.desktop #browser-split .bs-r-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 28px); padding: 5px 6px 5px 6px; border-radius: 999px; border: 1px solid var(--hair); background: color-mix(in srgb, var(--ink) 62%, transparent); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
+.desktop #browser-split .bs-r-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 28px); padding: 5px 6px 5px 6px; border-radius: 999px; border: 1px solid var(--hair2); background: color-mix(in srgb, var(--ink) 88%, transparent); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px rgb(0 0 0 / .28); }
 .desktop #browser-split .bs-r-words { display: flex; flex-direction: column; min-width: 0; padding: 0 4px; line-height: 1.25; }
 .desktop #browser-split .bs-r-label { font-size: 12.5px; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
-.desktop #browser-split .bs-r-where { font-size: 11px; color: var(--t3); white-space: nowrap; }
+.desktop #browser-split .bs-r-where { font-size: 11px; color: var(--t2); white-space: nowrap; }
 .desktop #browser-split .bs-r-dots { display: flex; gap: 4px; padding: 0 4px; }
 .desktop #browser-split .bs-r-dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 50%; background: var(--t4); cursor: pointer; }
 .desktop #browser-split .bs-r-dots button.on { background: var(--t1); }

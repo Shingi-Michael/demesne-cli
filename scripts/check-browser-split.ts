@@ -126,7 +126,7 @@ try {
   await win.mouse.move(pic.x + 200, pic.y + 200);
   await win.mouse.wheel(0, 200);
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
-  assert.match(await split.locator(".bs-doing").innerText(), /Yours · the model waits/);
+  assert.equal(await split.locator(".bs-doing").isVisible(), false, "the turn is over, so nobody waits: no words in the bar");
   assert.equal(await split.locator(".bs-url").getAttribute("readonly"), null, "the address is yours to type");
   await split.locator(".bs-url").fill("localhost:" + site.port + "/cart");
   await split.locator(".bs-url").press("Enter");
@@ -151,6 +151,7 @@ try {
   await win.waitForFunction(() => (document.querySelector<HTMLImageElement>("#browser-split .bs-r-page")?.naturalWidth ?? 0) > 300);
   assert.match(await replay.locator(".bs-r-where").innerText(), /^1 of 2/);
   assert.match(await replay.locator(".bs-r-label").innerText(), /admin/i);
+  assert.match(await split.locator(".bs-url").inputValue(), /^localhost:\d+\/admin$/, "the address reads the same as on the live page");
   assert.equal(await split.locator(".bs-r-dots button").count(), 2);
   await win.keyboard.press("ArrowRight");
   assert.match(await replay.locator(".bs-r-where").innerText(), /^2 of 2/);

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FoundryArtifact } from "@demesne/protocol";
-import { foundryPage, openFoot, openHead, savedLine, shelfKey, stageHTML, wipeHTML } from "../foundry-page.ts";
+import { chatOf, foundryPage, openFoot, openHead, pictureURL, savedLine, shelfKey, stageHTML, wipeHTML } from "../foundry-page.ts";
 
 const artifact = (id: string, title: string, kind: FoundryArtifact["kind"] = "html"): FoundryArtifact =>
   ({ id, title, kind, workspace: null, sessionId: "s1", createdAt: "2026-11-07T10:00:00Z", updatedAt: "2026-11-08T10:00:00Z", version: 2, description: "", basedOn: null });
@@ -274,4 +274,30 @@ test("step 8: share asks first, then shows the link to copy, open or take down",
   expect(shared).toContain("me.github.io/demesne-shares/abc/");
   expect(shared).toContain(">Copy link</button>");
   expect(shared).toContain(">Stop sharing</button>");
+});
+
+test("words about a mockup go to the chat that made it, whoever saved the version you look at", () => {
+  const list = [{ id: "a", basedOn: null }, { id: "copy", basedOn: { id: "a", version: 2 } }, { id: "lone", basedOn: null }, { id: "x", basedOn: { id: "y", version: 1 } }, { id: "y", basedOn: { id: "x", version: 1 } }];
+  const saved = (artifactId: string, version: number, sessionId: string | null) => ({ artifactId, version, sessionId, createdAt: today, note: "" });
+  const versions = [saved("a", 1, "s1"), saved("a", 2, "s2"), saved("a", 3, null), saved("copy", 1, null), saved("lone", 1, null), saved("x", 1, null), saved("y", 1, null)];
+  const to = (id: string, version: number, gone: string[] = []) => chatOf(list, versions, id, version, (chat) => !gone.includes(chat));
+  expect(to("a", 1)).toBe("s1");
+  // Its words edited on the page: the version before it has the chat. A new one started from it: that one's.
+  expect(to("a", 3)).toBe("s2");
+  expect(to("copy", 1)).toBe("s2");
+  // A chat that was deleted is passed over; one that never was is nobody's.
+  expect(to("a", 3, ["s2"])).toBe("s1");
+  expect(to("a", 1, ["s1"])).toBe("s2");
+  expect(to("lone", 1)).toBeNull();
+  expect(to("x", 1)).toBeNull();
+  // Reply in chat goes there too.
+  const page = foundryPage({ list: [{ ...artifact("a", "Orders"), version: 3 }], versions: [...versions].reverse(), error: "", chatTitle: (id) => id === "s2" ? "Counter orders" : null, open: { id: "a", at: 3, shown: 3 } });
+  expect(page).toMatch(/class="fd-chat-go" data-action="select-session" data-args="\{&quot;id&quot;:&quot;s2&quot;\}" title="Open “Counter orders”"/);
+});
+
+test("a mockup's picture is the page and nothing else, and a new version keeps the variant you were on", () => {
+  expect(pictureURL("a b", 3)).toBe("foundry://artifact/a%20b?thumb=1&v=3");
+  expect(pictureURL("a", 3, "2026-11-07T10:00:00Z")).toBe(`foundry://artifact/a?thumb=1&v=3&at=${Date.parse("2026-11-07T10:00:00Z")}`);
+  const page = foundryPage({ list: [artifact("a", "Orders")], versions: [{ artifactId: "a", version: 2, createdAt: today, sessionId: "s1", note: "" }], error: "", chatTitle: () => null, want: new Map([["a:2", "Plain list"]]) });
+  expect(page).toContain("&amp;want=Plain%20list");
 });

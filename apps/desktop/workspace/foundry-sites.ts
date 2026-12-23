@@ -3,6 +3,7 @@
 /// "This page wants live data from api.example.com. Allow · Not now".
 /// Allow is kept for that mockup and that site; nothing is drawn inside it.
 import { frameKey } from "./foundry-errors.ts";
+import { frameSrc } from "./foundry-near.ts";
 
 const h = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
@@ -30,7 +31,7 @@ export function watchFoundrySites(root: HTMLElement, allow: (id: string, host: s
   const frames = () => [...root.querySelectorAll<HTMLIFrameElement>("iframe.fd-frame")];
   const idOf = (key: string) => key.slice(0, key.lastIndexOf(":"));
   function paint(key: string, failed = "") {
-    const frame = frames().find((item) => frameKey(item.getAttribute("src") ?? "") === key);
+    const frame = frames().find((item) => frameKey(frameSrc(item)) === key);
     const section = frame?.closest<HTMLElement>(".fd-item");
     if (!section) return;
     let line = section.querySelector<HTMLElement>(":scope > .fd-site");
@@ -56,7 +57,7 @@ export function watchFoundrySites(root: HTMLElement, allow: (id: string, host: s
     const host = readSiteAsk(event.data);
     if (!host || !event.source) return;
     const frame = frames().find((item) => item.contentWindow === event.source);
-    const key = frame ? frameKey(frame.getAttribute("src") ?? "") : null;
+    const key = frame ? frameKey(frameSrc(frame)) : null;
     if (!key) { (event.source as Window).postMessage({ demesne: "site", host, allowed: false }, "*"); return; }
     const ask = asks.get(key);
     // One question at a time per mockup: another site waits for the next ask.

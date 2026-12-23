@@ -1930,6 +1930,11 @@ html[data-theme="demesne-light"] .sidebar-row-actions .sidebar-pr.merged { color
 .fg-card:hover .fg-th { box-shadow: 0 0 0 1px var(--hair2) inset; }
 /* Drawn at four times the card's size, then scaled down: a page sees a desktop-width window. */
 .fg-frame { position: absolute; left: 0; top: 0; width: 400%; height: 400%; border: 0; transform: scale(.25); transform-origin: 0 0; pointer-events: none; background: #fff; }
+/* A phone's page stands in the picture as a phone, and a small part at half its size: neither is stretched over a desktop's width. */
+.fg-th.phone { background: #1d1f23; }
+.fg-th.phone .fg-frame { left: 50%; top: 14px; width: 390px; height: 760px; border-radius: 40px; box-shadow: 0 0 0 9px #0b0b0c; transform: translateX(-50%) scale(.32); transform-origin: 50% 0; }
+.fg-th.part { background: #ecebe7; }
+.fg-th.part .fg-frame { left: 50%; top: 16px; width: 380px; height: 420px; border-radius: 12px; transform: translateX(-50%) scale(.5); transform-origin: 50% 0; }
 .fg-doc.fd-doc { position: absolute; inset: 0; max-width: none; width: 250%; height: 250%; padding: 36px 44px; box-sizing: border-box; box-shadow: none; border-radius: 0; transform: scale(.4); transform-origin: 0 0; overflow: hidden; pointer-events: none; }
 .fg-name { color: var(--t1); font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fg-meta { color: var(--t3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3349,7 +3354,9 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
    as tall as the window; a quiet head line on its name line steps through its
    versions, shows its code, saves a copy and closes it. Greys only. The rest
    of the page stays look-only. */
-#stage:has(> #page[data-kind="foundry"]:not([hidden])) { container-type: inline-size; padding-left: 0; padding-right: 0; }
+/* The room over and under the page is the page's own, not the scroller's: an opened mockup's bar then sticks at the very top, with nothing showing above it. */
+#stage:has(> #page[data-kind="foundry"]:not([hidden])) { container-type: inline-size; padding: 0; }
+#page[data-kind="foundry"] { padding-top: 72px; padding-bottom: 48px; }
 /* Every mockup on the long page runs edge to edge across it, with no box (pass 263 A did it for the opened one;
    Mike, 2026-11-25: no border and no space around a mockup); its words keep a margin. */
 /* The day is a quiet heading in the flow: it no longer sticks over the mockups as a band. */
@@ -3371,7 +3378,7 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .fd-bar-back:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 1px; }
 .fd-bar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); font-size: 13px; font-weight: 500; }
 .fd-ver-pill { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; color: var(--t3); background: var(--tone); box-shadow: inset 0 0 0 1px var(--hair); font-variant-numeric: tabular-nums; transition: background 140ms var(--ease), color 140ms var(--ease); }
-.fd-ver-of { color: var(--t3); opacity: .8; }
+.fd-ver-of { color: var(--t3); opacity: .8; white-space: pre; }
 /* Every generation of the opened mockup, stacked under it newest first at real size (never behind a picker). */
 .fd-gens { margin-top: 28px; }
 .fd-gen { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--hair); }
@@ -3453,6 +3460,13 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .fd-tab:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: -2px; }
 .fd-tab-pick { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
 .fd-tabs + .fd-stage { border-top-left-radius: 0; }
+/* The map of a whole flow, over its stage: its screens by name, and where the one showing leads. */
+.fd-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 10px 0 0; color: var(--t3); font-size: 12.5px; line-height: 19px; }
+.fd-flow-to { opacity: .6; }
+.fd-flow-says { margin-left: auto; padding-left: 14px; }
+.fd-flow-says b { color: var(--t2); font-weight: 500; }
+.fd-bar-mid .fd-flow { flex-wrap: nowrap; margin: 0; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.fd-bar-mid .fd-flow-says { display: none; }
 .fd-walk { max-width: 72ch; margin: 18px 0 0; color: var(--t2); font-size: 13px; line-height: 20px; }
 .fd-walk-v { display: flex; flex-direction: column; gap: 4px; }
 .fd-walk-v[hidden] { display: none; }
@@ -3636,6 +3650,10 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#
 .desktop .fd-chip-thumb { position: relative; width: 144px; height: 90px; overflow: hidden; border-radius: 11px; background: color-mix(in srgb, var(--t1) 6%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--t1) 10%, transparent); color: var(--t2); }
 .desktop .fd-chip-thumb .ico { width: 22px; height: 22px; }
 .desktop .fd-chip-frame { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; background: #fff; transform: scale(.1125); transform-origin: 0 0; pointer-events: none; }
+.desktop .fd-chip-thumb.phone { background: #1d1f23; }
+.desktop .fd-chip-thumb.phone .fd-chip-frame { left: 50%; top: 8px; width: 390px; height: 760px; border-radius: 40px; box-shadow: 0 0 0 9px #0b0b0c; transform: translateX(-50%) scale(.17); transform-origin: 50% 0; }
+.desktop .fd-chip-thumb.part { background: #ecebe7; }
+.desktop .fd-chip-thumb.part .fd-chip-frame { left: 50%; top: 8px; width: 380px; height: 420px; border-radius: 12px; transform: translateX(-50%) scale(.28); transform-origin: 50% 0; }
 .desktop .fd-chip-open { display: flex; align-items: center; gap: 6px; margin-right: 8px; padding: 0; box-shadow: none; color: var(--t2); font-size: 12.5px; }
 .desktop .fd-chip-open .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms var(--ease); }
 .desktop .fd-chip:hover .fd-chip-open { color: var(--t1); }

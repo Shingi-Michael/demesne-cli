@@ -35,6 +35,9 @@ export const FOUNDRY_EXTENSION: Record<FoundryKind, string> = { html: "html", sv
 /// The kinds Demesne draws from content (a deck, a doc, a dashboard).
 export const READY_KIND = new Set<FoundryKind>(["deck", "doc", "dashboard"]);
 export const frameURL = (id: string, version: number) => `foundry://artifact/${encodeURIComponent(id)}?v=${version}`;
+/// A mockup as a small still picture, on a card of the front page or in the chat: only the page itself, none of what
+/// Foundry draws around it (its options as a strip, the map of a flow), no scrollbars, and nothing moving (policy.ts, stillPage).
+export const pictureURL = (id: string, version: number, at?: string) => `foundry://artifact/${encodeURIComponent(id)}?thumb=1&v=${version}${at === undefined ? "" : `&at=${Date.parse(at) || 0}`}`;
 /// On the long page a page shows its options stacked (parts.js reads stack=1),
 /// and loads only when it scrolls near the screen.
 /// `at` is when the version last changed: Foundry's own fixes in the same
@@ -42,8 +45,9 @@ export const frameURL = (id: string, version: number) => `foundry://artifact/${e
 /// `first` marks a version that just came back from notes (pass 233 A): its
 /// frame outlines what changed for a few seconds (electron/foundry-changed.ts).
 /// `edit` (step 3): the page comes with its text editable instead of its demo and notes (foundry-kit/edit.js).
-const frame = (id: string, version: number, title: string, at: string, first = false, edit = false) =>
-  `<iframe class="fd-frame" src="${h(`${frameURL(id, version)}&stack=1&at=${Date.parse(at) || 0}${first ? "&first=1" : ""}${edit ? "&edit=1" : ""}`)}" loading="lazy" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" title="${h(title)}"></iframe>`;
+/// `want`: the variant you were looking at when this version took the last one's place; it opens on that one.
+const frame = (id: string, version: number, title: string, at: string, first = false, edit = false, want = "") =>
+  `<iframe class="fd-frame" src="${h(`${frameURL(id, version)}&stack=1&at=${Date.parse(at) || 0}${first ? "&first=1" : ""}${edit ? "&edit=1" : ""}${want ? `&want=${encodeURIComponent(want)}` : ""}`)}" loading="lazy" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" title="${h(title)}"></iframe>`;
 
 /// The bar a window or a browser surface draws above the page (pass 221 A).
 const CHROME: Partial<Record<string, number>> = { window: 30, browser: 38 };
@@ -54,8 +58,8 @@ const GROW_START = 480;
 /// only to fit), on its backdrop; and, when it has a demo or is a deck, the
 /// quiet line under it that the demo's words appear in. Without a surface it
 /// is the plain stage it always was.
-export function stageHTML(artifact: Pick<FoundryArtifact, "id" | "title" | "kind">, version: Pick<FoundryShelfVersion, "version" | "createdAt" | "stage">, first = false, edit = false, still = edit) {
-  const inner = frame(artifact.id, version.version, `${artifact.title} v${version.version}`, version.createdAt, first, edit);
+export function stageHTML(artifact: Pick<FoundryArtifact, "id" | "title" | "kind">, version: Pick<FoundryShelfVersion, "version" | "createdAt" | "stage">, first = false, edit = false, still = edit, want = "") {
+  const inner = frame(artifact.id, version.version, `${artifact.title} v${version.version}`, version.createdAt, first, edit, want);
   // While you edit it or compare it, nothing plays on it.
   const demo = !still && version.stage?.demo?.length ? version.stage.demo : null, deck = !still && artifact.kind === "deck";
   const plays = `${demo ? ` data-demo="${h(JSON.stringify(demo))}"` : ""}${deck ? " data-deck" : ""}`;
@@ -81,6 +85,8 @@ export interface FoundryView {
   builtIn?: (sessionId: string) => { number: number; createdAt: string } | null;
   /// Versions that just came back from notes (pass 233 A), as shelf keys: each outlines what changed.
   changed?: ReadonlySet<string>;
+  /// The variant a version opens on instead of its pick, by shelf key: the one you were looking at before it came.
+  want?: ReadonlyMap<string, string>;
   /// Pass 262 C: the one mockup you opened, grown to full width where it sits.
   open?: FoundryOpen | null;
   /// Opened from the front page, the long page has `head` (the line back) in place of the title.
@@ -110,8 +116,9 @@ export interface FoundryOpen {
   /// `base` the version they apply to, kept as a new version on Done.
   editing?: { source: string; base: number; changes: number } | null;
   /// Step 4, compare: the version before the one shown lies over it, cut
-  /// by a line you drag, so what changed shows where it changed.
+  /// by a line you drag, so what changed shows where it changed. `variant` is the one you were looking at: both show it.
   compare?: boolean;
+  variant?: string;
 }
 
 /// The version before `shown` among an artifact's versions (oldest first), if any.
@@ -245,6 +252,17 @@ const ASK_SHOWN = 160;
 
 /// One version on the long page: its address, for links from the chat.
 export const shelfKey = (id: string, version: number) => `${id}:${version}`;
+/// The chat words about a version go to: the one that made it. A version you made yourself (its words edited on the
+/// page, a copy started as a new mockup) has none of its own, so it is the chat of the nearest version before it,
+/// then of one after it, then of the mockup it was based on. `there`: whether that chat still exists.
+export function chatOf(list: readonly Pick<FoundryArtifact, "id" | "basedOn">[], versions: readonly FoundryShelfVersion[], id: string, version: number, there: (sessionId: string) => boolean, seen: readonly string[] = []): string | null {
+  const known = versions.filter((item) => item.artifactId === id && item.sessionId && there(item.sessionId));
+  const before = known.filter((item) => item.version <= version).sort((a, b) => b.version - a.version)[0];
+  const near = before ?? known.sort((a, b) => a.version - b.version)[0];
+  if (near) return near.sessionId;
+  const from = list.find((item) => item.id === id)?.basedOn;
+  return from && !seen.includes(from.id) ? chatOf(list, versions, from.id, from.version, there, [...seen, id]) : null;
+}
 const dayKey = (date: string) => { const at = new Date(date); return `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`; };
 const clock = (date: string) => new Date(date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -260,6 +278,11 @@ export function foundryPage(view: FoundryView) {
   if (!shown.length) return title + `<div class="fd-empty">${icon('<path d="M4 15h16l-2 5H6z"/><path d="M8 15V9h8v6M10 9V5h4v4"/>')}<b>Nothing made yet</b><span>Ask for a mockup in any chat. It lands here, and every version is kept.</span></div>`;
   const days = shelfDays(shown);
   const built = builtVersions(shown, view.builtIn);
+  // Where Reply in chat goes: the same chat its notes go to.
+  const replyTo = (id: string, version: number) => {
+    const sessionId = chatOf(list, versions, id, version, (chat) => view.chatTitle(chat) !== null);
+    return { sessionId, chat: sessionId && view.chatTitle(sessionId) };
+  };
   // Pass 208 A: the name, from which chat (a link to it), what it is, and
   // the version's own name; "based on" links to the mockup it came from.
   // `gen`: another generation of the opened mockup, stacked under it at real size.
@@ -277,7 +300,7 @@ export function foundryPage(view: FoundryView) {
       ? `<div class="fd-ln fd-gen-ln"><b>${link("foundry-shown", { version: slot.version }, `v${slot.version}${slot.note ? ` · ${h(slot.note)}` : ""}`, "Show this generation at the top")}</b>`
         + `<span class="fd-ln-r">${h(dayWord(slot.createdAt))} · ${h(when)}</span></div>`
       : open
-      ? openHead(open, allVersions, { title: artifact.title, kind: artifact.kind, built: artifact.built, sessionId: version.sessionId, chat, time: when })
+      ? openHead(open, allVersions, { title: artifact.title, kind: artifact.kind, built: artifact.built, ...replyTo(artifact.id, version.version), time: when })
       : `<div class="fd-ln"><b>${link("foundry-grow", { id: artifact.id, version: slot.version }, h(artifact.title), "Open it here, full width")}</b>`
         + `${chat ? `<span>from ${link("select-session", { id: version.sessionId }, `“${h(chat)}”`, "Open the chat")}</span>` : ""}`
         + `<span class="fd-ln-r">${kindLabel} · ${h(when)}</span></div>`;
@@ -304,12 +327,12 @@ export function foundryPage(view: FoundryView) {
     const before = open?.compare && open.code === undefined && !open.editing ? earlierOf(versionsOf(shown, artifact.id), open.shown) : undefined;
     const beforeSlot = before === undefined ? undefined : shown.find((item) => item.artifactId === artifact.id && item.version === before);
     const body = beforeSlot
-      ? wipeHTML(stageHTML(artifact, beforeSlot, false, false, true), stageHTML(artifact, version, false, false, true), beforeSlot.version, version.version)
+      ? wipeHTML(stageHTML(artifact, beforeSlot, false, false, true, open!.variant), stageHTML(artifact, version, false, false, true, open!.variant), beforeSlot.version, version.version)
       : open && open.code !== undefined
       ? `<pre class="fd-code" tabindex="0" aria-label="${h(`${artifact.title} v${version.version}, its code`)}"><code>${open.code === null ? "Reading…" : h(open.code)}</code></pre>`
       : artifact.kind === "markdown"
       ? `<article class="fd-doc markdown" data-md="${h(key)}" data-at="${h(version.createdAt)}"><p class="cp-empty">Reading…</p></article>`
-      : stageHTML(artifact, version, view.changed?.has(key), !!open?.editing);
+      : stageHTML(artifact, version, view.changed?.has(key), !!open?.editing, !!open?.editing, view.want?.get(key));
     // Pass 233 A: notes are pinned to the newest version only (a correction makes the next one), and their quiet line sits under it.
     // A build's record takes none: what to change goes to the code or the mockup.
     const notes = artifact.version === version.version && NOTE_KINDS.has(artifact.kind) && !artifact.built ? '<p class="fd-notes" aria-live="polite" hidden></p>' : "";

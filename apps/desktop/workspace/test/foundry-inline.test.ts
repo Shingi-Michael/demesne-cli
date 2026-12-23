@@ -64,7 +64,7 @@ test("a build's record is a chip that says how it came out (pass 241 A)", async 
 
 test("pass 280 B: the card's picture is the mockup itself, still and out of reach", () => {
   const html = chipPicture({ id: "garden", version: 3 });
-  expect(html).toContain('src="foundry://artifact/garden?v=3"');
+  expect(html).toContain('src="foundry://artifact/garden?thumb=1&amp;v=3"');
   for (const part of ['loading="lazy"', "inert", 'tabindex="-1"', 'sandbox="allow-scripts"', 'aria-hidden="true"']) expect(html).toContain(part);
   expect(html).not.toContain("allow-same-origin");
 });

@@ -5,13 +5,16 @@
 /// version is always one click away (a quiet "Edited" line was missed).
 import { FOUNDRY_KINDS, type FoundryKind } from "@demesne/protocol";
 import type { ToolEntry, WorkbenchEntry } from "@demesne/workbench/entries.ts";
-import { BUILT_ICON, frameURL, KIND_ICON, KIND_WORD } from "./foundry-page.ts";
+import { loadNear } from "./foundry-near.ts";
+import { BUILT_ICON, KIND_ICON, KIND_WORD, pictureURL } from "./foundry-page.ts";
 
 export interface ChatArtifact { id: string; title: string; kind: FoundryKind; version: number;
   /// Pass 208 A: what it is, the version's name, and whether it is the pick.
   description?: string; note?: string; recommended?: boolean;
   /// Pass 241 A: the record of a build beside its mockup (foundry_built); note is its verdict.
-  built?: true }
+  built?: true;
+  /// What it sits on, when that is narrower than a desktop: its picture is drawn at that width.
+  narrow?: "phone" | "part" }
 
 /** Successful saves and edits are the durable link between a conversation and its chips.
  * Keep the last save of each artifact in a turn; failed or unfinished saves
@@ -29,6 +32,7 @@ export function chatArtifacts(entries: readonly Pick<ToolEntry, "name" | "state"
       saved.set(value.id, { id: value.id, title: value.title, kind: value.kind, version: value.version,
         ...(typeof value.description === "string" && value.description ? { description: value.description } : before?.description ? { description: before.description } : {}),
         ...(typeof value.note === "string" && value.note ? { note: value.note } : before?.note && before.version === value.version ? { note: before.note } : {}),
+        ...(value.surface?.frame === "phone" || value.surface?.frame === "part" ? { narrow: value.surface.frame as "phone" | "part" } : {}),
         ...(value.recommended === true ? { recommended: true } : {}), ...(entry.name === "foundry_built" && value.built === true ? { built: true as const } : {}) });
     } catch { /* Older or failed tool output remains available in the step. */ }
   }
@@ -50,7 +54,7 @@ const ARROW = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="
 const attr = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 /** The mockup itself, at a desktop size, shrunk into the card. */
 export const chipPicture = (artifact: Pick<ChatArtifact, "id" | "version">) =>
-  `<iframe class="fd-chip-frame" src="${attr(frameURL(artifact.id, artifact.version))}" loading="lazy" tabindex="-1" inert aria-hidden="true" sandbox="allow-scripts" referrerpolicy="no-referrer" title=""></iframe>`;
+  `<iframe class="fd-chip-frame" src="${attr(pictureURL(artifact.id, artifact.version))}" loading="lazy" tabindex="-1" inert aria-hidden="true" sandbox="allow-scripts" referrerpolicy="no-referrer" title=""></iframe>`;
 
 /** How long the card's edge light takes for its one lap when a mockup lands. */
 export const CHIP_LAP_MS = 6000;
@@ -76,6 +80,8 @@ function fill(node: HTMLButtonElement, artifact: ChatArtifact) {
   tile.className = "fd-chip-thumb";
   tile.innerHTML = artifact.built || artifact.kind === "markdown" ? artifact.built ? BUILT_ICON : KIND_ICON[artifact.kind] : chipPicture(artifact);
   tile.classList.toggle("pic", !artifact.built && artifact.kind !== "markdown");
+  if (artifact.narrow) tile.classList.add(artifact.narrow);
+  loadNear(tile);
   const text = document.createElement("span"), words = document.createElement("span");
   text.className = "fd-chip-text";
   words.textContent = chipWords(artifact);

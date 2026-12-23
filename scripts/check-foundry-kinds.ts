@@ -97,7 +97,7 @@ try {
 
   // React: it runs, Tailwind styles it, the icons and the chart draw, a click adds an order.
   const app = await openIt("react");
-  assert.match((await app.locator(".fd-ln-r").first().textContent())!, /^App · /);
+  assert.match((await app.locator(".fd-utils-meta").textContent())!, /^App · /);
   await step(85, async () => frameOf("react")!.evaluate(() => !!document.querySelector("#add")).catch(() => false), 15000);
   const looks = await frameOf("react")!.evaluate(() => ({ button: getComputedStyle(document.querySelector("#add")!).backgroundColor, icons: document.querySelectorAll("svg.lucide").length, chart: document.querySelectorAll(".recharts-bar-rectangle").length }));
   assert.match(looks.button, /^oklch\(0\.216 /, "Tailwind's bg-stone-900");
@@ -120,7 +120,7 @@ try {
   // Mermaid: the diagram is drawn.
   const flow = await openIt("diagram");
   await step(107, async () => frameOf("diagram")!.evaluate(() => document.querySelectorAll(".mermaid svg .node").length === 4).catch(() => false), 15000);
-  assert.match((await flow.locator(".fd-ln-r").first().textContent())!, /^Diagram · /);
+  assert.match((await flow.locator(".fd-utils-meta").textContent())!, /^Diagram · /);
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(output, "foundry-kind-mermaid.png") });
   console.log("PASS: a Mermaid diagram is drawn on the Foundry page.");
@@ -128,7 +128,7 @@ try {
   // Code: highlighted, a row a line.
   const code = await openIt("code");
   await step(115, async () => frameOf("code")!.evaluate(() => document.querySelectorAll(".ln").length === 4 && !!document.querySelector(".hljs-keyword")).catch(() => false));
-  assert.match((await code.locator(".fd-ln-r").first().textContent())!, /^Code · /);
+  assert.match((await code.locator(".fd-utils-meta").textContent())!, /^Code · /);
   await page.screenshot({ path: join(output, "foundry-kind-code.png") });
   console.log("PASS: a code file is highlighted with a row per line.");
 

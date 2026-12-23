@@ -10,10 +10,10 @@ import { FOUNDRY_MAX_VARIANTS, isStyleColour } from "@demesne/protocol";
 import { knobValue } from "@demesne/protocol";
 import { cleanKnobs, knobsHTML, knobsSet } from "./foundry-knobs.ts";
 
-const STEADY = 1800, AGAIN = 1400;
+const STEADY = 1800, AGAIN = 1400, SETTLED = 350;
 const h = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
-interface Live { ready: boolean; dirty: boolean; visible: boolean; inside: boolean; lost: boolean; want: boolean; timer: number }
+interface Live { ready: boolean; dirty: boolean; used?: boolean; visible: boolean; inside: boolean; lost: boolean; want: boolean; timer: number }
 
 /// The words under a stage while its demo plays: a tick per beat and what it says.
 export function demoLine(step: number, of: number, say: string) {
@@ -21,6 +21,8 @@ export function demoLine(step: number, of: number, say: string) {
   return `${ticks}<span>${say ? h(say) : `Step ${step + 1} of ${of}`}</span>`;
 }
 export const YOURS = "Yours now. It plays again a moment after you leave.";
+/// Once you pressed something in it, or typed: what you did stays.
+export const USED = "Yours now. It stays as you left it.";
 
 /// How much a surface shrinks to fit the width it has: never larger than real size.
 export function fitScale(available: number, width: number) {
@@ -56,6 +58,25 @@ export function walkSection(walk: Element | null | undefined, name: string | und
     ?? (all.length === 1 ? all[0]! : null);
 }
 
+/// A whole flow's screens, as the page tells them (parts.js, d-flow): their names in order, the one showing, and where its own controls lead.
+export interface StageFlow { screens: string[]; now: number; exits: { says: string; to: string }[] }
+/// A flow told by a page, made safe; null when it is not one.
+export function readFlow(data: Record<string, unknown>): StageFlow | null {
+  const screens = Array.isArray(data.screens) ? data.screens.filter((one): one is string => typeof one === "string" && !!one.trim()).slice(0, 24).map((one) => one.slice(0, 60)) : [];
+  if (screens.length < 2) return null;
+  const now = typeof data.now === "number" && Number.isSafeInteger(data.now) && data.now >= 0 && data.now < screens.length ? data.now : 0;
+  const exits = Array.isArray(data.exits) ? (data.exits as unknown[]).filter((one): one is { says?: unknown; to: string } => !!one && typeof (one as { to?: unknown }).to === "string").slice(0, 4).map((one) => ({ says: typeof one.says === "string" ? one.says.slice(0, 40) : "", to: one.to.slice(0, 60) })) : [];
+  return { screens, now, exits };
+}
+/// The map of a flow, over its stage and never on the mockup (inside a phone it was cut by the phone's corners):
+/// every screen by name, the one showing marked, and where that screen leads. A name goes there.
+export function flowMap(flow: StageFlow) {
+  const leads = flow.exits.length ? `from here: ${flow.exits.map((one) => `${one.says ? `<b>${h(one.says)}</b> ` : ""}→ ${h(one.to)}`).join(" · ")}` : "the end of this flow";
+  return `<nav class="fd-flow" aria-label="Screens of this flow">${flow.screens.map((name, at) =>
+    `${at ? '<span class="fd-flow-to" aria-hidden="true">→</span>' : ""}<button type="button" class="fd-tab${at === flow.now ? " on" : ""}" data-flow="${at}"${at === flow.now ? ' aria-current="step"' : ""}>${h(name)}</button>`).join("")}`
+    + `<span class="fd-flow-says">Screen ${flow.now + 1} of ${flow.screens.length} · ${leads}</span></nav>`;
+}
+
 /// At most this much of a tall page shows in the row of small ones: three quarters of its width.
 const GLANCE_TALL = 0.75;
 /// Pass 246 A, styles at a glance: one row of the same page in each style,
@@ -68,7 +89,7 @@ export function glanceRow(src: string, title: string, options: readonly StageOpt
     + `<figcaption><b>${h(option.name)}</b>${index === rec ? '<span class="fd-rec-pill">recommended</span>' : ""}</figcaption></figure>`).join("")}</div>`;
 }
 
-export function watchFoundryStages(root: HTMLElement): () => void {
+export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showing(key: string): string; stop(): void } {
   const lives = new WeakMap<HTMLElement, Live>();
   const stages = () => [...root.querySelectorAll<HTMLElement>(".fd-stage")];
   const frameOf = (stage: HTMLElement) => stage.querySelector<HTMLIFrameElement>("iframe.fd-frame");
@@ -82,17 +103,21 @@ export function watchFoundryStages(root: HTMLElement): () => void {
   const steps = (stage: HTMLElement) => { try { return stage.dataset.demo ? JSON.parse(stage.dataset.demo) as unknown[] : []; } catch { return []; } };
   const post = (stage: HTMLElement, message: Record<string, unknown>) => { try { frameOf(stage)?.contentWindow?.postMessage({ demesne: "demo", ...message }, "*"); } catch {} };
 
-  function fit(stage: HTMLElement) {
-    if (!stage.classList.contains("fd-s") || stage.classList.contains("fd-fluid")) return;
-    const style = getComputedStyle(stage), pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const bezel = stage.classList.contains("s-phone") ? 24 : 0;
-    stage.style.setProperty("--s", String(fitScale(stage.clientWidth - pad - bezel, Number(stage.dataset.ow) || 0)));
+  /// How far each surface is drawn down to fit. All are measured before any is set: a long page has hundreds.
+  function fit(some: HTMLElement[]) {
+    const sizes = some.filter((stage) => stage.classList.contains("fd-s") && !stage.classList.contains("fd-fluid")).map((stage) => {
+      const style = getComputedStyle(stage), pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const bezel = stage.classList.contains("s-phone") ? 24 : 0;
+      return [stage, String(fitScale(stage.clientWidth - pad - bezel, Number(stage.dataset.ow) || 0))] as const;
+    });
+    for (const [stage, scale] of sizes) if (stage.style.getPropertyValue("--s") !== scale) stage.style.setProperty("--s", scale);
   }
 
   function play(stage: HTMLElement) {
     const state = live(stage);
     if (!plays(stage) || state.lost || state.inside || !state.visible) return;
     const deck = stage.dataset.deck !== undefined && !stage.dataset.demo;
+    if (state.used && !deck) return;
     // A demo changes the page; the next run starts from a fresh one.
     if (state.dirty && !deck) {
       state.ready = false; state.want = true; state.dirty = false;
@@ -105,6 +130,9 @@ export function watchFoundryStages(root: HTMLElement): () => void {
     if (!deck) state.dirty = true;
     post(stage, { action: "play", steps: steps(stage) });
   }
+  /// A demo starts once its stage has settled: while a page grows to its height the stage comes and goes, and a demo
+  /// started then was stopped at once and its page loaded over again.
+  function playSoon(stage: HTMLElement) { const state = live(stage); clearTimeout(state.timer); state.timer = window.setTimeout(() => play(stage), SETTLED); }
   function stop(stage: HTMLElement, said?: string) {
     const state = live(stage);
     clearTimeout(state.timer);
@@ -118,14 +146,14 @@ export function watchFoundryStages(root: HTMLElement): () => void {
     for (const entry of entries) {
       const stage = entry.target as HTMLElement, state = live(stage);
       state.visible = entry.isIntersecting;
-      if (state.visible) play(stage); else stop(stage);
+      if (state.visible) playSoon(stage); else stop(stage);
     }
   }, { threshold: 0.5 });
   const enter = (event: Event) => {
     const stage = event.currentTarget as HTMLElement, state = live(stage);
     state.inside = true;
     if (!plays(stage) || state.lost) return;
-    stop(stage, YOURS);
+    stop(stage, state.used ? USED : YOURS);
     // What you do to the page is yours; the demo starts over on a fresh one.
     state.dirty = stage.dataset.deck === undefined || !!stage.dataset.demo;
   };
@@ -138,8 +166,9 @@ export function watchFoundryStages(root: HTMLElement): () => void {
     clearTimeout(state.timer);
     state.timer = window.setTimeout(() => play(stage), STEADY);
   };
+  const watched = new WeakSet<HTMLElement>();
   function watch(stage: HTMLElement) {
-    fit(stage);
+    watched.add(stage);
     if (!plays(stage)) return;
     seen.observe(stage);
     stage.addEventListener("pointerenter", enter);
@@ -183,7 +212,7 @@ export function watchFoundryStages(root: HTMLElement): () => void {
       after = copy;
       const line = lineOf(stage);
       if (line) { const copied = line.cloneNode(false) as HTMLElement; after.insertAdjacentElement("afterend", copied); after = copied; }
-      watch(copy);
+      watch(copy); fit([copy]);
     });
   }
 
@@ -195,29 +224,58 @@ export function watchFoundryStages(root: HTMLElement): () => void {
     if (!walk) return;
     for (const item of walk.querySelectorAll<HTMLElement>(".fd-walk-v")) item.hidden = item !== section;
   }
+  const picks = new WeakMap<HTMLElement, number>(), overs = new WeakMap<HTMLElement, HTMLElement>();
+  /// The middle of an opened mockup's bar, where its tabs or its flow go.
+  const slotOf = (stage: HTMLElement) => stage.closest(".fd-wipe-before") ? null : stage.closest(".fd-item.fd-open")?.querySelector<HTMLElement>(":scope > .fd-ln .fd-bar-mid") ?? null;
+  /// Puts a line of names over a stage: in the bar of an opened mockup, else straight above it. Told again, it takes the last one's place.
+  function putOver(stage: HTMLElement, html: string, takeSlot = true) {
+    const had = overs.get(stage), slot = takeSlot ? slotOf(stage) : null;
+    if (slot) { had?.remove(); slot.innerHTML = html; overs.set(stage, slot.firstElementChild as HTMLElement); }
+    else if (had?.isConnected && had.nextElementSibling === stage) { had.insertAdjacentHTML("afterend", html); overs.set(stage, had.nextElementSibling as HTMLElement); had.remove(); }
+    else { had?.remove(); stage.insertAdjacentHTML("beforebegin", html); overs.set(stage, stage.previousElementSibling as HTMLElement); }
+    return overs.get(stage)!;
+  }
   function tabbed(stage: HTMLElement, options: StageOption[], shown: number, rec: number) {
-    names.set(stage, options);
-    const slot = stage.closest(".fd-item.fd-open")?.querySelector<HTMLElement>(":scope > .fd-ln .fd-bar-mid") ?? null;
-    let tabs: HTMLElement;
-    if (slot) {
-      slot.innerHTML = variantTabs(options, shown, rec);
-      tabs = slot.firstElementChild as HTMLElement;
-    } else {
-      stage.insertAdjacentHTML("beforebegin", variantTabs(options, shown, rec));
-      tabs = stage.previousElementSibling as HTMLElement;
-    }
+    names.set(stage, options); picks.set(stage, rec);
+    // Compared, the newer version's tabs speak for both.
+    if (stage.closest(".fd-wipe-before")) return;
+    const tabs = putOver(stage, variantTabs(options, shown, rec));
     showWalk(stage, options[shown]?.name);
     tabs.addEventListener("click", (event) => {
       const tab = (event.target as Element).closest<HTMLElement>("[data-variant]");
       const frame = frameOf(stage), index = Number(tab?.dataset.variant);
       if (!tab || !frame || String(index) === stage.dataset.split) return;
+      // Two versions laid over each other show the same variant: the other one goes along, by its name.
+      for (const other of stage.closest(".fd-wipe")?.querySelectorAll<HTMLElement>(".fd-stage") ?? []) if (other !== stage) {
+        const beside = frameOf(other), same = names.get(other)?.findIndex((one) => one.name === options[index]?.name) ?? -1;
+        if (beside && same >= 0) { other.dataset.split = String(same); beside.src = `${(beside.getAttribute("src") ?? "").replace(/&option=\d+|&want=[^&]*/g, "")}&option=${same}`; }
+      }
       stage.dataset.split = String(index);
       for (const item of tabs.querySelectorAll<HTMLElement>("[data-variant]")) { const on = item === tab; item.classList.toggle("on", on); item.setAttribute("aria-selected", String(on)); }
       const state = live(stage);
       state.ready = false; state.dirty = false; state.lost = false;
-      frame.src = `${(frame.getAttribute("src") ?? "").replace(/&option=\d+/, "").replace("&first=1", "")}&option=${index}`;
+      frame.src = `${(frame.getAttribute("src") ?? "").replace(/&option=\d+/, "").replace(/&want=[^&]*/, "").replace("&first=1", "")}&option=${index}`;
       showWalk(stage, options[index]?.name);
     });
+  }
+  /// Piece 2 of pass 274, a whole flow: its page says which screens it has and which one shows; the map of them is over the stage.
+  const flows = new WeakMap<HTMLElement, StageFlow>();
+  function mapped(stage: HTMLElement, flow: StageFlow) {
+    flows.set(stage, flow);
+    // Variants have the bar's middle to themselves: a flow drawn a few ways has its map straight over the stage.
+    // Laid over another version, nothing goes between the two: the newer one's map is in the bar and moves both.
+    const variants = names.has(stage), wipe = stage.closest(".fd-wipe");
+    if (variants ? wipe || slotOf(stage) === null : stage.closest(".fd-wipe-before")) return;
+    const map = variants ? putFlow(stage, flowMap(flow)) : putOver(stage, flowMap(flow));
+    map.addEventListener("click", (event) => {
+      const to = (event.target as Element).closest<HTMLElement>("[data-flow]");
+      if (to) for (const one of wipe?.querySelectorAll<HTMLElement>(".fd-stage") ?? [stage]) try { frameOf(one)?.contentWindow?.postMessage({ demesne: "flow", to: Number(to.dataset.flow) }, "*"); } catch {}
+    });
+  }
+  function putFlow(stage: HTMLElement, html: string) {
+    if (stage.previousElementSibling?.classList.contains("fd-flow")) stage.previousElementSibling.remove();
+    stage.insertAdjacentHTML("beforebegin", html);
+    return stage.previousElementSibling as HTMLElement;
   }
   /// The numbers of the shown variant's parts, for its page to draw where they point.
   function marks(stage: HTMLElement) {
@@ -239,8 +297,14 @@ export function watchFoundryStages(root: HTMLElement): () => void {
   /// Piece 5 of pass 274, knobs: the page named some of its values; over the opened mockup each gets a slider.
   /// A page that loads again (its demo starting over, another tab) is put back on what the sliders say.
   const setKnobs = (stage: HTMLElement, set: Record<string, number>) => { try { frameOf(stage)?.contentWindow?.postMessage({ demesne: "knobs", set }, "*"); } catch {} };
+  const named = new WeakMap<HTMLElement, ReturnType<typeof cleanKnobs>>();
   function knobs(stage: HTMLElement, reported: unknown) {
-    const item = stage.closest<HTMLElement>(".fd-item.fd-open"), list = cleanKnobs(reported);
+    const list = cleanKnobs(reported);
+    named.set(stage, list);
+    slide(stage, list);
+  }
+  function slide(stage: HTMLElement, list: ReturnType<typeof cleanKnobs>) {
+    const item = stage.closest<HTMLElement>(".fd-item.fd-open");
     if (!item || !list.length) return;
     const had = item.querySelector<HTMLElement>(".fd-knobs");
     if (had) { const { set, moved } = knobsSet(had); if (moved) setKnobs(stage, set); return; }
@@ -293,6 +357,7 @@ export function watchFoundryStages(root: HTMLElement): () => void {
       return;
     }
     if (data.demesne === "knobs") { if (data.state === "ready") knobs(stage, data.knobs); return; }
+    if (data.demesne === "flow") { const flow = readFlow(data); if (flow) mapped(stage, flow); return; }
     if (data.demesne === "marks") {
       if (data.state === "ready") marks(stage);
       else if (typeof data.over === "number") {
@@ -301,17 +366,40 @@ export function watchFoundryStages(root: HTMLElement): () => void {
       }
       return;
     }
-    if (data.demesne !== "demo") return;
     const line = lineOf(stage);
-    if (data.state === "ready") { state.ready = true; if (state.want || (state.visible && !state.inside)) play(stage); }
+    if (data.demesne === "note" && data.state === "used" && stage.dataset.demo) { state.used = true; stop(stage, USED); return; }
+    if (data.demesne !== "demo") return;
+    if (data.state === "ready") { state.ready = true; state.used = false; if (state.want || (state.visible && !state.inside)) playSoon(stage); }
     else if (data.state === "step" && line && !state.inside) line.innerHTML = demoLine(Number(data.step) || 0, Math.max(1, Number(data.of) || 1), typeof data.say === "string" ? data.say : "");
     else if (data.state === "done") { clearTimeout(state.timer); state.timer = window.setTimeout(() => play(stage), AGAIN); }
     // A step that finds nothing: the demo stops quietly rather than miming at empty space.
     else if (data.state === "lost") { state.lost = true; if (line) line.innerHTML = ""; }
   };
   window.addEventListener("message", heard);
-  const resized = new ResizeObserver(() => { stages().forEach(fit); glances().forEach(fitGlance); });
+  const resized = new ResizeObserver(() => { fit(stages()); glances().forEach(fitGlance); });
   resized.observe(root);
+  fit(stages());
   stages().forEach(watch);
-  return () => { window.removeEventListener("message", heard); root.removeEventListener("pointerover", lit); root.removeEventListener("pointerout", lit); root.removeEventListener("input", turned); seen.disconnect(); resized.disconnect(); };
+  /// The page was redrawn around its stages (foundry-keep.ts): a new one is watched, and one that was kept
+  /// has its tabs, its walkthrough and its sliders put where its mockup has them now.
+  function redrawn() {
+    fit(stages());
+    for (const stage of stages()) {
+      if (!watched.has(stage)) { watch(stage); continue; }
+      if (stage.closest(".fd-wipe")) continue;
+      const options = names.get(stage), flow = flows.get(stage), list = named.get(stage), shown = Number(stage.dataset.split) || 0;
+      const over = overs.get(stage), slot = slotOf(stage), placed = over?.isConnected && (slot ? slot.contains(over) : over.nextElementSibling === stage);
+      if (options) { if (!placed) tabbed(stage, options, shown, picks.get(stage) ?? -1); else showWalk(stage, options[shown]?.name); }
+      if (flow && (!placed || options)) mapped(stage, flow);
+      // Sliders belong to the opened mockup: closed, its page goes back to what it was drawn with.
+      if (list?.length) { if (stage.closest(".fd-open")) slide(stage, list); else setKnobs(stage, Object.fromEntries(list.map((one) => [one.name, one.value]))); }
+    }
+    glances().forEach(fitGlance);
+  }
+  /// The variant a mockup shows, by its name ("" when it has only the one).
+  function showing(key: string) {
+    const stage = root.querySelector<HTMLElement>(`.fd-item[data-fd="${CSS.escape(key)}"] > .fd-stage`);
+    return stage ? names.get(stage)?.[Number(stage.dataset.split) || 0]?.name ?? "" : "";
+  }
+  return { redrawn, showing, stop() { window.removeEventListener("message", heard); root.removeEventListener("pointerover", lit); root.removeEventListener("pointerout", lit); root.removeEventListener("input", turned); seen.disconnect(); resized.disconnect(); } };
 }

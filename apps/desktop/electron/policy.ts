@@ -158,6 +158,11 @@ export function withRemember(html: string, runtime: string, page?: { id: string;
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   return doctype ? `${doctype[0]}${script}${html.slice(doctype[0].length)}` : `${script}${html}`;
 }
+/** A page as the small still picture of itself on a card (?thumb=1): no scrollbars, its motion at its end,
+ * and a diagram as large as the picture. */
+export function stillPage(html: string, kind: string) {
+  return `${html}<style>*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important}*,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important;caret-color:transparent!important}${kind === "mermaid" ? ".mermaid svg{width:100%!important;max-width:none!important;max-height:calc(100vh - 64px)}" : ""}</style>`;
+}
 /** Pass 262 C: a page as it leaves Demesne (Save a copy). The kit it leans
  * on is inlined so the file stands on its own; a page that remembers keeps
  * its saves in the browser once it is a file. Fonts fall back to the system's. */
@@ -231,7 +236,7 @@ export function assetPath(root: string, value: string) {
 }
 /// Requests that carry a picture (base64) get room for one; the page fits
 /// big pictures first (fit-image.ts), so this is a backstop.
-export const PICTURE_REQUESTS = new Set(["attach", "socials-share", "image-convert"]);
+export const PICTURE_REQUESTS = new Set(["attach", "socials-share", "image-convert", "foundry-send"]);
 export const PICTURE_REQUEST_BYTES = 32 * 1024 * 1024;
 export function validateRequest(method: unknown, args: unknown): asserts method is string {
   if (typeof method !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(method) || !args || typeof args !== "object" || Array.isArray(args)) throw new Error("Invalid desktop request");

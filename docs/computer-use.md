@@ -33,7 +33,7 @@ The same tool, the same asks and the same commands work on a Windows PC. A small
 ## Safety
 
 - **It asks before using each app**, the same way opening an app does. Always remembers that one app (`computer:textedit` in `[permissions] allow`).
-- **Some apps get less.** Browsers are look only, because the model has its own browser for web work. Terminals and code editors are look, click and scroll only, because Demesne already has a shell and file tools. Finder, System Settings, Script Editor, Automator and Shortcuts carry a warning on the ask.
+- **Some apps get less.** Browsers are look only, because the model has its own browser for web work. Terminals and code editors are look, click and scroll only, because Demesne already has a shell and file tools. Finder, System Settings, Script Editor, Automator and Shortcuts carry a warning on the ask. Another build of an app, or its file name (Google Chrome Canary, `cmd.exe`, 1Password 8), is kept to the same rules as the app itself, and so is an app that turns out to be called something else once it was looked at.
 - **Never touched:** password managers, Keychain Access, sign-in and admin prompts, and Demesne itself.
 - **Points are checked.** From behind, a point must be inside the app's window. In front, a click or drag that would land on another app's window is refused.
 - **One chat at a time** holds the computer. It is only offered in a chat you're in, never in a routine or Auto.

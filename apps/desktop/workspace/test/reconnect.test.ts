@@ -130,4 +130,65 @@ describe("WorkspaceHost reconnect", () => {
     expect(existsSync(join(settings.dataDirectory, "daemon.log"))).toBe(false);
     host.dispose();
   });
+
+  /// A daemon that can be stopped and started, as the window sees it.
+  const stoppable = () => {
+    let up = true, submitted: string[] = [];
+    const ask = <T,>(answer: () => T) => async () => { if (!up) throw Object.assign(new TypeError("ECONNREFUSED: Unable to connect."), { code: "ECONNREFUSED" }); return answer(); };
+    const session = { id: "s1", workspace: null, turns: [], title: "Chat", updatedAt: "2026-12-23T00:00:00.000Z" };
+    const client = {
+      server: "http://127.0.0.1:7337",
+      health: ask(() => ({ model: "fake-model", provider: "fake", contextCapacity: 8000 })),
+      themes: ask(() => ({ version: 1, selected: { name: "demesne-dark", roles: {} }, custom: [], installed: [], system: { enabled: false, path: "" } })),
+      listModels: ask(() => []),
+      listSessions: ask(() => [session]),
+      updateSession: ask(() => ({ session })),
+      getSessionState: ask(() => ({ session, events: [], pendingPermissions: [], userQuestions: [], checkpoints: [] })),
+      submitTurn: async (_id: string, turn: { content: string }) => { await ask(() => null)(); submitted.push(turn.content); return { turn: { id: `t${submitted.length}`, status: "running", content: turn.content, createdAt: "2026-12-23T00:00:00.000Z" } }; },
+      events: async function* () {}, streamEvents: async function* () {},
+    } as unknown as DemesneClient;
+    return { client, submitted, stop: () => { up = false; }, start: () => { up = true; } };
+  };
+  const hostFor = async (client: DemesneClient) => {
+    const home = mkdtempSync(join(tmpdir(), "demesne-lost-"));
+    mkdirSync(join(home, ".demesne"));
+    writeFileSync(join(home, ".demesne", "config.toml"), '[daemon]\nauto_start = "never"\n');
+    const host = new WorkspaceHost({ client, settings: loadCliSettings({ home, env: {}, workspaceRoot: home, includeProject: false }), workspace: home, home: "plain", changed: () => {} });
+    await host.connect();
+    expect(host.connection).toBe("online");
+    return host;
+  };
+
+  test("a daemon that stops while the window is open is noticed, and the window is back when it is", async () => {
+    const daemon = stoppable(), host = await hostFor(daemon.client);
+    host.queue = "and then the next thing";
+    const until = async (met: () => boolean) => { for (const end = Date.now() + 8000; !met() && Date.now() < end;) await Bun.sleep(50); };
+    daemon.stop();
+    await until(() => host.connection === "offline");
+    expect(host.connection).toBe("offline");
+    expect(host.error).toContain("Can’t reach Demesne’s daemon at 127.0.0.1:7337");
+    daemon.start();
+    await until(() => host.connection === "online");
+    expect(host.connection).toBe("online");
+    expect(host.error).toBeNull();
+    // What waited behind the turn that was cut off is back in the composer, not lost.
+    expect(host.draft).toBe("and then the next thing");
+    host.dispose();
+  }, 20_000);
+
+  test("a message sent to a daemon that just stopped goes once it is back, and says so plainly when it is not", async () => {
+    const daemon = stoppable(), host = await hostFor(daemon.client);
+    daemon.stop();
+    await expect(host.handle("submit", { text: "hello", sessionId: "s1" })).rejects.toThrow("can’t reach its daemon");
+    expect(daemon.submitted).toEqual([]);
+    daemon.start();
+    await host.connect();
+    // Gone for the first request only: the message still arrives, once.
+    const health = daemon.client.health;
+    daemon.stop();
+    daemon.client.health = async () => { daemon.start(); return health.call(daemon.client); };
+    await host.handle("submit", { text: "hello again", sessionId: "s1" });
+    expect(daemon.submitted).toEqual(["hello again"]);
+    host.dispose();
+  });
 });

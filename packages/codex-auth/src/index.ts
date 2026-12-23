@@ -138,7 +138,7 @@ export class CodexAuth {
   async accessToken(signal?: AbortSignal): Promise<string> {
     return this.locked(async () => {
       const vault = this.read(), tokens = vault.tokens;
-      if (!tokens) throw new CodexAuthError("Codex is signed out. Sign in under Settings › Providers.", "signed_out");
+      if (!tokens) throw new CodexAuthError("Codex is signed out. Sign in under Settings › Models and agents.", "signed_out");
       if (tokens.expiresAt > Date.now() + 60_000) return tokens.accessToken;
       try {
         const token = await this.token({ grant_type: "refresh_token", client_id: CODEX_CLIENT_ID, refresh_token: tokens.refreshToken, scope: "openid profile email" }, signal);
@@ -156,7 +156,7 @@ export class CodexAuth {
   /// The account the backend bills, for the request header.
   async accountId(): Promise<string> {
     const tokens = this.read().tokens;
-    if (!tokens) throw new CodexAuthError("Codex is signed out. Sign in under Settings › Providers.", "signed_out");
+    if (!tokens) throw new CodexAuthError("Codex is signed out. Sign in under Settings › Models and agents.", "signed_out");
     return tokens.accountId;
   }
   /// Forgets the tokens. Codex's issuer offers no revocation for this client,

@@ -192,7 +192,7 @@ function memoryWhere(args: Record<string, unknown>): { session: string } | { roo
 export class WorkspaceHost {
   settings: CliSettings;
   setup: WorkspaceSetup | null = null;
-  /// Settings › Providers: each provider's sign-in state, and the one being
+  /// Settings › Models and agents: each provider's sign-in state, and the one being
   /// signed in while its browser flow is open.
   providers: { items: ProviderEntry[]; signingIn: string | null; message: string | null; loading: boolean } = { items: [], signingIn: null, message: null, loading: false };
   private providerAccounts: NonNullable<WorkspaceHostOptions["providerAccounts"]> | null = null;
@@ -2318,7 +2318,7 @@ export class WorkspaceHost {
       this.reloadSettings();
       return this.settingsInfo();
     }
-    // Settings › Agents (pass 206 A): the one switch, or one agent's place.
+    // Settings › Models and agents (pass 206 A): the one switch, or one agent's place.
     if (method === "agent-choice") {
       const mode = args.mode;
       if (mode !== undefined && mode !== "every" && mode !== "some" && mode !== "off") throw new Error("Invalid value");
@@ -2332,7 +2332,7 @@ export class WorkspaceHost {
       void this.refreshAgents();
       return this.settingsInfo();
     }
-    // Settings › Agents › Models: the model (and Codex thinking level) an agent works on.
+    // Settings › Models and agents: the model (and Codex thinking level) an agent works on.
     if (method === "agent-model") {
       await this.client.setAgentModel(string(args.agent, "agent", 40), args.model ? string(args.model, "model", 80) : null, args.effort ? string(args.effort, "thinking level", 10) : null);
       return this.settingsInfo();

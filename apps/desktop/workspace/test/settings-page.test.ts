@@ -176,10 +176,15 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
   expect(found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
   expect(settingsSearch(view({ query: "add api key", providers })).found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
   const accounts = settingsPage(view({ section: "providers", providers }));
-  expect(accounts.indexOf("<span>API keys</span>")).toBeGreaterThan(-1);
-  expect(accounts.indexOf("<span>API keys</span>")).toBeLessThan(accounts.indexOf("<span>Sign in with your browser</span>"));
-  expect(accounts.match(/>Add API key<\/button>/g)).toHaveLength(3);
-  expect(settingsPage(view({ section: "providers", fold: "compatible:new:compatible", providers }))).toContain('data-compatible-provider="new:compatible"');
+  // Sign-ins first; the three kinds of key wait behind one row.
+  expect(accounts).toContain("An API key");
+  expect(accounts.indexOf("OpenRouter")).toBeLessThan(accounts.indexOf("An API key"));
+  expect(accounts).not.toContain(">Add API key</button>");
+  expect(settingsPage(view({ section: "providers", fold: "add-key", providers })).match(/>Add API key<\/button>/g)).toHaveLength(3);
+  // The form for one of them keeps the row open around it.
+  const adding = settingsPage(view({ section: "providers", fold: "compatible:new:compatible", providers }));
+  expect(adding).toContain('data-compatible-provider="new:compatible"');
+  expect(adding.match(/>Add API key<\/button>/g)).toHaveLength(3);
   const html = settingsPage(view({ query: "api key", providers }));
   expect(html).toContain("3 settings match");
   expect(html).toContain("Get a key ↗");
@@ -311,16 +316,17 @@ test("Google API key setup stays separate from browser sign-in and never interpo
   expect(html).not.toContain('data-action="provider-signin"');
   expect(html).not.toContain('type="password"'); // mounted stable DOM, never cached in page HTML
   expect(html).toContain("aistudio.google.com/apikey");
-  expect(html).toContain("does not revoke");
   const connected = settingsPage(view({ section: "providers", providers: { items: [{ key: "google", label: "Google AI Studio", kind: "google", status: "signed-in", detail: "API key saved locally" }], signingIn: null, message: null } }));
   expect(connected).toContain(">Manage API key</button>");
   expect(connected).toContain('data-action="google-ai-disconnect"');
   expect(connected).toContain("Remove saved key");
+  expect(connected).toContain("does not revoke");
+  expect(connected).toContain("<span>Ready</span>");
 });
 test("Agents › Side work keeps where subagents run, without How often", () => {
   const page = settingsPage(view({ section: "agents" }));
   expect(page).toContain("Side work");
-  expect(page).toContain("Subagents run on");
+  expect(page).toContain("Helpers run on");
   expect(page).not.toContain("How often");
 });
 
@@ -332,8 +338,9 @@ test("Settings › Agents: one switch, then each agent everywhere, some projects
   ] };
   const html = settingsPage(view({ section: "agents", info: { ...info, trusted: ["/Users/mike/projects/demesne-cli", "/Users/mike/projects/acme-web"], agents } }));
   expect(html).toContain('<h1 class="cp-title">Models and agents</h1>');
-  expect(html).toContain("On: Claude Code, Codex and Gemini were found on this computer");
-  expect(html).toContain("In every project");
+  expect(html).toContain("<span>Ready</span>");
+  expect(html.match(/>Everywhere<\/button>/g)).toHaveLength(3);
+  expect(html.match(/class="st-ok"/g)).toHaveLength(2);
   expect(html).toContain("In demesne-cli");
   expect(html).toContain("Off everywhere");
   // Some projects unfolds the projects to tick; ticking acme-web adds it.
@@ -342,7 +349,10 @@ test("Settings › Agents: one switch, then each agent everywhere, some projects
   const off = settingsPage(view({ section: "agents", info: { ...info, agents: { ...agents, off: true } } }));
   expect(off).toContain("Off: no agent chats, side work, hand-offs or Today posts");
   expect(off).not.toContain("Some projects");
-  expect(settingsPage(view({ section: "agents", info: { ...info, agents: { off: false, agents: [] } } }))).toContain("No agent tools found");
+  // With none here, it says where to get them.
+  const none = settingsPage(view({ section: "agents", info: { ...info, agents: { off: false, agents: [] } } }));
+  expect(none).toContain("<span>Connect one to start</span>");
+  expect(none.match(/Get it ↗/g)).toHaveLength(3);
 });
 const h = (text: string) => text.replace(/"/g, "&quot;");
 
@@ -355,7 +365,6 @@ test("Settings › Agents › Models: each agent's model, and Codex's thinking, 
     { id: "gemini", name: "Gemini", mode: "off" as const, projects: [], runs: { ...claude, label: "Gemini" } },
   ] };
   const shut = settingsPage(view({ section: "agents", info: { ...info, agents } }));
-  expect(shut).toContain("Models");
   expect(shut).toContain("Sonnet, from your Claude Code settings");
   expect(shut).toContain("Your pick, on your Codex plan");
   expect(shut).toContain(h('{"fold":"agent-model:codex"}'));

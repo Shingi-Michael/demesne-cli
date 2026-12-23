@@ -805,7 +805,7 @@ export function createDaemonApp(options: {
     // A Claude Code or Antigravity model from the picker (pass 281) runs that tool.
     const harness = agentCli.harnessInference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
     if (harness) {
-      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Agents, or pick another model.`);
+      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Models and agents, or pick another model.`);
       return harness;
     }
     // One of OpenCode's models runs OpenCode.
@@ -1466,7 +1466,7 @@ export function createDaemonApp(options: {
         let root: string;
         try { root = canonicalWorkspace(body.workspacePath); } catch (error) { return apiError("invalid_workspace", error instanceof Error ? error.message : "Invalid workspace", 400); }
         if (!workspaceTrust.isTrusted(root)) return apiError("workspace_untrusted", `Do you trust the files in ${root}?`, 403);
-        if (!agentChoice.allows(agent.id, root)) return apiError("agent_off", `${agent.name} is off in this project. Turn it on in Settings › Agents`, 403);
+        if (!agentChoice.allows(agent.id, root)) return apiError("agent_off", `${agent.name} is off in this project. Turn it on in Settings › Models and agents`, 403);
         let session = store.listSessions(500).find((item) => item.workspace?.root === root && item.preferredModel === agent.model) ?? null;
         if (!session) {
           session = store.createSession(agent.name, root).session;
@@ -1598,7 +1598,7 @@ export function createDaemonApp(options: {
         // A Claude Code or Antigravity model runs in its chat (inferenceIn): the
         // providers' own selection stays as it is.
         if (harnessOf(modelName)) {
-          if (!(await agentCli.harnessModelsSoon()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
+          if (!await agentCli.runsHarnessModel(modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
           return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (opencodeOf(modelName)) {

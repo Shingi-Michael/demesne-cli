@@ -30,7 +30,7 @@ test("pass 281: a chat on a Claude Code model runs Claude Code, and the provider
     : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json()) as T;
 
   const { models } = await call<{ models: { id: string; provider: string }[] }>("/v1/models");
-  expect(models.map((model) => model.id)).toEqual(["codex/gpt-6.2-sol", "claude-code/claude-fable-5-2", "claude-code/claude-opus-5-5", "claude-code/claude-sonnet-5-5", "claude-code/claude-haiku-5-5"]);
+  expect(models.map((model) => model.id)).toEqual(["codex/gpt-6.2-sol", "claude-code/claude-fable-5-2", "claude-code/claude-opus-5-6", "claude-code/claude-sonnet-5-6", "claude-code/claude-haiku-5-5"]);
   expect(await call("/v1/model", { model: "claude-code/claude-opus-5-5", reasoning: "high" })).toMatchObject({ status: "ok", model: "claude-code/claude-opus-5-5" });
   expect(await call<{ error?: unknown }>("/v1/model", { model: "antigravity/gemini-4-argon" })).toHaveProperty("error");
 

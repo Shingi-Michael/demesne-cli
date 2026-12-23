@@ -34,11 +34,16 @@ test("the picker lists the models of the tools installed and allowed", async () 
   try {
     const both = new AgentCli(directory, { which: (c) => c === "claude" || c === "agy" ? `/bin/${c}` : null, home: directory, agyModels: () => agyList });
     const rows = await both.harnessModelsSoon();
-    expect(rows.map((row) => row.id)).toEqual(["claude-code/claude-fable-5-2", "claude-code/claude-opus-5-5", "claude-code/claude-sonnet-5-5", "claude-code/claude-haiku-5-5", "antigravity/gemini-4-argon", "antigravity/gemini-3.5-flash-lite"]);
-    expect(rows[1]).toMatchObject({ displayName: "Claude Opus 5.5", provider: "Claude Code", reasoningLevels: ["low", "medium", "high", "xhigh", "max"], defaultReasoningLevel: "medium" });
+    expect(rows.map((row) => row.id)).toEqual(["claude-code/claude-fable-5-2", "claude-code/claude-opus-5-6", "claude-code/claude-sonnet-5-6", "claude-code/claude-haiku-5-5", "antigravity/gemini-4-argon", "antigravity/gemini-3.5-flash-lite"]);
+    expect(rows[1]).toMatchObject({ displayName: "Claude Opus 5.6", provider: "Claude Code", reasoningLevels: ["low", "medium", "high", "xhigh", "max"], defaultReasoningLevel: "medium" });
     expect(rows[4]).toMatchObject({ displayName: "Gemini 4 Argon", provider: "Antigravity", reasoningLevels: ["low", "high"], defaultReasoningLevel: "high" });
     expect(await both.harnessModelsSoon((id) => id !== "gemini")).toHaveLength(4);
-    expect(await new AgentCli(directory, { which: () => null, home: directory }).harnessModelsSoon()).toEqual([]);
+    const none = new AgentCli(directory, { which: () => null, home: directory });
+    expect(await none.harnessModelsSoon()).toEqual([]);
+    // A chat started on a model that has since left the list still runs on it.
+    expect(await both.runsHarnessModel("claude-code/claude-opus-5-5")).toBe(true);
+    expect(await both.runsHarnessModel("antigravity/gemini-2-gone")).toBe(false);
+    expect(await none.runsHarnessModel("claude-code/claude-opus-5-6")).toBe(false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

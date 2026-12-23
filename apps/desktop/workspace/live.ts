@@ -5574,6 +5574,8 @@ async function readFoundryAsk(again = false) {
   } catch { /* The daemon is away for a moment: read again at the next change. */ }
   finally { foundryAskReading = false; }
 }
+/// A command or a file the line can show whole: allowed there only when all of it can be read there.
+const lineFits = (what: string) => what.length <= 200 && !/[\r\n]/.test(what);
 /// What the chat that draws the opened mockup waits on you for, and how it is answered from here.
 function foundryAsk(id: string): (LineAsk & { answer?(words: string, picked: boolean): Promise<unknown>; dismiss?(): Promise<unknown>; decide?(allow: boolean): Promise<unknown> }) | null {
   for (const session of new Set([...foundryOut.flatMap((item) => item.id === id && item.session && item.state === "working" ? [item.session] : []), ...foundryLanded.flatMap((item) => item.id === id ? [item.session] : [])])) {
@@ -5583,10 +5585,12 @@ function foundryAsk(id: string): (LineAsk & { answer?(words: string, picked: boo
       const input = approval.input as { argv?: unknown; command?: unknown; path?: unknown }, runs = approval.name === "run_command";
       const what = runs ? Array.isArray(input.argv) ? input.argv.join(" ") : String(input.command ?? "") : String(input.path ?? "");
       // Another agent changed the same file, or more than the line can show: the chat has the whole of it.
-      return { kind: "yes", wants: `Wants to ${runs ? "run" : approval.name.replace(/_/g, " ")}`, what: what.slice(0, 300), whole: !approval.overlap && what.length <= 300, decide: (allow) => api("permission", { id: approval.id, decision: allow ? "allow_once" : "deny" }) };
+      return { kind: "yes", wants: `Wants to ${runs ? "run" : approval.name.replace(/_/g, " ")}`, what: what.slice(0, 200), whole: !approval.overlap && lineFits(what), decide: (allow) => api("permission", { id: approval.id, decision: allow ? "allow_once" : "deny" }) };
     }
     const ask = state?.sessions.find((item) => item.id === session)?.ask;
-    if (ask?.kind === "permission") return { kind: "yes", wants: `Wants to ${ask.verb}`, what: ask.target, whole: !ask.target.endsWith("…"), decide: (allow) => api("away-permission", { session, id: ask.id, decision: allow ? "allow_once" : "deny" }) };
+    if (ask?.kind !== "permission") continue;
+    const all = ask.command === undefined ? ask.target : Array.isArray(ask.command) ? ask.command.join(" ") : ask.command;
+    return { kind: "yes", wants: `Wants to ${ask.verb}`, what: all.slice(0, 200), whole: !ask.cut && lineFits(all) && !(ask.command === undefined && ask.target.endsWith("…")), decide: (allow) => api("away-permission", { session, id: ask.id, decision: allow ? "allow_once" : "deny" }) };
   }
   const asked = foundryAsked?.id === id ? foundryAsked : null, ask = asked?.ask;
   if (!asked || !ask) return null;

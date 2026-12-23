@@ -1284,6 +1284,9 @@ export function createDaemonApp(options: {
         return json(store.permissionAsks(url.searchParams.get("workspace") ?? "") satisfies PermissionAsksResponse);
       }
       // Your plan's usage windows (ChatGPT), for the word under the composer.
+      if (request.method === "GET" && url.pathname === "/v1/search") {
+        return json({ hits: store.searchMessages((url.searchParams.get("query") ?? "").slice(0, 200)) });
+      }
       if (request.method === "GET" && url.pathname === "/v1/limits") {
         return json({ limits: processor.planLimits?.() ?? [] } satisfies PlanLimitsResponse);
       }

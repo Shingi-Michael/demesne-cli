@@ -4,6 +4,10 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ## [Unreleased]
 
+### Added
+
+- **What's new**: after an update the line above your name says so, and opens a page of every change you can see, newest first. **Open** goes to it, **Try it** starts a chat with the words ready, and **Read ↗** opens an article on the idea. A dot marks what you haven't opened yet. It is also in **Settings › General › Updates**.
+
 ### Changed
 
 - **Scheduled** shows what came back: each routine has its last answer in a line and when it runs next, with what waits on you first. A row opens in place to rewrite it, see its last runs, run it now, turn it off or delete it (with Undo). Routines can also run every few hours, more than once a day, once a month, or just once, and the sentence is read back to you as you write it.

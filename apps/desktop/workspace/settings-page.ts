@@ -172,7 +172,7 @@ export interface SettingsView {
   error: string;
   /// The row whose words are unfolded, like "theme" or "subagent".
   fold: string;
-  general: { openOn: "home" | "last"; awake: boolean; updates?: { on: boolean; line: string; check: { title: string; line: string; tone: "" | "bad"; can: boolean; restart?: true } } };
+  general: { openOn: "home" | "last"; awake: boolean; updates?: { on: boolean; line: string; check: { title: string; line: string; tone: "" | "bad"; can: boolean; restart?: true } }; news?: number };
   notify: Record<NotifyKind, boolean>;
   appearance: { theme: string; themes: SettingsTheme[]; canUndo: boolean; zoom: number | null; glass: number; ink: Ink; homeSky: HomeSky; activityBorder: boolean; systemSource?: {enabled:boolean;path:string;error?:string} | null };
   archived: ChatsPageChat[] | null;
@@ -355,9 +355,12 @@ function pages(view: SettingsView): Page[] {
     { name: "While it works", rows: [
       ...(view.desktop ? [{ title: "Keep this computer awake while something runs", line: "A chat's turn or a check; the display may still sleep", control: toggle(view.general.awake, "settings-local", { key: "awake", value: !view.general.awake }, "Keep this computer awake"), keywords: "sleep awake power battery" }] : []),
     ], hint: "Closing the window leaves the daemon running, so routines and mail carry on." },
-    ...(view.general.updates ? [{ name: "Updates", rows: [
+    ...(view.general.updates || view.general.news !== undefined ? [{ name: "Updates", rows: [
+      ...(view.general.updates ? [
       { title: "Update Demesne by itself", line: view.general.updates.line, control: toggle(view.general.updates.on, "settings-local", { key: "updates", value: !view.general.updates.on }, "Update Demesne by itself"), keywords: "update upgrade version release download restart" },
       { title: view.general.updates.check.title, line: view.general.updates.check.line, tone: view.general.updates.check.tone, control: view.general.updates.check.restart ? link("update-restart", "Restart") : view.general.updates.check.can ? link("update-check", "Check now") : "", keywords: "update check now version newest latest" },
+      ] : []),
+      ...(view.general.news === undefined ? [] : [{ title: "What's new", line: view.general.news ? `${view.general.news} ${view.general.news === 1 ? "thing" : "things"} you haven't opened yet` : "Every change you can see, newest first", control: link("page-open", "Show", { page: "news" }), keywords: "whats new changes changelog release notes features" }]),
     ] }] : []),
   ] });
   out.push({ id: "notifications", title: "Notifications", sub: view.desktop ? "System notifications on Linux, macOS and Windows while the app is out of focus. Each kind has its own switch." : "Banners come from the desktop app.", groups: [

@@ -105,6 +105,9 @@ import { personalFilesTool } from "./personal-files.ts";
 import { PersonalIndex, searchPersonalFilesTool } from "./personal-index.ts";
 import { notifyPhoneTool, routineMessage, type Phone } from "./notify-phone.ts";
 import { MESSAGE_THREAD_TOOL, START_THREADS_TOOL, messageThreadTool, startThreadsTool } from "./threads.ts";
+/// The most of one step's result the chat asks for: past any tool's own limit
+/// but a server's (MCP) or a sub-agent's longest.
+const STEP_RESULT_CHARS = 400_000;
 /// What a thread never sees: Heartbeat, and starting threads of its own.
 const THREAD_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["heartbeat", START_THREADS_TOOL, MESSAGE_THREAD_TOOL]);
 import { modelScoreboard } from "./model-scoreboard.ts";
@@ -2346,6 +2349,12 @@ export function createDaemonApp(options: {
           return apiError("invalid_state", "Permission is no longer pending", 409);
         }
         return json({ permissionId: path[2], decision: body.decision }, 202);
+      }
+
+      // What a finished step gave back, when it is opened in the chat (pass 297 A).
+      if (request.method === "GET" && path.length === 5 && path[0] === "v1" && path[1] === "turns" && path[3] === "steps") {
+        const text = store.toolCallResult(path[2]!, path[4]!);
+        return json({ text: text.slice(0, STEP_RESULT_CHARS), cut: text.length > STEP_RESULT_CHARS });
       }
 
       if (

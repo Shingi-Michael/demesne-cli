@@ -583,6 +583,10 @@ export class DemesneClient {
     });
   }
 
+  /// What a finished step gave back, for when it is opened in the chat.
+  async stepResult(turnId: string, toolCallId: string): Promise<{ text: string; cut: boolean }> {
+    return this.request(`/v1/turns/${encodeURIComponent(turnId)}/steps/${encodeURIComponent(toolCallId)}`);
+  }
   async cancelTurn(turnId: string): Promise<CancelTurnResponse> {
     return this.request<CancelTurnResponse>(`/v1/turns/${turnId}/cancel`, {
       method: "POST",

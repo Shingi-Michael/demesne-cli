@@ -1986,6 +1986,9 @@ export class WorkspaceHost {
       await this.open(absolute);
       return;
     }
+    // What a finished step gave back, when you open it. By its turn, so a
+    // thread beside the chat opens its own steps too.
+    if (method === "step-result") return this.client.stepResult(string(args.turnId, "turn id", 200), string(args.toolCallId, "tool call id", 200));
     if (method === "file-edit-details") {
       const turnId = string(args.turnId, "turn id", 200);
       const toolCallId = string(args.toolCallId, "tool call id", 200);

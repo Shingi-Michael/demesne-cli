@@ -280,6 +280,11 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
    it gives up its room first. */
 .desktop .approval-row code { flex-shrink: 0; max-width: 65%; }
 .desktop .approval-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A command the row can't hold is written out under it, every part of it. */
+.approval-what { color: var(--t2); white-space: nowrap; }
+.approval-row:not(.whole) > .approval-what:has(+ code), .approval-row.whole > code, .approval-row:not(.whole):has(> code) + .approval-whole { display: none; }
+.desktop .approval-whole pre { padding: 10px 16px 12px; color: var(--t1); font: 12.5px/21px "JetBrains Mono", monospace; }
+.desktop .approval-whole small { display: block; padding: 0 16px 10px; margin-top: -6px; color: var(--t3); font-size: 12px; }
 .desktop .composer { border-radius: 12px; padding: 12px 14px 8px; gap: 8px; background: var(--surface); border-color: var(--line2); box-shadow: 0 5px 24px #00000012; }
 .desktop .composer:focus-within { border-color: color-mix(in srgb, var(--electric) 60%, var(--borderBright)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--electric) 7%, transparent); }
 .desktop .composer textarea { font-family: inherit; font-size: 14px; line-height: 22px; min-height: 44px; }
@@ -305,6 +310,49 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .desktop .step-fold .diff .ad { background: var(--ok-soft); }
 .desktop .step-fold .diff .ad > span:nth-child(2) { color: var(--ok); }
 /* Live preview: the page a running dev server serves, under its step. */
+/* What a finished step did, under its row (pass 297 A): the lines it read,
+   what it found with the words lit, the test that failed. Greys, and the
+   one red mark on a failure. */
+.desktop .step-fold.sr { max-height: 420px; color: var(--t2); font-size: 12px; line-height: 21px; }
+.desktop .sr-path { padding: 8px 14px 0; color: var(--t3); font-family: "JetBrains Mono", monospace; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop .sr-path b { color: var(--t1); font-weight: 500; }
+.desktop .sr-code { display: grid; grid-template-columns: max-content minmax(0, 1fr); padding: 6px 0 8px; font-family: "JetBrains Mono", monospace; }
+.desktop .sr-code > b { min-width: 40px; padding: 0 14px 0 10px; color: var(--t4); font-weight: 400; text-align: right; user-select: none; }
+.desktop .sr-code > span { padding-right: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desktop .sr-code > .near { color: var(--t3); }
+.desktop .sr-code mark { padding: 1px 2px; border-radius: 4px; background: color-mix(in srgb, var(--t1) 16%, transparent); color: var(--t1); }
+.desktop .sr-more { padding: 0 14px 8px; color: var(--t3); }
+.desktop .step-fold.sr .out { padding: 8px 14px 10px; color: var(--t2); font-size: 12px; line-height: 21px; }
+.desktop .step-fold.sr div.out { font-family: inherit; }
+.desktop .step-fold.sr .out.muted { color: var(--t3); }
+.desktop .step-fold.sr .fold-cmd { padding: 8px 14px 0; overflow-wrap: anywhere; }
+.desktop .sr-patch > span { display: block; margin: 0 -14px; padding: 0 14px; }
+.desktop .sr-patch > .head { color: var(--t4); }
+.desktop .sr-patch > .at { color: var(--t3); }
+.desktop .sr-patch > .ad { background: var(--ok-soft); }
+.desktop .sr-patch > .rm { background: var(--bad-soft); }
+.desktop .sr-fail { padding: 10px 14px 8px; font-size: 12.5px; line-height: 20px; }
+.desktop .sr-fail > b { display: block; color: var(--t1); font-weight: 500; overflow-wrap: anywhere; }
+.desktop .sr-fail > b i { margin-right: 7px; color: var(--bad); font-style: normal; }
+.desktop .sr-fail :is(dl, pre, small) { margin: 4px 0 0 16px; padding: 0; border: 0; background: none; color: var(--t3); font: 12px/20px "JetBrains Mono", monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+.desktop .sr-fail small { display: block; margin-top: 0; }
+.desktop .sr-fail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; white-space: normal; }
+.desktop .sr-fail dd { margin: 0; color: var(--t1); }
+.desktop .sr-rows { display: grid; grid-template-columns: minmax(0, max-content) max-content; gap: 0 18px; margin: 0; padding: 8px 14px 10px; }
+.desktop .sr-rows dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "JetBrains Mono", monospace; }
+.desktop .sr-rows dd { margin: 0; color: var(--t3); }
+.desktop .sr-page { padding: 9px 14px 0; }
+.desktop .sr-page:last-child { padding-bottom: 11px; }
+.desktop .sr-page :is(a, b) { color: var(--t1); font-size: 12.5px; font-weight: 500; text-decoration: none; }
+.desktop .sr-page a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.desktop .sr-page small { margin-left: 8px; color: var(--t3); font-size: 12px; }
+.desktop .sr-page p { margin: 0; color: var(--t3); line-height: 18px; }
+.desktop .sr-table { overflow-x: auto; padding: 6px 14px 4px; }
+.desktop .sr-table table { border-collapse: collapse; font-family: "JetBrains Mono", monospace; }
+.desktop .sr-table :is(th, td) { padding: 0 18px 0 0; text-align: left; font-weight: 400; white-space: nowrap; }
+.desktop .sr-table th { color: var(--t3); }
+/* Why a step didn't work, in one quiet line, without opening it. */
+.desktop .step-why { margin: 0 0 5px 23px; padding-left: 0; color: var(--t3); font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; }
 .desktop .step-fold.pv { max-height: none; overflow: hidden; border-radius: var(--r); background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
 .desktop .pv-live { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
 .desktop .pv-bar { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px 0 12px; font-size: 12px; color: var(--t4); }
@@ -3309,10 +3357,12 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #thread-side .ts-empty { margin: 0; color: var(--t3); font-size: 13px; }
 .desktop #thread-side .ts-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 18px 18px; }
 .desktop #thread-side .ts-asks:empty { display: none; }
-.desktop #thread-side .ts-ask { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--hair); font-size: 12.5px; }
+.desktop #thread-side .ts-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--hair); font-size: 12.5px; }
 .desktop #thread-side .ts-ask .from { color: var(--warn); flex: none; }
 .desktop #thread-side .ts-ask .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); }
 .desktop #thread-side .ts-ask .acts { display: flex; gap: 6px; flex: none; }
+.desktop #thread-side .ts-ask .approval-whole { flex: 1 0 100%; margin: 0; background: none; }
+.desktop #thread-side .ts-ask .approval-whole pre { padding: 2px 0 4px; }
 .desktop .live-app.browser-split-on #thread-side { display: none !important; }
 .desktop .live-app.thread-side-on:not(.browser-split-on) #threads-ribbon .tr-item.open > .tr-head .tr-row { background: var(--hair); border-radius: 8px; }
 #browser-split { display: none; }

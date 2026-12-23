@@ -26,7 +26,7 @@ Implementation: [Codex sign-in](../packages/codex-auth/src/index.ts), [setup wir
 
 The **ChatGPT** provider connects directly to OpenAI's public Responses API through [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) token sharing. Requests on this route are metered as credits on your account, not against the Codex plan; use **Codex** for plan billing. It can use `gpt-6.1-sol` with an eligible signed-in account. Demesne owns conversation context, tool execution and approvals; no separate coding-agent runtime is required.
 
-Sign in under **Settings › Models and agents** or in first-run setup. Model choices come from the signed-in account's catalog, and the default is its first available item. Existing local providers are preserved by signing in from Settings; setup's Review makes the chosen provider primary. After connecting, select `/model gpt-6.1-sol`. A configured Sol choice remains available when the account's catalog omits it; inference still requires that account's access.
+Sign in under **Settings › Models and agents**. Model choices come from the signed-in account's catalog, and the default is its first available item. Signing in keeps the providers you already have. After connecting, select `/model gpt-6.1-sol`. A configured Sol choice remains available when the account's catalog omits it; inference still requires that account's access.
 
 ```mermaid
 sequenceDiagram
@@ -49,7 +49,7 @@ sequenceDiagram
 
 Demesne implements OpenAI's [local-app registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). It persists a host identifier, uses dynamic registration for a new account, and reuses the issued client ID for a returning registration. A different verified identity cannot silently replace the selected registration. No other application's credential file is read.
 
-The first plan-enabled login shows a usage acknowledgement. Tokens are saved after verified sign-in; the provider configuration is applied when setup Review is confirmed. Cancelling Review does not erase an already completed ChatGPT registration.
+The first plan-enabled login shows a usage acknowledgement. Tokens and the provider configuration are saved after verified sign-in.
 
 Credentials live under `<data_dir>/auth/chatgpt.json`, with private directory/file permissions, atomic writes, and a cross-process refresh lock. The config contains `auth = "chatgpt"` plus an `auth_profile` reference. Successful refreshes replace rotating credentials together. Terminal refresh failures require sign-in again. Logout clears local tokens and attempts refresh-token revocation; if remote revocation cannot be confirmed, the app says so. Registration identity remains available for later sign-in.
 
@@ -69,7 +69,7 @@ Sign in to **Codex** under Settings › Models and agents; when ChatGPT is your 
 
 ## OpenRouter and API keys
 
-Signing in to OpenRouter uses a browser/PKCE key flow, or `OPENROUTER_API_KEY` if provided. Signing in writes a private provider configuration after validating the key/catalog. In setup, the key stays outside rendered state until Review writes it. The authenticated OpenRouter catalog supplies model metadata.
+Signing in to OpenRouter uses a browser/PKCE key flow, or `OPENROUTER_API_KEY` if provided. Signing in writes a private provider configuration after validating the key/catalog. The key never reaches the window. The authenticated OpenRouter catalog supplies model metadata.
 
 For another OpenAI-compatible endpoint, set its private `api_key` or the primary provider's `DEMESNE_API_KEY`. Model inference goes through Chat Completions. Supported reasoning controls vary by endpoint; an OpenAI-shaped API does not guarantee every optional field behaves identically.
 

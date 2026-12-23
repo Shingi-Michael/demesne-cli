@@ -1,4 +1,4 @@
-import { resolveReasoningLevel } from "@demesne/protocol";
+import { NOTHING_CONNECTED, resolveReasoningLevel } from "@demesne/protocol";
 import { ChatGPTAuth, type ChatGPTAccount } from "@demesne/chatgpt-auth";
 import { configuredChatGPTAccount } from "@demesne/setup/chatgpt-auth.ts";
 import { codeDiff } from "@demesne/workbench/change-diff.ts";
@@ -56,7 +56,7 @@ import { FoundryMail, type MailPicture } from "./foundry-mail.ts";
 import { ThreadWatch } from "./thread-watch.ts";
 import { expandCustomCommand, loadCustomCommands, mergeSlashCommands, type CustomCommand } from "./custom-commands.ts";
 import { customizeView, newCustomizable, readCustomizable, writeCustomizable } from "./customize.ts";
-import { WorkspaceSetup } from "./setup-controller.ts";
+import { foundTools, type FirstRunFound } from "./first-run.ts";
 import { pointSourceIn } from "./point-source.ts";
 import type { PointPick } from "./point.ts";
 import { WorkspaceSession } from "./session-model.ts";
@@ -191,7 +191,6 @@ function memoryWhere(args: Record<string, unknown>): { session: string } | { roo
 
 export class WorkspaceHost {
   settings: CliSettings;
-  setup: WorkspaceSetup | null = null;
   /// Settings › Models and agents: each provider's sign-in state, and the one being
   /// signed in while its browser flow is open.
   providers: { items: ProviderEntry[]; signingIn: string | null; message: string | null; loading: boolean } = { items: [], signingIn: null, message: null, loading: false };
@@ -472,7 +471,6 @@ export class WorkspaceHost {
       cleanup: this.cleanup,
       breakage: this.breakage.state,
       threads: this.threads.view(),
-      setup: this.setup?.snapshot() ?? null,
       processes: this.processes,
       agents: this.agents,
       housed: this.housed,
@@ -510,6 +508,23 @@ export class WorkspaceHost {
     const library=await this.client.themes();
     if (revision===this.themeRevision) this.setThemes(library);
   }
+  /// The model shown when nothing in this chat says otherwise: the daemon's
+  /// own, or none while nothing is connected (Home then shows the first run).
+  /// A tool's model (Claude Code…) belongs to its chats, not to the daemon, so
+  /// with no provider the last one you used carries on.
+  private daemonModel(health: { model: string; provider: string; reasoning?: string }, contextWindow?: number) {
+    this.reasoning = health.reasoning;
+    if (health.provider !== NOTHING_CONNECTED) {
+      this.activatedModel = { id: health.model, reasoning: health.reasoning };
+      this.model = { id: health.model, provider: health.provider, ...(contextWindow ? { contextWindow } : {}) };
+      return;
+    }
+    this.activatedModel = null;
+    const last = this.sessions.filter((session) => session.preferredModel && session.preferredModel !== NOTHING_CONNECTED && !session.preferredModel.startsWith("agent:"))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    this.model = { id: last?.preferredModel ?? "", provider: "" };
+    this.reasoning = last?.preferredReasoning ?? undefined;
+  }
   async connect(waitForModel = true) {
     this.connection = "connecting";
     this.error = null;
@@ -529,21 +544,13 @@ export class WorkspaceHost {
       }
       const contextWindow = health.contextCapacity ?? [this.settings.loaded.config.provider, ...Object.values(this.settings.loaded.config.additionalProviders ?? {})]
         .find(p => p.model === health.model)?.contextWindow;
-      this.reasoning = health.reasoning;
-      this.activatedModel = { id: health.model, reasoning: health.reasoning };
-      this.model = {
-        id: health.model,
-        provider: health.provider,
-        ...(contextWindow
-          ? { contextWindow }
-          : {}),
-      };
       try {
         const id = configuredChatGPTAccount(this.settings.configPath);
         this.chatgptAccount = id ? (await new ChatGPTAuth(this.settings.accountDataDirectory ?? this.settings.dataDirectory).accounts()).find(a => a.id === id) ?? null : null;
       } catch { this.chatgptAccount = null; }
       try { this.assistant = await this.client.assistant(); } catch { this.assistant = null; }
       this.sessions = await this.client.listSessions();
+      this.daemonModel(health, contextWindow);
       this.connection = "online";
       // A daemon that stops later gets started again once.
       this.autoStarted = false;
@@ -960,6 +967,11 @@ export class WorkspaceHost {
             this.model = models.find(model => model.id === running.id) ?? { id: running.id, provider: "" };
             this.reasoning = running.reasoning;
             this.publish();
+          } else if (!running && !this.disposed && selected === this.current) {
+            // Nothing is connected and this chat's tool is gone: Home asks again.
+            this.model = { id: "", provider: "" };
+            this.reasoning = undefined;
+            this.publish();
           }
           return;
         }
@@ -1105,6 +1117,21 @@ export class WorkspaceHost {
   private userAllowRules(): string[] {
     const permissions = this.userConfig().permissions;
     return isRecord(permissions) && Array.isArray(permissions.allow) ? permissions.allow.filter((rule): rule is string => typeof rule === "string") : [];
+  }
+  private async firstRun(): Promise<FirstRunFound> {
+    // Asked again each time: a tool installed a minute ago should be here now.
+    this.modelCache = null;
+    const { foundServers, serverLine } = await import("./compatible-settings.ts");
+    const [models, agents, servers] = await Promise.all([
+      this.models().catch((): ModelDescriptor[] => []),
+      this.client.agentChoice().catch(() => null),
+      foundServers(this.settings.configPath).catch(() => []),
+    ]);
+    return {
+      tools: foundTools(models),
+      codex: Boolean(agents?.agents.some((agent) => agent.id === "codex")),
+      servers: servers.map((found) => ({ id: found.target.id, name: found.target.label, line: serverLine(found) })),
+    };
   }
   /// Everything Settings shows that lives in config.toml or the daemon.
   private async settingsInfo(): Promise<SettingsInfo> {
@@ -1325,8 +1352,7 @@ export class WorkspaceHost {
     this.modelCache = null;
     const health = await this.client.health();
     if (stale()) return;
-    this.reasoning = health.reasoning;
-    this.model = { id: health.model, provider: health.provider, ...(health.contextCapacity ? { contextWindow: health.contextCapacity } : {}) };
+    this.daemonModel(health, health.contextCapacity);
     let account: ChatGPTAccount | null = null;
     try {
       const id = configuredChatGPTAccount(this.settings.configPath);
@@ -1335,7 +1361,7 @@ export class WorkspaceHost {
     if (stale()) return;
     this.chatgptAccount = account;
     await this.refreshProviders(result.restored ? `${done} Back on ${result.model} (${result.provider}).`
-      : result.switched ? `${done} Switched to ${result.model} (${result.provider}); signing back in returns you to ${result.previous.model}.` : done);
+      : result.switched && result.previous.provider !== NOTHING_CONNECTED ? `${done} Switched to ${result.model} (${result.provider}); signing back in returns you to ${result.previous.model}.` : done);
   }
   private async signOutProvider(key: string) {
     this.keyOperation?.controller.abort();
@@ -1482,8 +1508,7 @@ export class WorkspaceHost {
       "new-session",
       "assistant-open",
       "trust-workspace",
-      "setup",
-      "setup-action",
+      "first-run",
       "foundry-list",
       "foundry-shelf",
       "foundry-search",
@@ -1669,45 +1694,13 @@ export class WorkspaceHost {
       await this.copy(string(args.text, "clipboard text", 260000));
       return;
     }
-    if (method === "setup") {
-      this.setup?.dispose();
-      this.setup = new WorkspaceSetup({
-        dataDirectory: this.settings.accountDataDirectory ?? this.settings.dataDirectory,
-        configPath: this.settings.configPath,
-        changed: () => this.publish(),
-        copy: (text) => this.copy(text),
-        open: (url) => this.open(url),
-        finish: async (open) => {
-          this.setup?.dispose();
-          this.setup = null;
-          this.publish();
-          if (open) {
-            this.settings = loadCliSettings({
-              workspaceRoot: this.workspace,
-              serverOverride: this.client.server,
-            });
-            if (this.connection !== "online") await this.startDaemon();
-            else {
-              // Apply the new provider now; an older daemon that can't reload
-              // still asks for a restart.
-              try { await this.applyProviderChange("Provider setup saved."); }
-              catch {
-                this.error =
-                  "Configuration saved. Restart the daemon when all sessions are idle to apply provider changes.";
-                this.publish();
-              }
-            }
-          }
-        },
-      });
-      this.publish();
-      void this.setup.start();
-      return;
-    }
-    if (method === "setup-action") {
-      if (!this.setup) throw new Error("Setup is closed");
-      await this.setup.action(args);
-      return;
+    // Home's first run: what this computer already has to answer with, and connecting one of its servers.
+    if (method === "first-run") return this.firstRun();
+    if (method === "first-run-server") {
+      const { useServer } = await import("./compatible-settings.ts");
+      const { message, model } = await useServer(this.settings.configPath, string(args.id, "server", 40), AbortSignal.timeout(15_000));
+      await this.applyProviderChange(message);
+      return { model };
     }
     if (method === "submit") return this.submit(string(args.text, "prompt"), this.planOnly, "ask", args.wait === true);
     if (method === "custom-command") {
@@ -2481,7 +2474,6 @@ export class WorkspaceHost {
     this.breakage.stop();
     this.threads.stop();
     this.foundryMail.stop();
-    this.setup?.dispose();
     this.disposed = true;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);

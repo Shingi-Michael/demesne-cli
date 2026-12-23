@@ -90,6 +90,7 @@ import { OpenTabs } from "./tabs.ts";
 import { GoogleAIForm } from "./google-ai-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
+import { firstRunHtml, openProjectRow, type FirstRunFound } from "./first-run.ts";
 import { keepNews, NEWS, newsSeen, startNews, unopened, whatsNewPage } from "./whats-new.ts";
 import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-icons.ts";
 import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
@@ -4532,6 +4533,9 @@ function renderHomeSky(show: boolean) {
     // the picture ends just above the greeting
     const floor = () => { const eyebrow = el("hero").querySelector(".hero-eyebrow, h1"); return eyebrow ? eyebrow.getBoundingClientRect().top - host.getBoundingClientRect().top : host.clientHeight * .47; };
     try { homeSkyDark = inkIsDark(); homeSky = mountMilkyWay(host, homeSkyDark, floor, homeSkyPiece); } catch { homeSky = null; }
+    // The greeting moves with the window and with what is under it; the sky follows.
+    const moved = new ResizeObserver(() => { if (!host.hidden) homeSky?.refit(); });
+    moved.observe(host); moved.observe(el("hero"));
   }
   host.hidden = !show || !homeSky;
   // Hidden, it only rests: reading the ink's colour asks the browser for
@@ -4580,10 +4584,40 @@ function refreshHomeGreeting() {
   const now = new Date(), hour = now.getHours();
   const period = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "evening";
   const user = document.body.dataset.user?.trim();
-  const heading = el("home-greeting"), greeting = `Good ${period}${user ? `, ${user}` : ""}`;
-  const eyebrow = el("home-when"), weekday = now.toLocaleDateString(undefined, { weekday: "long" });
+  // The first run, then what answers now, until the first chat; the day after that.
+  const asks = nothingAnswers(), fresh = !asks && firstChat() && state.model.provider;
+  const heading = el("home-greeting"), greeting = asks ? "Welcome to Demesne" : fresh ? "What are you working on?" : `Good ${period}${user ? `, ${user}` : ""}`;
+  const eyebrow = el("home-when"), weekday = asks ? "First time here" : fresh ? `${state.model.provider} answers you now` : now.toLocaleDateString(undefined, { weekday: "long" });
   if (heading.textContent !== greeting) heading.textContent = greeting;
   if (eyebrow.textContent !== weekday) eyebrow.textContent = weekday;
+}
+/// Nothing is connected to answer: Home asks what should (first-run.ts), in the composer's place.
+const nothingAnswers = () => Boolean(state && state.connection === "online" && !state.model.id && !state.untrustedWorkspace);
+const firstChat = () => Boolean(state && !state.sessions.some((session) => session.turns));
+const firstRun: { found: FirstRunFound | null; loading: boolean; at: number; busy: string; error: string; signed: boolean } = { found: null, loading: false, at: 0, busy: "", error: "", signed: false };
+let firstRunSignature = "";
+async function lookAround() {
+  if (firstRun.loading || !nothingAnswers()) return;
+  firstRun.loading = true;
+  try { firstRun.found = await api<FirstRunFound>("first-run"); }
+  catch { firstRun.found ??= { tools: [], codex: false, servers: [] }; }
+  finally { firstRun.loading = false; firstRun.at = Date.now(); renderHero(); }
+}
+// A tool installed, or a server started, while Home waited: it is there when you come back.
+window.addEventListener("focus", () => { if (nothingAnswers() && Date.now() - firstRun.at > 3_000) void lookAround(); });
+function renderFirstRun(): boolean {
+  const asks = nothingAnswers(), slot = el("home-first");
+  if (!asks) { if (firstRunSignature) { firstRunSignature = ""; slot.innerHTML = ""; } }
+  else {
+    if (!firstRun.found) void lookAround();
+    const { signingIn, message } = state!.providers;
+    const error = firstRun.error || (firstRun.signed && !signingIn && message && !/cancelled/i.test(message) ? message : "");
+    const html = firstRunHtml({ found: firstRun.found, signingIn, busy: firstRun.busy, error, computer: /Mac/i.test(navigator.platform) ? "Mac" : "computer" });
+    if (html !== firstRunSignature) { firstRunSignature = html; slot.innerHTML = html; if (homeSky && !document.getElementById("home-sky")?.hidden) homeSky.refit(); }
+  }
+  slot.hidden = !asks;
+  el("hero-composer").hidden = asks;
+  return asks;
 }
 // An idle or just-woken Home can cross noon without a new daemon snapshot.
 setInterval(refreshHomeGreeting, 60_000);
@@ -4594,6 +4628,7 @@ function renderHero() {
   const plain = isPlain();
   const slot = el("composer-slot"), home = el("hero-composer");
   if (slot.parentElement !== home) home.append(slot);
+  if (renderFirstRun()) { heroSignature = ""; el("home-attention").hidden = el("home-after").hidden = true; return; }
   const here = plain ? [] : state.sessions.filter((session) => session.workspace === state!.workspace && session.id !== state!.session?.id);
   if (!plain) loadHomeRoutines();
   const waiting = here.filter((session) => session.waiting);
@@ -4621,7 +4656,8 @@ function renderHero() {
   const last = [...here].filter((session) => session.turns > 0 && !said.has(session.id)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
   const asked = waiting.find((session) => session.id === awayAskShown)?.ask;
   const pickTitle = last && chatTitle(last.id);
-  const signature = JSON.stringify([sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)]]);
+  const openOne = plain && firstChat() && !recentProjects().length;
+  const signature = JSON.stringify([sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)], openOne]);
   if (signature === heroSignature) return;
   heroSignature = signature;
   const paragraph = (lines: AwayPart[][]) => lines.length ? `<p class="away">${lines.map(sentence => sentence.map(awayPart).join("")).join(" ")}</p>` : "";
@@ -4632,7 +4668,7 @@ function renderHero() {
   const attention = el("home-attention"), after = el("home-after");
   attention.innerHTML = waiting.length ? paragraph(sentences.slice(0, 1)) + fold : "";
   attention.hidden = !attention.childElementCount;
-  after.innerHTML = paragraph(sentences.slice(waiting.length ? 1 : 0)) + pick;
+  after.innerHTML = paragraph(sentences.slice(waiting.length ? 1 : 0)) + pick + (openOne ? openProjectRow() : "");
   after.hidden = !after.childElementCount;
   // Keep the sky above the greeting when Home gains or loses lines.
   if (homeSky && !document.getElementById("home-sky")?.hidden) homeSky.refit();
@@ -5551,7 +5587,7 @@ function seeNews(opened: string[] = []) {
   document.dispatchEvent(new CustomEvent("demesne:news"));
   if (opened.length) renderPage();
 }
-document.addEventListener("demesne:whats-new", () => { if (state && !state.setup) openPage("news"); });
+document.addEventListener("demesne:whats-new", () => { if (state) openPage("news"); });
 /// All chats' search: it looks a moment after you stop typing, and only the
 /// answer to what the field says now is shown.
 const chatsSearch: ChatsSearch = { query: "", hits: null };
@@ -5985,9 +6021,10 @@ async function cycleMode(step = 1) {
 /// Home's where word unfolds its choices under the composer; a plain chat's
 /// "Move to a project" unfolds the projects under its line.
 let whereOpen: "home" | "move" | null = null;
+const recentProjects = () => JSON.parse(document.getElementById("sidebar-sessions")?.dataset.projects ?? "[]") as string[];
 function whereProjects(): string[] {
   if (!state) return [];
-  const recent = JSON.parse(document.getElementById("sidebar-sessions")?.dataset.projects ?? "[]") as string[];
+  const recent = recentProjects();
   return [...new Set([document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace, ...recent])].filter(Boolean).slice(0, 6);
 }
 function whereRow(mode: "home" | "move") {
@@ -6918,7 +6955,6 @@ function renderOverlay() {
         hint: item.kind === "google" || item.kind === "anthropic" || item.endpoint || item.key === "new:compatible" ? (item.status === "signed-in" ? "Manage API key" : "Add API key") : signing ? "Cancel" : item.status === "signed-in" ? "Sign out" : item.status === "signed-out" ? "Sign in ↗" : "",
       };
     });
-    overlayRows.push({ label: "Provider setup", value: state.model.provider, group: "Setup", action: "setup", data: {}, hint: "Open" });
   } else if (overlay === "cleanup") {
     const { candidates, selected, loading, armed, message, staleDays } = state.cleanup;
     const chosen = new Set(selected);
@@ -7285,7 +7321,7 @@ async function pointAt(key: string) {
   editor.focus();
 }
 async function submitText(value = editor.value, wait = false) {
-  if (state && !state.session && state.connection !== "offline" && !state.setup && !state.untrustedWorkspace && value === editor.value) { sendWaits = Boolean(value.trim()); return; }
+  if (state && !state.session && state.connection !== "offline" && !state.untrustedWorkspace && value === editor.value) { sendWaits = Boolean(value.trim()); return; }
   draftSentAt = Date.now();
   if (!state) return;
   // Notes on the diff open the next message; a message may be only notes.
@@ -7982,6 +8018,20 @@ async function dispatch(
     return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived", "news"].includes(page) ? page : "scheduled") as PageKind);
   }
   if (action.startsWith("foundry-")) return foundryAction(action, args);
+  if (action === "first-run-project") { document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: {} })); return; }
+  if (action === "first-run-key") {
+    openPage("settings"); settingsSection("providers");
+    settingsUi.fold = "add-key";
+    return renderPage();
+  }
+  if (action === "first-run-use") {
+    firstRun.busy = String(args.id); firstRun.error = ""; firstRun.signed = false; renderHero();
+    try { if (args.server) await api("first-run-server", { id: args.server }); else await api("model", { id: args.model }); }
+    catch (error) { firstRun.error = errorWords(error); }
+    finally { firstRun.busy = ""; renderHero(); }
+    if (!firstRun.error) editor.focus({ preventScroll: true });
+    return;
+  }
   if (action === "news-all") return seeNews(NEWS.map((entry) => entry.id));
   if (action === "news-read" || action === "news-open") {
     const entry = NEWS.find((item) => item.id === args.id);
@@ -8387,7 +8437,7 @@ async function dispatch(
     clearGoogleAIForm();
     return act(() => api("google-ai-disconnect", args));
   }
-  if (["provider-signin", "provider-signout", "provider-cancel"].includes(action)) { clearGoogleAIForm(); return act(() => api(action, args)); }
+  if (["provider-signin", "provider-signout", "provider-cancel"].includes(action)) { clearGoogleAIForm(); firstRun.error = ""; firstRun.signed = action === "provider-signin"; return act(() => api(action, args)); }
   if (["cleanup-toggle", "cleanup-delete"].includes(action)) return act(() => api(action, args));
   // The opener toggles: a second click on the model chip closes its picker.
   if (action === "overlay" && overlay === args.name && !args.query) return dispatch("close-overlay", {});
@@ -8786,8 +8836,6 @@ async function dispatch(
     renderComposer();
     return api("clear-queue");
   }
-  if (action === "setup" && pageOpen === "settings") openPage("");
-  if (action === "setup" || action === "setup-action") return api(action, args);
   if (action === "open-link") return api("open-link", { url: args.url });
   // Width and reload act on the frame in place, so the page keeps its state.
   if (action === "preview-width") {
@@ -9156,7 +9204,7 @@ function renderState(next: Snapshot) {
   const wasStart = !state?.runs.length;
   const editorFocused = document.activeElement === editor;
   state = next;
-  if (!newsStarted && !next.setup) { newsStarted = true; if (startNews(localStorage, next.sessions.some((one) => one.turns))) document.dispatchEvent(new CustomEvent("demesne:news")); }
+  if (!newsStarted) { newsStarted = true; if (startNews(localStorage, next.sessions.some((one) => one.turns))) document.dispatchEvent(new CustomEvent("demesne:news")); }
   sayBroke(next);
   if (lastSession !== next.session?.id) {
     swapWaiting(lastSession, next.session?.id ?? "");
@@ -9237,12 +9285,10 @@ function renderState(next: Snapshot) {
   renderBriefing();
   renderOverlay();
   renderCompletion();
-  renderSetup();
   renderNotifications();
   if (
     !editor.disabled &&
     !overlay &&
-    !next.setup &&
     (editorFocused || document.activeElement === document.body)
   )
     editor.focus({ preventScroll: true });
@@ -9259,7 +9305,7 @@ function renderState(next: Snapshot) {
     const actions = trust
       ? ` ${btn("trust-workspace", "Trust folder")} ${btn("quit", "Quit")}`
       : next.connection === "offline"
-        ? ` ${btn("connect", "Retry")} ${btn("start-daemon", "Start daemon")} ${btn("setup", "Setup")}`
+        ? ` ${btn("connect", "Retry")} ${btn("start-daemon", "Start daemon")}`
         : "";
     el("banner").innerHTML = `${h(message)}${actions}`;
   }
@@ -9344,7 +9390,6 @@ document.addEventListener("input", (event) => {
     overlayIndex = 0;
     renderOverlay();
   }
-  if (input.closest("#setup")) setupInput(input);
 });
 /// Dragging the thinking groove: the fill follows the pointer, and letting
 /// go settles on the nearest level, with the picker still open. The
@@ -9430,7 +9475,6 @@ document.addEventListener("submit", (event) => {
       overlay = null;
       renderOverlay();
     }
-    if (form.id === "setup-form") await setupAction({ key: "return" });
   });
 });
 document.addEventListener(
@@ -9541,7 +9585,7 @@ el("stage").addEventListener("scroll", repaintTimeline, { passive: true });
 new ResizeObserver(repaintTimeline).observe(el("conversation"));
 new ResizeObserver(repaintTimeline).observe(el("stage"));
 document.addEventListener("demesne:open-settings", () => {
-  if (state && !state.setup) openPage("settings");
+  if (state) openPage("settings");
 });
 // Images reach the composer by +, paste or a drop anywhere in the window.
 el<HTMLInputElement>("attach-input").addEventListener("change", (event) => {
@@ -9661,10 +9705,6 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     void act(async () => task());
   };
-  if (state.setup) {
-    handleSetupKey(event);
-    return;
-  }
   if (key === "escape" && !ctrl && pageOpen === "settings" && (settingsUi.query || settingsUi.fold) && (!field || (event.target as HTMLElement).id === "settings-search")) {
     event.preventDefault();
     if (settingsUi.query) settingsSection(settingsUi.section);
@@ -10022,7 +10062,6 @@ window.demesneInspect = () => ({
   questions: state?.questions.length,
   queue: state?.queue,
   overlay,
-  setup: state?.setup,
   cleanup: state?.cleanup,
   breakage: state?.breakage,
   assets: [...document.images].map((img) => ({
@@ -10138,221 +10177,7 @@ setInterval(() => {
     const next = elapsed(span.dataset.since!);
     if (span.textContent !== next) span.textContent = next;
   }
-  if (state?.setup?.step === "auth") updateSetupTimer();
 }, 1000);
-
-let setupSignature = "",
-  setupTimer: ReturnType<typeof setTimeout> | undefined;
-const setupRoot = document.createElement("section");
-setupRoot.id = "setup";
-setupRoot.hidden = true;
-el("app").append(setupRoot);
-async function setupAction(args: Record<string, unknown>) {
-  clearTimeout(setupTimer);
-  await api("setup-action", args);
-}
-function setupInput(input: HTMLInputElement) {
-  clearTimeout(setupTimer);
-  const field = input.name,
-    value = input.value;
-  setupTimer = setTimeout(
-    () => void act(() => setupAction({ field, value })),
-    40,
-  );
-}
-function updateSetupTimer() {
-  const auth = state?.setup?.auth,
-    element = document.getElementById("auth-timer");
-  if (element && auth?.expiresAt) {
-    const seconds = Math.max(
-      0,
-      Math.ceil((auth.expiresAt - Date.now()) / 1000),
-    );
-    element.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} remaining`;
-  }
-}
-function handleSetupKey(event: KeyboardEvent) {
-  const names: Record<string, string> = {
-    ArrowUp: "up",
-    ArrowDown: "down",
-    Enter: "return",
-    Escape: "escape",
-    Backspace: "backspace",
-  };
-  const field = event.target instanceof HTMLInputElement;
-  if (field && !["Enter", "Escape"].includes(event.key)) return;
-  const name = names[event.key] ?? event.key.toLowerCase();
-  if (
-    ![
-      "up",
-      "down",
-      "return",
-      "escape",
-      "backspace",
-      "r",
-      "c",
-      "o",
-      "e",
-      "q",
-      "s",
-    ].includes(name)
-  )
-    return;
-  event.preventDefault();
-  void act(async () => {
-    if (field) {
-      const input = event.target as HTMLInputElement;
-      await setupAction({ field: input.name, value: input.value });
-    }
-    await setupAction({ key: name });
-  });
-}
-function renderSetup() {
-  const setup = state?.setup;
-  setupRoot.hidden = !setup;
-  el("workspace").hidden = Boolean(setup);
-  // A session has no status bar; the composer and top bar carry its state.
-  el("status").hidden = Boolean(setup) || inSession();
-  if (!setup) {
-    setupSignature = "";
-    return;
-  }
-  const signature = JSON.stringify(setup);
-  if (signature === setupSignature) return;
-  setupSignature = signature;
-  const focused = setupRoot.querySelector<HTMLInputElement>("input:focus"),
-    field = focused?.name,
-    selection = focused?.selectionStart;
-  const step = setup.step,
-    model = setup.provider?.models.length
-      ? (setup.provider.models[setup.modelIndex]?.id ?? "")
-      : setup.modelText;
-  const stepIndex = ["provider", "custom", "auth", "accounts", "plan"].includes(step)
-    ? 0
-    : step === "model"
-      ? 1
-      : step === "review"
-        ? 2
-        : 3;
-  const button = (
-    key: string,
-    label: string,
-    data: Record<string, unknown> = {},
-    className = "",
-  ) => btn("setup-action", label, { key, ...data }, className);
-  const list = (rows: string[]) =>
-    `<div class="setup-list">${rows.join("")}</div>`;
-  const row = (
-    index: number,
-    label: string,
-    description: string,
-    right: string,
-    selected: boolean,
-  ) =>
-    button(
-      "",
-      `<span class="choice">${selected ? "›" : " "}</span><span><strong>${label}</strong><small>${description}</small></span><span class="right">${right}</span>`,
-      { index },
-      `setup-option ${selected ? "selected" : ""}`,
-    );
-  let body = "",
-    left = "",
-    right = button("return", `Continue ${k("Enter")}`);
-  if (step === "provider") {
-    const probes = setup.probes ?? [],
-      options = [
-        ...probes.filter((p) => p.reachable),
-        ...probes.filter((p) => !p.reachable),
-        "openrouter",
-        "chatgpt",
-        "custom",
-      ] as const;
-    body = `<h1>Where should Demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
-    left = `${k("↑↓")} choose ${button("r", `${k("r")} rescan`)} ${button("escape", `${k("Esc")} quit`)}`;
-  }
-  if (step === "model") {
-    const models = setup.provider?.models ?? [],
-      largest = Math.max(...models.map((m) => m.contextWindow ?? 0)),
-      recommended = setup.provider?.target.id === "ChatGPT" ? -1 : models.findIndex((m) => (m.contextWindow ?? 0) === largest),
-      order = [
-        recommended,
-        ...models.map((_, i) => i).filter((i) => i !== recommended),
-      ].filter((i) => i >= 0);
-    body = `<h1>Choose a model</h1><p>${h(setup.provider?.target.label)} · ${h(setup.provider?.target.url)}</p>${models.length ? list(order.map((index) => row(index, h(models[index]!.displayName ?? models[index]!.id), `${num(models[index]!.contextWindow)} context${models[index]!.maxOutputTokens ? ` · ${num(models[index]!.maxOutputTokens)} max output` : ""}`, index === recommended ? '<span class="success">recommended</span>' : "", index === setup.modelIndex))) : `<form id="setup-form"><label>MODEL ID<input name="model" value="${h(setup.modelText)}" placeholder="Enter a model id" autofocus></label></form>`}<p class="setup-note">${models.length ? "Models reported by your provider. Context size is checked in Review." : "The server did not list models. Enter the exact id it expects."}</p>`;
-    left = `${k("↑↓")} choose ${button("escape", `${k("Esc")} back`)}`;
-  }
-  if (step === "custom") {
-    const result = setup.customResult;
-    body = `<h1>Enter your server address</h1><p>Any OpenAI-compatible endpoint: vLLM, llama.cpp, LM Studio, Ollama, or a hosted gateway.</p><form id="setup-form"><label>Base URL<input name="url" type="url" value="${h(setup.custom.text)}" placeholder="http://127.0.0.1:8000/v1" autocomplete="off"></label></form><div class="probe-result ${setup.custom.checking ? "amber" : result?.reachable ? "success" : result ? "amber" : "muted"}">${setup.custom.checking ? "◌ Checking the server…" : result?.reachable ? `✓ Reachable · OpenAI-compatible · ${result.models.length} models` : result ? "○ Server did not respond · you can continue and enter a model id" : "The server is checked as you type."}</div>${setup.custom.error ? `<p class="danger">${h(setup.custom.error)}</p>` : ""}<p class="setup-note">Needs an API key? After setup, open Settings → Accounts and choose Add API key beside your endpoint.</p>`;
-    left = button("escape", `${k("Esc")} back`);
-  }
-  if (step === "accounts") {
-    body = `<h1>Choose a ChatGPT account</h1><p>Each account and workspace has its own connection.</p>${setup.accounts ? list([...setup.accounts, null].map((account, index) => row(index, h(account?.label ?? "Continue with ChatGPT"), account ? account.planEnabled ? "Using ChatGPT plan" : "Sign in again" : "Add another account or workspace", "", index === (setup.accountIndex ?? 0)))) : "<p>Loading accounts…</p>"}`;
-    left = `${k("↑↓")} choose ${button("s", "Sign out")} ${button("escape", `${k("Esc")} back`)}`;
-  }
-  if (step === "plan") {
-    body = `<h1>You’re using your ChatGPT plan</h1><p>Eligible requests from Demesne count toward your ChatGPT plan usage and available credits.</p><div class="auth-card"><strong>${h(setup.chatgptAccount?.label)}</strong><p>Your account is connected to Demesne.</p></div>`;
-    left = button("o", "Manage usage") + button("escape", `${k("Esc")} back`);
-    right = button("return", `Got it ${k("Enter")}`);
-  }
-  if (step === "auth") {
-    const auth = setup.auth;
-    body = `<h1>${setup.authProvider === "chatgpt" ? "Continue with ChatGPT" : "Sign in to OpenRouter"}</h1><p>Your browser opens a secure sign-in page.</p><div class="auth-card ${auth.status === "failed" ? "failed" : ""}"><div><strong>${auth.status === "failed" ? "× Sign-in failed" : auth.status === "loading" ? "Connected · loading models" : "Waiting for sign-in"}</strong>${auth.status === "waiting" ? '<img src="assets/auth-dots.svg" alt=""><span id="auth-timer" class="right"></span>' : ""}</div><p>${h(auth.message)}</p></div>${auth.url ? `<div class="auth-link">${button("o", h(auth.url))}</div>` : ""}${setup.authProvider === "chatgpt" ? `<p class="setup-note">A one-time loopback callback receives your sign-in. Tokens are stored in Demesne’s protected local credentials file and kept out of this interface. Review applies the provider configuration.</p>` : `<p class="setup-note">A one-time localhost callback receives your sign-in. Your credential is saved only when you write the config in Review.</p><p class="setup-note">Already have a key? Set <code>OPENROUTER_API_KEY</code> before starting setup.</p>`}`;
-    left = `${auth.url ? button("c", `${k("c")} ${auth.copied ? "copied" : "copy link"}`) + button("o", `${k("o")} reopen browser`) : ""}${button("r", `${k("r")} retry`)}${button("escape", `${k("Esc")} back`)}`;
-    right =
-      auth.status === "failed" ? button("return", `Retry ${k("Enter")}`) : "";
-  }
-  if (step === "review") {
-    const rows = [
-      ["Provider", setup.provider?.target.label ?? "", ""],
-      ["Model", model, ""],
-      [
-        "Context window",
-        setup.review.contextWindow.toLocaleString(),
-        setup.review.detected ? "detected" : "manual",
-      ],
-      [
-        setup.provider?.target.id === "ChatGPT" ? "Output reserve" : "Max output",
-        setup.review.maxOutputTokens.toLocaleString(),
-        setup.provider?.target.id === "ChatGPT" ? "context planning · not an API cap" : "tokens per request",
-      ],
-      [
-        "Theme",
-        setup.review.theme,
-        setup.review.theme === "auto" ? "follows your system appearance" : "",
-      ],
-    ];
-    body = `<h1>Ready to write your config</h1><p>Detected values are filled in. Select a line and press e to change it.</p>${list(rows.map(([label, value, note], index) => (setup.editing && index === setup.reviewIndex ? `<form id="setup-form" class="setup-review-row selected"><span>${label}</span><input name="review" inputmode="numeric" value="${h(setup.editing.text)}"><button type="submit">Save ${k("Enter")}</button></form>` : button("", `<span>${label}</span><strong>${h(value)}</strong><small>${h(note)}</small>${index >= 2 && index === setup.reviewIndex ? `<span data-action="setup-action" data-args="{&quot;key&quot;:&quot;e&quot;}">e edit</span>` : ""}`, { index }, `setup-review-row ${index === setup.reviewIndex ? "selected" : ""}`))))}${setup.editing?.error ? `<p class="danger">${h(setup.editing.error)}</p>` : ""}<p class="setup-note">Writes ${h(setup.configPath)} · an existing file is backed up first.</p>`;
-    left = setup.editing
-      ? button("escape", `${k("Esc")} cancel edit`)
-      : `${k("↑↓")} select ${button("e", `${k("e")} edit`)} ${button("backspace", `${k("⌫")} back`)} ${button("escape", `${k("Esc")} quit`)}`;
-    right = button(
-      "return",
-      `${setup.saving ? "Saving…" : setup.editing ? "Save" : "Write config"} ${k("Enter")}`,
-    );
-  }
-  if (step === "done") {
-    body = `<h1><span class="success">✓</span> Demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
-      ["Open project", "start a session in your selected project"],
-      ["Settings", "change your provider, model, or theme"],
-    ]
-      .map(
-        ([cmd, description]) =>
-          `<div><code>${cmd}</code><span>${description}</span></div>`,
-      )
-      .join("")}</div>`;
-    left = button("q", `${k("q")} close`);
-    right = button("return", `Open project ${k("Enter")}`);
-  }
-  setupRoot.innerHTML = `<header><span class="setup-mark"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 100 100"><use href="#demesne-mark"/></svg></span><b>Demesne</b> <span class="muted">setup</span></span><div class="setup-steps">${["Provider", "Model", "Review"].map((label, index) => `<span class="${index < stepIndex ? "success" : index === stepIndex ? "electric" : "muted"}">${index < stepIndex ? "✓" : index + 1} ${label}</span>`).join('<span class="muted">──</span>')}</div></header><div class="setup-body"><div class="setup-column">${body}${setup.error ? `<p class="danger">× ${h(setup.error)}</p>` : ""}</div></div><footer><div>${left}</div><span class="right">${right}</span></footer>`;
-  const input = setupRoot.querySelector<HTMLInputElement>("input");
-  if (input && (field === input.name || !field)) {
-    input.focus({ preventScroll: true });
-    if (selection != null && input.type !== "number")
-      input.setSelectionRange(selection, selection);
-  }
-  updateSetupTimer();
-}
 
 window.addEventListener("resize", () => {
   if (overlay) placeOverlay();

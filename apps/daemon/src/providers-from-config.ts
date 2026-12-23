@@ -5,6 +5,7 @@ import { ChatGPTAuth } from "@demesne/chatgpt-auth";
 import { CodexAuth } from "@demesne/codex-auth";
 import { AnthropicProvider, isAnthropicEndpoint, ChatGPTProvider, CodexProvider, isOwnMachine, OpenAICompatibleProvider } from "@demesne/providers";
 import { MultiProviderProcessor } from "./multi-provider-processor.ts";
+import { NothingConnected, type TurnProcessor } from "./processor.ts";
 import {
   createRuntimeProfileVerifier,
   runtimeProfileDefaultMaxOutputTokens,
@@ -54,7 +55,7 @@ export async function signedInAccounts(dataDirectory: string): Promise<Set<strin
 
 /// The configured providers you're signed in to. When none are, all are
 /// kept, so a request explains what to do instead of finding no provider.
-export function buildProviders(settings: DemesneConfig, dataDirectory: string, signedIn: Set<string>) {
+function buildProviders(settings: DemesneConfig, dataDirectory: string, signedIn: Set<string>) {
   const all = [settings.provider, ...Object.values(settings.additionalProviders ?? {})].map(wholeCatalog);
   const available = all.filter((item) => !signedOut(item, signedIn));
   const configs = available.length ? available : all;
@@ -62,11 +63,19 @@ export function buildProviders(settings: DemesneConfig, dataDirectory: string, s
   return { configs, processors };
 }
 
-export function createProcessor(config: DemesneConfig, dataDirectory: string, signedIn: Set<string>): ProviderTurnProcessor | MultiProviderProcessor | undefined {
+/// The configured providers, ready to answer. With none configured it is
+/// `NothingConnected`, so the first one you connect is swapped in without a
+/// daemon restart.
+export function readyProviders(config: DemesneConfig, dataDirectory: string, signedIn: Set<string>): { processors: TurnProcessor[]; allowed: string[][]; local: boolean[] } {
   const { configs, processors } = buildProviders(config, dataDirectory, signedIn);
-  if (processors.length === 1 && !processors[0]) return undefined;
+  if (processors.length === 1 && !processors[0]) return { processors: [new NothingConnected()], allowed: [[]], local: [false] };
   if (processors.some((processor) => !processor)) throw new Error("Each configured provider requires a default model");
-  return new MultiProviderProcessor(processors as ProviderTurnProcessor[], configs.map((item) => item.allowedModels ?? []));
+  return { processors: processors as ProviderTurnProcessor[], allowed: configs.map((item) => item.allowedModels ?? []), local: configs.map(isLocalProvider) };
+}
+
+export function createProcessor(config: DemesneConfig, dataDirectory: string, signedIn: Set<string>): MultiProviderProcessor {
+  const { processors, allowed } = readyProviders(config, dataDirectory, signedIn);
+  return new MultiProviderProcessor(processors, allowed);
 }
 
 function createSingleProcessor(settings: ProviderConfig, dataDirectory: string): ProviderTurnProcessor | undefined {

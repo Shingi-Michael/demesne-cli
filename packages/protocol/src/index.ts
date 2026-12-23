@@ -1,5 +1,8 @@
 import type { FoundryStage } from "./foundry-stage.ts";
 export const PROTOCOL_VERSION = 1 as const;
+/// The provider and model the daemon names while nothing is connected to answer:
+/// the window shows the first run on Home then.
+export const NOTHING_CONNECTED = "none";
 export * from "./breakage.ts";
 export * from "./worktree-jobs.ts";
 export * from "./panels.ts";

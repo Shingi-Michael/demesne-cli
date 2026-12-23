@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { HOME_SKIES, isHomeSky, mountMilkyWay, PIECES, SKY } from "../milkyway.ts";
 
 /// Just enough of a page for the sky to mount on: elements that keep what they were given.
-type Fake = { tag: string; className: string; src: string; alt: string; hidden: boolean; style: Record<string, string>; dataset: Record<string, string>; kids: Fake[]; append(...kids: Fake[]): void };
-const element = (tag: string): Fake => ({ tag, className: "", src: "", alt: "x", hidden: false, style: {}, dataset: {}, kids: [], append(...kids) { this.kids.push(...kids); } });
+type Fake = { tag: string; className: string; src: string; alt: string; hidden: boolean; style: Record<string, string>; dataset: Record<string, string>; low: boolean; classList: { toggle(name: string, on: boolean): void }; kids: Fake[]; append(...kids: Fake[]): void };
+const element = (tag: string): Fake => {
+  const made: Fake = { tag, className: "", src: "", alt: "x", hidden: false, style: {}, dataset: {}, low: false, classList: { toggle(name, on) { if (name === "low") made.low = on; } }, kids: [], append(...kids) { this.kids.push(...kids); } };
+  return made;
+};
 const realDocument = (globalThis as { document?: unknown }).document;
 afterEach(() => { (globalThis as { document?: unknown }).document = realDocument; });
 const mount = (dark: boolean, floor: () => number, piece?: Parameters<typeof mountMilkyWay>[3]) => {
@@ -42,6 +45,14 @@ test("the sky ends just under the top of the greeting, and follows it when Home 
   // a greeting above the panel's top never gives the sky a negative height
   floor = -80; sky.refit();
   expect(host.kids[0]!.style.height).toBe("0px");
+});
+
+test("in a window too short for it, the ship rests and only the sky shows", () => {
+  let floor = 220;
+  const { host, sky } = mount(true, () => floor);
+  expect(host.kids[0]!.low).toBe(false);
+  floor = 40; sky.refit(); expect(host.kids[0]!.low).toBe(true);
+  floor = 220; sky.refit(); expect(host.kids[0]!.low).toBe(false);
 });
 
 test("Home's sky flies the piece you picked, swaps it in place, and can be just the sky (pass 276)", () => {

@@ -22,7 +22,7 @@ bun run daemon
 bun run desktop
 ```
 
-The desktop window needs [Electron and the platform dependencies](docs/desktop.md#prerequisites). Without provider configuration the daemon uses a deterministic placeholder processor. Unit tests and desktop checks use deterministic/fake providers; normal verification does not need paid inference or a second local model process.
+The desktop window needs [Electron and the platform dependencies](docs/desktop.md#prerequisites). With no provider configured the daemon has nothing to answer with, and Home asks you to connect something. Unit tests and desktop checks use deterministic/fake providers; normal verification does not need paid inference or a second local model process.
 
 To build the app, with its own daemon and desktop host:
 
@@ -46,7 +46,7 @@ Keep the authenticated daemon client and credentials in the backend. Native dial
 | `apps/desktop/` | Electron window, restricted native bridge, Bun host sidecar, desktop integration checks |
 | `apps/desktop/workspace/` | The interface the window shows: renderer, authenticated host, state wire, Markdown |
 | `packages/workbench/` | Conversation entries, history, diffs, tool previews and allow rules |
-| `packages/setup/` | Host config, ChatGPT/Codex/OpenRouter sign-in, first-run setup state, provider probe, daemon control |
+| `packages/setup/` | Host config, ChatGPT/Codex/OpenRouter sign-in, finding model servers on this computer, daemon control |
 | `packages/protocol/` | API/event types and validation |
 | `packages/skills/` | Task skills offered through `use_skill` |
 | `packages/client/` | Typed authenticated HTTP/SSE client |

@@ -99,6 +99,17 @@ test("a chat on an OpenCode model carries on OpenCode's session, the chat so far
   expect(new OpencodeCli(directory, { which: () => "/bin/opencode" }).sessionFor("chat-1")).toBe("ses_9");
 });
 
+test("with no project it works in Demesne's own folder, on a session of its own", async () => {
+  const directory = scratch(), runs: { argv: string[]; cwd: string }[] = [];
+  const opencode = new OpencodeCli(directory, { which: () => "/bin/opencode", list: async () => listing,
+    spawn: (argv, cwd) => { runs.push({ argv, cwd }); return fakeProcess(run(`ses_${runs.length}`, "Hi.")); } });
+  const turn = async (cwd?: string) => { for await (const _ of opencode.inference("opencode/home-qwen/qwen4-35b", null, "chat-3", cwd)!.stream([{ role: "user", content: "hi" }], [], new AbortController().signal)) { /* drain */ } };
+  await turn(); await turn("/w");
+  expect(runs.map((item) => item.cwd)).toEqual([join(directory, "chats"), "/w"]);
+  expect(runs[1]!.argv).not.toContain("-s");
+  expect(opencode.sessionFor("chat-3")).toBe("ses_2");
+});
+
 test("a run that fails says why", async () => {
   const opencode = new OpencodeCli(scratch(), { which: () => "/bin/opencode", list: async () => listing,
     spawn: () => fakeProcess([{ type: "error", sessionID: "ses_3", error: { type: "provider.no-route", message: "Model unavailable: home-qwen/qwen4-35b" } }], 1) });

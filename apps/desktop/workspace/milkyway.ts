@@ -25,6 +25,8 @@ export const PIECES: Record<Exclude<HomeSky, "none">, string> = {
 };
 /// How far below the greeting's top the sky's fade may reach.
 const UNDER = 14;
+/// Less room than this and the piece would be a speck over the words: just the sky then.
+const ROOM = 96;
 
 export function mountMilkyWay(host: HTMLElement, dark: boolean, floor: () => number, piece: HomeSky = "flagship"): MilkyWay {
   const box = document.createElement("div"); box.className = "mw-hero";
@@ -40,7 +42,7 @@ export function mountMilkyWay(host: HTMLElement, dark: boolean, floor: () => num
     if (next !== "none") ship.src = PIECES[next];
   };
   // Home's greeting moved (it grew a line, or lost one): end the sky above it again.
-  const refit = () => { const next = Math.max(0, Math.round(floor() + UNDER)); if (next === height) return; height = next; box.style.height = `${next}px`; };
+  const refit = () => { const next = Math.max(0, Math.round(floor() + UNDER)); if (next === height) return; height = next; box.style.height = `${next}px`; box.classList.toggle("low", next < ROOM); };
   setDark(dark); setPiece(piece); refit();
   return { setDark, setPiece, refit };
 }

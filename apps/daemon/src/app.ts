@@ -805,7 +805,9 @@ export function createDaemonApp(options: {
     // A Claude Code or Antigravity model from the picker (pass 281) runs that tool.
     const harness = agentCli.harnessInference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
     if (harness) {
-      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Models and agents, or pick another model.`);
+      // Kept to some projects, a tool stays out of the chats outside them too.
+      const root = session?.workspace?.root;
+      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, root ?? join(dirname(options.databasePath), "chats"))) throw new Error(`${harness.providerId} is off ${root ? "in this project" : "outside the projects you picked for it"}. Turn it on in Settings › Models and agents, or pick another model.`);
       return harness;
     }
     // One of OpenCode's models runs OpenCode.

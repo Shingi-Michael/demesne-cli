@@ -23,6 +23,8 @@ export interface NewsEntry {
 }
 
 export const NEWS: readonly NewsEntry[] = [
+  { id: "tools-just-a-chat", day: "2026-12-23", title: "Claude Code answers in Just a chat", line: "No project needed. Antigravity and OpenCode do too, each in a folder of Demesne's own.", ask: "What can you help me with here?", read: "https://code.claude.com/docs/en/headless" },
+  { id: "first-run", day: "2026-12-23", title: "A first run that asks one thing", line: "On a new computer Home shows what can answer you, one press each, with no setup screens.", read: "https://www.nngroup.com/articles/empty-state-interface-design/" },
   { id: "foundry-place", day: "2026-12-23", title: "Foundry opens fast and keeps your place", line: "Only mockups near you load, and your notes go to the chat that made the mockup.", open: { page: "foundry" }, read: "https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API" },
   { id: "chat-search", day: "2026-12-23", title: "Search what was said in any chat", line: "All chats goes by day, says what each one is doing, and finds the words inside them.", open: { page: "active" }, read: "https://sqlite.org/fts5.html" },
   { id: "models-page", day: "2026-12-23", title: "Models and agents on one screen", line: "What is ready to answer comes first, each with its model and where it works.", open: { settings: "providers" }, read: "https://www.nngroup.com/articles/progressive-disclosure/" },

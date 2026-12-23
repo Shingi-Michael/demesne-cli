@@ -1,4 +1,4 @@
-import type { ModelDescriptor, PlanLimits } from "@demesne/protocol";
+import { NOTHING_CONNECTED, type ModelDescriptor, type PlanLimits } from "@demesne/protocol";
 import type { ProviderMessage, ProviderToolDefinition } from "@demesne/providers";
 import { snapshotTurnInference, type InferenceOverrides, type TurnInference, type TurnProcessor } from "./processor.ts";
 
@@ -52,7 +52,8 @@ export class MultiProviderProcessor implements TurnProcessor {
     }
     const fallback = processors.findIndex((_, index) => local[index]);
     // Moved again while already displaced: remember your choice, not the fallback.
-    this.displaced ??= { model: previous.model, provider: previous.provider, ...(previous.reasoning ? { reasoning: previous.reasoning } : {}) };
+    // The first provider you connect takes nothing's place, so there is no way back to keep.
+    if (previous.provider !== NOTHING_CONNECTED) this.displaced ??= { model: previous.model, provider: previous.provider, ...(previous.reasoning ? { reasoning: previous.reasoning } : {}) };
     this.selected = processors[fallback >= 0 ? fallback : 0]!;
     return { switched: true, model: this.selected.modelId, provider: this.selected.providerId, previous };
   }

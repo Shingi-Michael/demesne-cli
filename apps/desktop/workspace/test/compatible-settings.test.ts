@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, updateUserConfig } from "@demesne/config";
-import { compatibleSettings } from "../compatible-settings.ts";
+import { compatibleSettings, foundServers, serverLine, useServer } from "../compatible-settings.ts";
 import { ProviderAccounts } from "../providers.ts";
 
 const roots: string[] = [];
@@ -71,4 +71,30 @@ test("invalid destinations, redirects, rejected credentials and cancellation do 
   const controller = new AbortController();
   await expect(settings({}, true, (async () => {controller.abort(); return Response.json({data:[{id:args.model}]});}) as unknown as typeof fetch, controller.signal)).rejects.toThrow();
   expect(existsSync(path)).toBe(false);
+});
+
+/// Ollama on this computer: a chat model with room, a smaller one, and an embedding model.
+const ollama = (async (url) => {
+  if (!String(url).startsWith("http://127.0.0.1:11434/v1/")) throw new Error("nothing listens there");
+  return Response.json({ data: [{ id: "small", context_length: 8192 }, { id: "nomic-embed-text", context_length: 900000 }, { id: "large", context_length: 65536 }] });
+}) as typeof fetch;
+
+test("a server on your own machine connects without a key; one elsewhere still needs one", async () => {
+  const { path, config } = fixture();
+  const connect = (url: string, transport = ollama) => compatibleSettings(path, { key: "new:compatible", url, model: "large" }, true, new AbortController().signal, transport);
+  await expect(connect("https://gateway.example/v1")).rejects.toThrow("Enter an API key");
+  await connect("http://127.0.0.1:11434/v1");
+  expect(config().provider).toMatchObject({ id: "Ollama", url: "http://127.0.0.1:11434/v1", model: "large", contextWindow: 65536 });
+  expect(config().provider.apiKey).toBeUndefined();
+  expect(readFileSync(path, "utf8")).not.toContain("api_key");
+});
+
+test("the servers running here are found, count only chat models, and leave the list once connected", async () => {
+  const { path, config } = fixture();
+  const found = await foundServers(path, ollama);
+  expect(found.map((item) => [item.target.id, serverLine(item)])).toEqual([["ollama", "Running here with 2 models, no key needed"]]);
+  expect(await useServer(path, "ollama", new AbortController().signal, ollama)).toEqual({ message: "Connected Ollama.", model: "large" });
+  expect(config().provider.model).toBe("large");
+  expect(await foundServers(path, ollama)).toEqual([]);
+  await expect(useServer(path, "lmstudio", new AbortController().signal, ollama)).rejects.toThrow("stopped answering");
 });

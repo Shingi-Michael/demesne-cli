@@ -10,6 +10,8 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Changed
 
+- A model server on your own machines can be added without an API key.
+- **The first run is on Home.** With nothing connected yet, Home asks what should answer you and offers what this computer already has, one press each: Claude Code, Antigravity, OpenCode, Codex, and Ollama, LM Studio or llama.cpp when they run here. The setup screens and the `--setup` flag are gone, and the first thing you connect works without restarting the daemon.
 - **All chats** lists chats by day, with one line on what each one waits for, does, or was last asked. Its new search looks through what was said in every chat, not only the titles, and a result opens the chat at that message with the words marked.
 - **Settings › Models and agents** starts with what is ready to answer, one row for each: an agent tool has its model and where it works on the same row. What you could add comes after (browser sign-ins, the agent tools this computer doesn't have and where to get them, and one row for the API keys), then side work. Six groups are now three.
 - Claude Code's models in the picker are up to date: Claude Opus 5.6 and Claude Sonnet 5.6 take the place of 5.5. A chat you started on 5.5 keeps it.
@@ -20,6 +22,8 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Fixed
 
+- Claude Code, Antigravity and OpenCode models answer in **Just a chat** too, where they used to stop with "works in a project". They work in a folder of Demesne's own (`<data dir>/chats`), never your home folder, and a chat you move to a project carries on there.
+- Home's sky follows the window: after a resize the ship no longer covers the greeting, and in a window too short for it only the sky shows.
 - The window opens in the look you left: your theme, glass and ink are there from the first frame, also when you switch projects or try again after an error. The starting and error screens had no background until the app was up, so on glass their words sat on the bare wallpaper.
 - When Demesne can't start, the window says why. A mistake in `config.toml` now names the file, the table and the key, where it used to say only "Error invoking remote method 'demesne:request': Error: Desktop backend exited (1)".
 - A window in full screen stays in its full-screen look after you switch projects.

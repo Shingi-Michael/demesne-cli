@@ -1,4 +1,4 @@
-import { createDesktopBridge, type DesktopInvoke } from "./frontend-bridge.ts";
+import { createDesktopBridge, requestError, type DesktopInvoke } from "./frontend-bridge.ts";
 performance.mark("demesne-script");
 import type { WorkspaceSnapshot, StateUpdate } from "./workspace/state-wire.ts";
 import { checkResult, releaseLine, type AppUpdate } from "./workspace/release-line.ts";
@@ -44,9 +44,8 @@ const bridge = createDesktopBridge(invoke, showError);
 window.demesne = bridge.bridge;
 const projectName = (path: string) => path.replace(/[\\/]$/, "").split(/[\\/]/).at(-1) || path;
 const errorMessage = (error: unknown): string => {
-  const said = error instanceof Error ? error.message : error && typeof error === "object" && "message" in error ? String(error.message) : String(error || "The desktop backend stopped responding.");
-  // Electron puts its own words in front of an error that crossed from the app.
-  return said.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, "");
+  const said = error && typeof error === "object" && "message" in error ? error.message : error;
+  return requestError(String(said || "The desktop backend stopped responding.")).message;
 };
 function setBusy(value: boolean, message?: string) {
   busy = value;

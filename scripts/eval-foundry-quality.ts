@@ -162,7 +162,7 @@ const fake: TurnProcessor = {
   },
 };
 const processor = process.argv.includes("--fake") ? fake : createProcessor(config, dataDirectory, await signedInAccounts(dataDirectory));
-if (!processor) throw new Error("No provider is configured in ~/.demesne/config.toml");
+if (processor.providerId === "none") throw new Error("No provider is configured in ~/.demesne/config.toml");
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "demesne-foundry-quality-")));
 mkdirSync(join(root, "data"));

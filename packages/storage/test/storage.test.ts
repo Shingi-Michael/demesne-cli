@@ -491,6 +491,34 @@ describe("DemesneStore", () => {
     store.close();
   });
 
+  test("finds the messages that hold the words, with the words around them", () => {
+    const store = new DemesneStore(":memory:");
+    const say = (title: string, ask: string, answer: string) => {
+      const { session } = store.createSession(title);
+      const { turn } = store.createTurn(session.id, ask);
+      store.startTurn(turn.id);
+      store.appendModelMessage(turn.id, { role: "user", content: ask });
+      store.appendModelMessage(turn.id, { role: "assistant", content: answer });
+      store.completeTurn(turn.id);
+      return { session, turn };
+    };
+    const first = say("Panel", "Why does the chat\nflicker?", "The border repaints the \"panel\" for each token.");
+    const second = say("Picker", "Slim it down", "The list no longer flickers.");
+    const gone = say("Gone", "flicker", "flicker");
+    store.archiveSession(gone.session.id);
+
+    // Newest first; the last word matches while you type it.
+    const hits = store.searchMessages("flick");
+    expect(hits.map((hit) => [hit.title, hit.role, hit.turnId])).toEqual([["Picker", "assistant", second.turn.id], ["Panel", "user", first.turn.id]]);
+    expect(hits[1]!.snippet).toBe("Why does the chat \u0002flicker\u0003?");
+    expect(hits[0]!.workspace).toBeNull();
+    // Every word must be there, and signs in what you type are only signs.
+    expect(store.searchMessages('repaints* "panel" (')).toHaveLength(1);
+    expect(store.searchMessages("list panel")).toEqual([]);
+    expect(store.searchMessages(" *() ")).toEqual([]);
+    store.close();
+  });
+
   test("searches titles and transcripts, excluding archived sessions", () => {
     const store = new DemesneStore(":memory:");
     const { session } = store.createSession("Parser work");
@@ -684,6 +712,10 @@ describe("DemesneStore", () => {
     };
     const bad = settled("one", { ok: false, exitCode: 1, passed: 40, failed: 2, failures: [{ name: "total > empty basket", message: "Expected: 0\nReceived: NaN" }] });
     expect(bad).toMatchObject({ exitCode: 1, message: "2 failed, 40 passed\n\ntotal > empty basket\nExpected: 0\nReceived: NaN" });
+    // The source a runner prints around an error doesn't crowd out what it wanted and got.
+    const source = Array.from({ length: 12 }, (_, line) => `${line + 1} |   ${"const row = 1; ".repeat(6)}`).join("\n");
+    expect(settled("framed", { ok: false, exitCode: 1, passed: 3, failed: 1, failures: [{ name: "rounds once", message: `${source}\n         ^\nerror: expect(received).toBe(expected)\nExpected: 14.99\nReceived: 15` }] }))
+      .toMatchObject({ message: "1 failed, 3 passed\n\nrounds once\nerror: expect(received).toBe(expected)\nExpected: 14.99\nReceived: 15" });
     expect(settled("two", { ok: true, exitCode: 0, passed: 41, failed: 0, skipped: 1, failures: [] })).toMatchObject({ exitCode: 0, message: "41 passed, 1 skipped" });
     expect(settled("three", { ok: false, exitCode: null, timedOut: true, tail: "still going" })).toMatchObject({ timedOut: true, message: "timed out\n\nstill going" });
     store.close();

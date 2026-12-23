@@ -245,7 +245,7 @@ try {
   await until("the Point button is on", () => split.locator('[data-go="point"]').getAttribute("aria-pressed"), (on) => on === "true");
   await win.waitForTimeout(300);
   await act("/cart", click(90, 80));
-  const chip = win.locator(".point-chip");
+  const chip = win.locator(".point-chip:not(.page-chip)");
   await chip.waitFor();
   assert.match(await chip.innerText(), /Cart heading/);
   assert.match((await chip.getAttribute("title")) ?? "", /On http:\/\/localhost:\d+\/cart/);
@@ -263,7 +263,7 @@ try {
   await until("pointing again", () => split.locator('[data-go="point"]').getAttribute("aria-pressed"), (on) => on === "true");
   await act("/cart", [{ type: "keyDown", keyCode: "Escape" }, { type: "keyUp", keyCode: "Escape" }]);
   await until("Esc stops it", () => split.locator('[data-go="point"]').getAttribute("aria-pressed"), (on) => on === "false");
-  assert.equal(await win.locator(".point-chip").count(), 1, "nothing more was picked");
+  assert.equal(await win.locator(".point-chip:not(.page-chip)").count(), 1, "nothing more was picked");
   await chip.click();
   await chip.waitFor({ state: "detached" });
   console.log("PASS: Point picks what you click on the page into the next message as a chip, without taking the page; Esc stops it.");

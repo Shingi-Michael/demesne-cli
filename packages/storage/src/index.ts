@@ -1160,6 +1160,20 @@ export class DemesneStore {
     return row ? mapTurn(row) : null;
   }
 
+  /// Why a turn stopped, in the words it stopped with; null while it runs or when it finished.
+  turnStopReason(id: string): string | null {
+    const row = this.database.query(`SELECT payload FROM events WHERE session_id = (SELECT session_id FROM turns WHERE id = ?1) AND turn_id = ?1
+      AND type IN ('turn.failed', 'turn.cancelled', 'turn.interrupted') ORDER BY id DESC LIMIT 1`).get(id) as { payload: string } | null;
+    const message = row && (JSON.parse(row.payload) as { message?: unknown }).message;
+    return typeof message === "string" && message ? message : null;
+  }
+
+  /// A chat's first turn, without reading the rest of it.
+  firstTurn(sessionId: string): Turn | null {
+    const row = this.database.query("SELECT * FROM turns WHERE session_id = ? ORDER BY created_at, rowid LIMIT 1").get(sessionId) as TurnRow | null;
+    return row ? mapTurn(row) : null;
+  }
+
   appendModelMessage(turnId: string, message: Exclude<ModelMessage, { role: "system" }>): StoredModelMessage {
     const turn = this.getTurnOrThrow(turnId);
     if (turn.status !== "running") throw new InvalidStateError(`Turn cannot receive model context from ${turn.status}`);

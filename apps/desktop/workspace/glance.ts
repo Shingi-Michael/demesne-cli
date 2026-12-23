@@ -1,5 +1,8 @@
 import type { SessionStateResponse, TurnChange } from "@demesne/protocol";
+import { firstSentence } from "../../../packages/protocol/src/first-sentence.ts";
 import { waitingAsk } from "./away.ts";
+
+export { firstSentence } from "../../../packages/protocol/src/first-sentence.ts";
 
 /// Rest on a chat to see where it stands (pass 76 C): the sidebar row's card
 /// says what the row can't. Its wait in words, its branch and folder, what
@@ -21,21 +24,6 @@ export interface Glance {
 }
 
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
-
-/// The first sentence of an answer, without its Markdown.
-export function firstSentence(text: string): string | null {
-  const plain = text
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
-    .replace(/[*_~]{1,3}([^*_~]+)[*_~]{1,3}/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!plain) return null;
-  const end = plain.search(/[.!?](\s|$)/);
-  return clip(end >= 0 ? plain.slice(0, end + 1) : plain, 140);
-}
 
 export function changeCounts(changes: readonly TurnChange[]): Glance["changes"] {
   const live = changes.filter((change) => !change.reverted);

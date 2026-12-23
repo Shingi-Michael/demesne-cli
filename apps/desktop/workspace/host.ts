@@ -2112,6 +2112,10 @@ export class WorkspaceHost {
       return (await this.client.addRoutine(string(args.text, "routine", 2000), plain ? null : this.current?.session.workspace?.root ?? this.workspace)).routines;
     }
     if (method === "routine-set") return (await this.client.setRoutine(string(args.id, "routine", 200), args.on === true)).routines;
+    if (method === "routine-edit") return (await this.client.editRoutine(string(args.id, "routine", 200), string(args.text, "routine", 2000))).routines;
+    if (method === "routine-read") return await this.client.readRoutine(string(args.text, "routine", 2000));
+    if (method === "routine-run") return (await this.client.runRoutine(string(args.id, "routine", 200))).routines;
+    if (method === "routine-restore") return (await this.client.restoreRoutine(string(args.id, "routine", 200))).routines;
     if (method === "routine-remove") return (await this.client.removeRoutine(string(args.id, "routine", 200))).routines;
     // Foundry: what the agent made. The list and a source are read by the
     // window and by the viewer frame (which has no session).

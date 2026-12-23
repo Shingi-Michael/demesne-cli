@@ -118,7 +118,7 @@ All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whos
 | Breakage alerts | `POST /v1/breakage/alerts` ([breakage signals](../apps/daemon/src/breakage-signals.ts)) |
 | Threads and hand-offs | `GET /v1/threads?from=`, `GET /v1/jobs/:id/changes`, `POST /v1/jobs/:id/apply`, `/pr`, `/discard`, `/start`, `/retry`, `GET/POST /v1/handoffs/:handoffId` |
 | Memory | `POST /v1/memory/forget` |
-| Routines and assistant | `GET/POST /v1/routines` (`{text, workspace, assistant}`: one sentence, when then what), `PATCH/DELETE /v1/routines/:routineId` (`{on}`), kept in `routines.json` in the data directory; `GET/POST /v1/assistant` |
+| Routines and assistant | `GET/POST /v1/routines` (`{text, workspace, assistant}`: one sentence, when then what), `POST /v1/routines/read` (`{text}`: how a sentence would be read), `PATCH/DELETE /v1/routines/:routineId` (`{on}` or `{text}`), `POST /v1/routines/:routineId/run` and `/restore`, kept in `routines.json` in the data directory; `GET/POST /v1/assistant` |
 | Agents and Heartbeat | `GET/POST /v1/agent-choice`, `GET /v1/agents?workspace=`, `POST /v1/agents/open`, `GET /v1/heartbeat/agents` |
 | Today | `GET /v1/socials` and the routes under it ([socials](socials.md#where-it-lives)) |
 | Browser | `GET/POST /v1/browser/signins`, `POST /v1/browser/signins/remove`, `GET /v1/sessions/:id/browser/frame`, `POST /v1/sessions/:id/browser/take`, `/go`, `/input`, `/hand-back` |

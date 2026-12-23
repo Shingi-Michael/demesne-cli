@@ -1223,35 +1223,65 @@ body.desktop #desktop-sidebar button:focus-visible { outline-offset: -2px; }
 .cp-restore { flex: none; height: 26px; padding: 0 10px; border-radius: var(--r-sm); color: var(--t2); font-size: 12.5px; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
 .cp-restore:hover { color: var(--t1); background: var(--tone2); }
 .cp-empty { padding: 16px 10px; color: var(--t3); font-size: 13px; }
-/* Scheduled: routines, the week's runs, and a new routine written as one sentence. */
+/* Scheduled (pass 295 A): the sentence, then each routine with what came back; one opens in place. */
 .cp-lede { margin: 0 0 18px; color: var(--t3); font-size: 13.5px; line-height: 20px; }
 .cp-head { display: flex; justify-content: space-between; margin: 18px 0 4px; padding: 0 10px; color: var(--t3); font-size: 12px; font-weight: 500; }
 .cp-head span + span { color: var(--t4); font-weight: 400; font-variant-numeric: tabular-nums; }
+.desktop #page[data-kind="scheduled"] { max-width: 760px; }
+.sd-write, .sd-edit { display: flex; align-items: center; gap: 10px; transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease); }
+.sd-write { height: 46px; margin-top: 20px; padding: 0 14px; border-radius: 14px; background: color-mix(in srgb, var(--t1) 4%, transparent); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgb(var(--ink-fg) / 0.06); }
+.sd-write:focus-within { background: color-mix(in srgb, var(--t1) 6%, transparent); box-shadow: inset 0 0 0 1px var(--hair2), inset 0 1px 0 rgb(var(--ink-fg) / 0.09); }
+:is(.sd-write, .sd-edit) input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--t1); font-size: 13.5px; text-overflow: ellipsis; }
+.sd-write input::placeholder { color: var(--t4); }
+:is(.sd-write, .sd-edit) kbd { display: grid; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; color: var(--t3); font-size: 11px; background: color-mix(in srgb, var(--t1) 9%, transparent); place-items: center; transition: opacity 140ms var(--ease); }
+.sd-edit:not(.changed) kbd { opacity: 0; }
+.sd-read, .sd-error { margin: 9px 14px 0; color: var(--t3); font-size: 12.5px; line-height: 18px; }
+.sd-read:empty { display: none; }
+.sd-read b { color: var(--t1); font-weight: 500; }
+.sd-read.bad, .sd-error { color: var(--warn); }
+.sd-list { margin-top: 22px; }
+.sd-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 14px 9px 10px; border-radius: 12px; text-align: left; transition: background-color 140ms var(--ease); }
+.sd-item:not(.open) > .sd-row:hover { background: color-mix(in srgb, var(--t1) 4%, transparent); }
+.sd-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.need > .sd-row .sd-dot { background: var(--warn); }
+.bad > .sd-row .sd-dot { background: var(--bad); }
+.busy > .sd-row .sd-dot { background: var(--acc); }
+.sd-tx { flex: 1; min-width: 0; }
+.sd-tx :is(b, small), .sd-run b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-tx b { color: var(--t1); font-size: 13.5px; font-weight: 500; line-height: 20px; }
+.sd-tx em { color: var(--t3); font-style: normal; font-weight: 400; }
+.sd-tx small { color: var(--t2); font-size: 13px; line-height: 19px; }
+.sd-when { flex: none; max-width: 270px; overflow: hidden; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sd-when b { display: block; overflow: hidden; color: var(--t2); font-weight: 400; line-height: 20px; text-overflow: ellipsis; }
+.sd-when small { display: block; color: var(--t4); font-size: 12.5px; line-height: 19px; }
+.sd-item.off:not(.open) :is(b, small, em) { color: var(--t4); }
+.sd-item.open { margin: 4px 0; padding-bottom: 10px; border-radius: 14px; background: color-mix(in srgb, var(--t1) 4%, transparent); box-shadow: 0 0 0 1px var(--hair), inset 0 1px 0 rgb(var(--ink-fg) / 0.07); }
+.sd-edit { height: 38px; margin: 2px 14px 8px 28px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, var(--t1) 5%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.sd-edit:focus-within { box-shadow: inset 0 0 0 1px var(--hair2); }
+html[data-theme$="light"] :is(.sd-write, .sd-edit) { background: rgb(255 255 255 / 0.62); }
+.sd-item.open :is(.sd-read, .sd-error) { margin: -1px 14px 8px 40px; }
+.sd-runs { margin: 0 14px 0 28px; }
+.sd-run { display: flex; align-items: center; gap: 12px; width: calc(100% + 24px); height: 32px; margin: 0 -12px; padding: 0 12px; border-radius: 8px; font-size: 13px; text-align: left; transition: background-color 140ms var(--ease); }
+button.sd-run:hover { background: color-mix(in srgb, var(--t1) 5%, transparent); }
+.sd-run span { flex: none; width: 128px; color: var(--t3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.sd-run b { flex: 1; min-width: 0; color: var(--t2); font-weight: 400; }
+.sd-run u { color: var(--t4); text-decoration: none; }
+button.sd-run:hover :is(b, u) { color: var(--t1); }
+.sd-foot { display: flex; gap: 4px; margin: 8px 6px 0 20px; }
+.sd-foot s { flex: 1; }
+.sd-foot button { height: 26px; padding: 0 8px; border-radius: var(--r-sm); color: var(--t1); font-size: 12.5px; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+.sd-foot button:hover { background: var(--tone2); }
+.sd-foot .quiet { color: var(--t3); }
+.sd-foot .quiet:hover { color: var(--bad); background: var(--bad-soft); }
+/* Customize: each file a row with Edit and Run; Edit unfolds the file in place. */
 .sp-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px; border-radius: var(--r); box-shadow: inset 0 -1px 0 var(--hair); }
 .sp-row:hover { background: var(--surface2); }
-.sp-when { flex: none; width: 150px; color: var(--t3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .sp-what { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--t2); font-size: 13.5px; }
-.sp-what b { overflow: hidden; color: var(--t1); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.sp-sub { overflow: hidden; color: var(--t3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .sp-row:not(:has(b)) .sp-what { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-row:not(:has(b)) .sp-sub { display: inline; }
-.sp-where { flex: none; max-width: 120px; overflow: hidden; color: var(--t3); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-.sp-row.off :is(.sp-what b, .sp-when) { color: var(--t3); }
-.sp-switch, .sp-open, .sp-remove { flex: none; height: 26px; padding: 0 9px; border-radius: var(--r-sm); color: var(--t3); font-size: 12.5px; transition: background-color 140ms var(--ease), color 140ms var(--ease), opacity 140ms var(--ease); }
-.sp-switch { min-width: 38px; }
-.sp-switch.on { color: var(--ok); }
-.sp-open { color: var(--t1); }
-:is(.sp-switch, .sp-open, .sp-remove):hover { color: var(--t1); background: var(--tone2); }
-.sp-remove { opacity: 0; }
-.sp-row:hover .sp-remove, .sp-remove:focus-visible { opacity: 1; }
-.sp-remove:hover { color: var(--bad); background: var(--bad-soft); }
-.sp-new { display: flex; align-items: center; gap: 10px; height: 44px; margin-top: 18px; padding: 0 14px; border-radius: var(--r-lg); background: var(--tone); box-shadow: 0 0 0 1px var(--hair) inset; transition: box-shadow 160ms var(--ease), background-color 160ms var(--ease); }
-.sp-new:focus-within { background: var(--tone2); box-shadow: 0 0 0 1px var(--hair2) inset; }
-.sp-new input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--t1); font-size: 13.5px; }
-.sp-new input::placeholder { color: var(--t4); }
+.sp-open { flex: none; height: 26px; padding: 0 9px; border-radius: var(--r-sm); color: var(--t1); font-size: 12.5px; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+.sp-open:hover { background: var(--tone2); }
 .sp-hint, .sp-error { margin: 8px 14px 0; color: var(--t4); font-size: 12px; }
 .sp-error { color: var(--warn); }
-/* Customize: each file a row with Edit and Run; Edit unfolds the file in place. */
 .cz-row { min-height: 46px; }
 .cz-row.on { background: var(--surface2); }
 .cz-name { flex: none; width: 150px; overflow: hidden; color: var(--t1); font-size: 13.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

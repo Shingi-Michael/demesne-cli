@@ -31,7 +31,7 @@ import { noteKey, notesMessage, reviewRows, type DiffNote } from "./turn-review.
 import { pointLabel, pointMessage, type PointPick, type PointSource, type Pointed } from "./point.ts";
 import { linkMockups, mentionedMockups, mockupRefs, splitMockupRefs, type MockupName } from "./foundry-mention.ts";
 import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsTab } from "./chats-page.ts";
-import { scheduledPage } from "./scheduled-page.ts";
+import { readingLine, scheduledPage } from "./scheduled-page.ts";
 import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPage, unseenStories, whoName, type TodayUi } from "./today-page.ts";
 import { agentFace } from "@demesne/brand";
 import type { AgentRunsOn, MemoryView, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
@@ -74,7 +74,7 @@ import { customizePage, type CustomizeUi } from "./customize-page.ts";
 import { tableCells, tableCsv, tableMarkdown } from "./md-table.ts";
 import { GLASS_DEFAULT, GLASS_SHARP_DEFAULT, glassAlphas, isInk, isSettingsSection, notifyKinds, parseNumber, settingsNav, settingsHome, settingsPage, SETTINGS_ORDER, type BrowserSigninsView, type Ink, type MemoryPageView, type NotifyKind, type SettingsInfo, type SettingsSection, type SettingsView } from "./settings-page.ts";
 import type { CustomizeView } from "./customize.ts";
-import type { ChatCache, FoundryArtifact, FoundryArtifactDetail, FoundryListResponse, FoundryShelfVersion, PlanLimits, ProjectLook, Routine } from "@demesne/protocol";
+import type { ChatCache, FoundryArtifact, FoundryArtifactDetail, FoundryListResponse, FoundryShelfVersion, PlanLimits, ProjectLook, Routine, RoutineReading } from "@demesne/protocol";
 import { cacheHalfHTML } from "./cache-line.ts";
 import { glanceHTML, type Glance } from "./glance.ts";
 import { backChoices, backState } from "./back-later.ts";
@@ -4940,7 +4940,9 @@ const foundryChanged = new Set<string>();
 const foundryWant = new Map<string, string>();
 let archivedChats: ChatsPageChat[] | null = null;
 let routinesHere: Routine[] | null = null;
-const routineUi = { error: "", draft: "" };
+/// `draft` and `edit` are the words being typed, `reading` and `editReading` how the daemon reads them.
+const routineUi: { draft: string; reading: RoutineReading | null; refused: boolean; open: string | null; edit: string | null; editReading: RoutineReading | null; error: string }
+  = { draft: "", reading: null, refused: false, open: null, edit: null, editReading: null, error: "" };
 let customizeData: CustomizeView | null = null;
 const customizeUi: CustomizeUi = { editing: null, error: "" };
 async function customizeCall(method: string, args: Record<string, unknown> = {}) {
@@ -5205,7 +5207,7 @@ function openPage(kind: "" | PageKind) {
   if (kind === "foundry") foundryLooked();
   sidebarSignature = heroSignature = "";
   if (kind === "active" || kind === "archived") void loadArchived();
-  if (kind === "scheduled") { if (was !== "scheduled") routineUi.error = ""; void loadRoutines(); }
+  if (kind === "scheduled") { if (was !== "scheduled") Object.assign(routineUi, { error: "", open: null, edit: null, editReading: null }); void loadRoutines(); }
   if (kind === "customize") { if (was !== "customize") Object.assign(customizeUi, { editing: null, error: "" }); void loadCustomize(); }
   if (kind === "foundry") {
     if (was !== "foundry") {
@@ -5507,21 +5509,58 @@ async function loadArchived() {
   renderPage();
 }
 async function loadRoutines(method = "routines", args: Record<string, unknown> = {}) {
-  try {
-    routinesHere = await api<Routine[]>(method, args);
-    routineUi.error = "";
-    if (method === "routine-add") {
-      routineUi.draft = "";
-      const input = document.querySelector<HTMLInputElement>("#routine-new input");
-      if (input) input.value = "";
-    }
-  } catch (error) {
+  let refused = "";
+  try { routinesHere = await api<Routine[]>(method, args); }
+  catch (error) {
     routinesHere = routinesHere ?? [];
-    routineUi.error = errorWords(error);
+    refused = errorWords(error);
   }
-  renderPage();
-  if (method === "routine-add") document.querySelector<HTMLInputElement>("#routine-new input")?.focus({ preventScroll: true });
+  if (method === "routine-add") {
+    if (refused) Object.assign(routineUi, { reading: { error: refused }, refused: true });
+    else Object.assign(routineUi, { draft: "", reading: null, refused: false });
+  } else if (method === "routine-edit" && refused) routineUi.editReading = { error: refused };
+  else if (method !== "routines") { routineUi.error = refused; if (method === "routine-edit") routineUi.edit = routineUi.editReading = null; }
+  if (method !== "routines" && !refused) void refreshPlaces();
+  if (method === "routine-add" || method === "routine-edit") {
+    const input = document.querySelector<HTMLInputElement>(method === "routine-add" ? "#routine-new input" : "#page .sd-edit input");
+    if (input && !refused) input.value = method === "routine-add" ? "" : routinesHere.find((routine) => routine.id === args.id)?.text ?? input.value;
+    renderPage();
+    paintRoutineWords();
+    if (method === "routine-add") document.querySelector<HTMLInputElement>("#routine-new input")?.focus({ preventScroll: true });
+  } else renderPage();
+  return !refused;
 }
+/// The words being typed on Scheduled and how they are read: put in the
+/// fields after a redraw, never part of the page's own words.
+function paintRoutineWords() {
+  const fresh = document.querySelector<HTMLInputElement>("#routine-new input"), rewrite = document.querySelector<HTMLInputElement>("#page .sd-edit input");
+  const open = routinesHere?.find((routine) => routine.id === routineUi.open);
+  if (fresh && fresh !== document.activeElement) fresh.value = routineUi.draft;
+  if (rewrite && rewrite !== document.activeElement) rewrite.value = routineUi.edit ?? open?.text ?? "";
+  const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state?.workspace || "";
+  const chat = inAssistant() ? "in the assistant’s chat" : isPlain() ? "a chat with no project" : `a chat in ${here.replace(/[\\/]$/, "").split(/[\\/]/).at(-1)}`;
+  const line = (which: string, html: string, bad: boolean) => { const at = document.querySelector<HTMLElement>(`#page [data-read="${which}"]`); if (at) { if (at.innerHTML !== html) at.innerHTML = html; at.classList.toggle("bad", bad); } };
+  line("new", routineUi.draft.trim() ? readingLine(routineUi.reading, chat) : "", routineUi.refused);
+  line("edit", readingLine(routineUi.editReading, null), Boolean(routineUi.editReading && "error" in routineUi.editReading));
+  rewrite?.form?.classList.toggle("changed", routineUi.edit !== null && routineUi.edit.trim() !== open?.text);
+}
+/// As you write, the daemon reads the sentence back: a moment after the last key, the newest words win.
+let routineReadTimer: ReturnType<typeof setTimeout> | undefined;
+function readRoutineWords(which: "draft" | "edit", text: string) {
+  routineUi[which] = text;
+  const kept = which === "edit" && routinesHere?.find((routine) => routine.id === routineUi.open)?.text === text.trim();
+  if (which === "draft") routineUi.refused = false;
+  if (!text.trim() || kept) { routineUi[which === "draft" ? "reading" : "editReading"] = null; }
+  paintRoutineWords();
+  clearTimeout(routineReadTimer);
+  if (text.trim() && !kept) routineReadTimer = setTimeout(() => void api<RoutineReading>("routine-read", { text }).then((reading) => {
+    if (routineUi[which] !== text) return;
+    routineUi[which === "draft" ? "reading" : "editReading"] = reading;
+    paintRoutineWords();
+  }, () => { /* the next key asks again */ }), 140);
+}
+/// While Scheduled is in front, its rows follow the runs.
+setInterval(() => { if (pageOpen === "scheduled" && !document.hidden && routinesHere) void loadRoutines(); }, 5000);
 /// Pass 277 B: one mockup open on its own page has the whole window; the
 /// sidebar folds while it shows and comes back after (frontend.ts keeps the
 /// fold only if you didn't fold it yourself, and never saves it).
@@ -5575,9 +5614,7 @@ function renderPage() {
   const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
   let html = "";
   if (pageOpen === "scheduled") {
-    // Typing in the new routine keeps the field as it is.
-    if (document.activeElement?.closest("#routine-new")) routineUi.draft = (document.activeElement as HTMLInputElement).value;
-    html = scheduledPage({ routines: routinesHere, here: isPlain() ? "" : here, assistant: inAssistant(), error: routineUi.error, draft: routineUi.draft });
+    html = scheduledPage({ routines: routinesHere, here: isPlain() ? "" : here, open: routineUi.open, error: routineUi.error });
   } else if (pageOpen === "foundry") {
     const saves = foundrySaveCount();
     if (saves !== foundrySaves) { foundrySaves = saves; void loadFoundry(); }
@@ -5611,10 +5648,13 @@ function renderPage() {
   const googleFocus = active instanceof HTMLElement && googleAIForm?.element.contains(active) ? active : null;
   const field = !googleFocus && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && root.contains(active)
     ? { form: active.closest("form")?.className ?? "", kind: (active.closest("form") as HTMLElement | null)?.dataset.kind ?? "", value: active.value, at: active.selectionStart ?? 0, scroll: active.scrollTop } : null;
+  // So does a row of Scheduled, whose page follows its runs.
+  const pressed = pageOpen === "scheduled" && active instanceof HTMLButtonElement && root.contains(active) ? { action: active.dataset.action, args: active.dataset.args } : null;
   if (pageOpen === "foundry") drawFoundry(root, html);
   else { leaveFoundry(); root.innerHTML = html; }
   root.dataset.html = html;
   if (pageOpen === "today") mountReel(root);
+  if (pageOpen === "scheduled") paintRoutineWords();
   const googleSlot = root.querySelector<HTMLElement>("[data-google-provider], [data-anthropic-provider], [data-compatible-provider]");
   if (googleSlot) {
     const key = googleSlot.dataset.compatibleProvider ?? googleSlot.dataset.anthropicProvider ?? googleSlot.dataset.googleProvider!;
@@ -5630,6 +5670,7 @@ function renderPage() {
     const again = [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("form input, form textarea")].find((node) => node.closest("form")?.className === field.form && ((node.closest("form") as HTMLElement).dataset.kind ?? "") === field.kind);
     if (again) { again.value = field.value; again.focus({ preventScroll: true }); again.setSelectionRange(field.at, field.at); again.scrollTop = field.scroll; }
   }
+  if (pressed) [...root.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.dataset.action === pressed.action && node.dataset.args === pressed.args)?.focus({ preventScroll: true });
 }
 // Glass follows the slider as it moves, and is kept when you let go.
 document.getElementById("page")?.addEventListener("input", (event) => {
@@ -5641,6 +5682,24 @@ document.getElementById("page")?.addEventListener("input", (event) => {
 document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
   if (input instanceof HTMLInputElement && input.closest("#today-share") && input.name === "text") todayUi.share!.text = input.value;
+});
+document.getElementById("page")?.addEventListener("input", (event) => {
+  const input = event.target as HTMLElement;
+  if (input instanceof HTMLInputElement && input.name === "routine") readRoutineWords(input.closest(".sd-edit") ? "edit" : "draft", input.value);
+});
+// Escape takes back what you typed on Scheduled; once nothing is typed, it closes the row.
+document.getElementById("page")?.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLElement;
+  if (event.key !== "Escape" || !(input instanceof HTMLInputElement) || input.name !== "routine") return;
+  if (input.closest(".sd-edit")) {
+    const kept = routinesHere?.find((routine) => routine.id === routineUi.open)?.text ?? "";
+    if (input.value === kept) routineUi.open = null;
+    input.value = kept;
+    Object.assign(routineUi, { edit: null, editReading: null, error: "" });
+    renderPage(); paintRoutineWords();
+  } else if (input.value) { input.value = ""; readRoutineWords("draft", ""); }
+  else return;
+  event.preventDefault(); event.stopPropagation();
 });
 // A screenshot pasted into the Today composer goes with your post.
 document.getElementById("page")?.addEventListener("paste", (event) => {
@@ -5738,6 +5797,12 @@ document.getElementById("page")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = form.querySelector("input")?.value.trim() ?? "";
     if (text) void commentOn(form.dataset.id ?? "", text);
+    return;
+  }
+  if (form.classList.contains("sd-edit")) {
+    event.preventDefault();
+    const text = form.querySelector("input")?.value.trim() ?? "";
+    if (text && text !== routinesHere?.find((routine) => routine.id === form.dataset.kind)?.text) void loadRoutines("routine-edit", { id: form.dataset.kind, text });
     return;
   }
   if (form.id !== "routine-new") return;
@@ -7988,7 +8053,16 @@ async function dispatch(
     notice("Restarting the daemon…", { seat: "left", mark: "up" });
     return settingsCall("restart-daemon");
   }
-  if (action === "routine-set" || action === "routine-remove") return loadRoutines(action, args);
+  if (action === "routine-open") {
+    Object.assign(routineUi, { open: routineUi.open === args.id ? null : String(args.id), edit: null, editReading: null, error: "" });
+    return renderPage();
+  }
+  if (action === "routine-set" || action === "routine-run") return void await loadRoutines(action, args);
+  if (action === "routine-remove") {
+    const gone = routinesHere?.find((routine) => routine.id === args.id);
+    if (await loadRoutines(action, args) && gone) notice(`Deleted “${gone.prompt.length > 40 ? `${gone.prompt.slice(0, 39).trimEnd()}…` : gone.prompt}”`, { mark: "tray", seconds: 8, action: { label: "Undo", run: () => void loadRoutines("routine-restore", { id: gone.id }) } });
+    return;
+  }
   if (action === "cz-edit") return editCustomizable(String(args.path));
   if (action === "cz-cancel") { customizeUi.editing = null; return renderPage(); }
   if (action === "cz-run") { openPage(""); return setDraft(`/${String(args.name)} `); }

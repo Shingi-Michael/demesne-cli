@@ -561,6 +561,23 @@ export class WorkspaceHost {
       this.fail(error);
     }
   }
+  /// The model shown when nothing in this chat says otherwise: the daemon's
+  /// own, or none while nothing is connected (Home then shows the first run).
+  /// A tool's model (Claude Code…) belongs to its chats, not to the daemon, so
+  /// with no provider the last one you used carries on.
+  private daemonModel(health: { model: string; provider: string; reasoning?: string }, contextWindow?: number) {
+    this.reasoning = health.reasoning;
+    if (health.provider !== NOTHING_CONNECTED) {
+      this.activatedModel = { id: health.model, reasoning: health.reasoning };
+      this.model = { id: health.model, provider: health.provider, ...(contextWindow ? { contextWindow } : {}) };
+      return;
+    }
+    this.activatedModel = null;
+    const last = this.sessions.filter((session) => session.preferredModel && session.preferredModel !== NOTHING_CONNECTED && !session.preferredModel.startsWith("agent:"))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    this.model = { id: last?.preferredModel ?? "", provider: "" };
+    this.reasoning = last?.preferredReasoning ?? undefined;
+  }
   async connect(waitForModel = true) {
     this.connection = "connecting";
     this.lost ??= "starting";

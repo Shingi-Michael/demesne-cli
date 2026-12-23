@@ -528,7 +528,7 @@ function notice(message: string, how: Partial<PillSpec> = {}) {
 /// "Starting Demesne again" while it is brought back; "Demesne stopped", with Start, only when that didn't work.
 let outageKey = "", outageTimer: ReturnType<typeof setTimeout> | undefined, outageOver: (() => void) | undefined;
 function renderOutage(next: Snapshot) {
-  const out = next.untrustedWorkspace || next.setup ? null : next.outage;
+  const out = next.untrustedWorkspace ? null : next.outage;
   const key = out ? `${out.state} ${out.first} ${out.startable}` : "";
   if (key === outageKey) return;
   outageKey = key;

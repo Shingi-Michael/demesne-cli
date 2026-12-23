@@ -8,6 +8,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 - With the sidebar folded, Settings opens it for as long as Settings is open, so its list of pages and the way back are always there; it folds again when you leave. The folded strip has Scheduled too, and its Settings icon is the gear from the open sidebar.
 - **Settings › General › Updates** has **Restart** once a new version is downloaded, as the line above your name does.
+- Settings on every light theme has white glass cards instead of grey ones, and the shortcuts you use most stand two on a line.
 - Customize sends you to **Settings › Connections** to add a server, instead of explaining the config file.
 
 ### Fixed

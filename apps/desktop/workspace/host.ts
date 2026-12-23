@@ -328,6 +328,8 @@ export class WorkspaceHost {
   private disposed = false;
   private selectedSession?: string;
   private drafts = new Map<string, string>();
+  /// Files and pictures attached in a chat and not sent yet, kept while another chat is open.
+  private unsent = new Map<string, TurnAttachment[]>();
   /// The saved history of the last few chats opened, so opening one again
   /// fetches only what happened since instead of the whole chat (a long chat's
   /// history runs to tens of megabytes). Bounded by chats and by events.
@@ -704,6 +706,9 @@ export class WorkspaceHost {
     if (options.reuse && !title) {
       // The assistant's chat is never a new chat, even while it's empty, and
       // neither is an agent's (agent-cli.ts), which waits empty in the project.
+      // The list is asked for again first: a chat whose first turn just began
+      // still reads as empty in the old one, and "new chat" would open itself.
+      this.sessions = await this.client.listSessions();
       const empty = this.sessions.filter((session) => session.id !== this.assistant?.sessionId && !session.preferredModel?.startsWith("agent:") && (options.plain ? !session.workspace : session.workspace?.root === this.workspace) && !session.turns.length)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
       if (empty) {
@@ -738,7 +743,10 @@ export class WorkspaceHost {
   async select(id: string, waitForModel = true) {
     if (this.busy)
       throw new Error("Wait for the current session action to finish.");
-    if (this.current) this.drafts.set(this.current.session.id, this.draft);
+    if (this.current) {
+      this.drafts.set(this.current.session.id, this.draft);
+      this.unsent.set(this.current.session.id, this.attachments);
+    }
     const generation = this.generation + 1;
     let navigationReleased = false;
     this.busy = true;
@@ -774,7 +782,7 @@ export class WorkspaceHost {
         void restoredModel.catch(error => { if (this.current === selected) this.fail(error); });
       }
       this.planOnly = this.plans.get(id) ?? false;
-      this.attachments = [];
+      this.attachments = this.unsent.get(id) ?? [];
       this.reviewRevision++;
       this.reviewCache.clear();
       this.processes = [];
@@ -1240,7 +1248,7 @@ export class WorkspaceHost {
       await this.pinModel();
       const expanded = expandMentions(
         content,
-        this.files.map((file) => file.path),
+        this.files.filter((file) => file.status !== "D").map((file) => file.path),
       );
       const attached = this.attachments;
       const result = await this.client.submitTurn(id, {
@@ -1600,7 +1608,7 @@ export class WorkspaceHost {
     if (method === "new-session") {
       // Picking where a chat lives on Home takes what you typed with it.
       const carried = typeof args.draft === "string" ? args.draft : undefined;
-      if (carried !== undefined && this.current) { this.draft = ""; this.drafts.delete(this.current.session.id); }
+      if (carried !== undefined && this.current) { this.draft = ""; this.drafts.delete(this.current.session.id); this.attachments = []; }
       const id = await this.newSession(
         typeof args.title === "string" ? args.title : undefined,
         { plain: args.plain === true, reuse: args.reuse === true, waitForModel: false },

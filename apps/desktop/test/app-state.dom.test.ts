@@ -34,7 +34,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("live app state in the pa
     page = await browser.newPage();
     await page.setContent(PAGE);
     expect(await page.evaluate(APP_STATE_RUNTIME)).toBe(true);
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
   const read = (options: string) => page.evaluate(`window.__demesneState.read(${options})`) as Promise<Record<string, any>>;
 

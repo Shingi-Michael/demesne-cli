@@ -7,6 +7,10 @@ export * from "./plan-limits.ts";
 export * from "./file-preview.ts";
 import { isPullRequestUrl } from "./pull-requests.ts";
 
+/// One message that holds the words you searched for (GET /v1/search): the
+/// words around the match, the match between \u0002 and \u0003.
+export interface MessageHit { sessionId: string; title: string; workspace: string | null; turnId: string; role: "user" | "assistant"; at: string; snippet: string }
+
 export type EventType =
   | "command.changed"
   | "artifact.created"

@@ -5,7 +5,7 @@ import { listSourceDocuments, sourceDocumentResponse } from "./source-documents.
 import { CommandMonitor } from "./command-monitor.ts";
 import { workspaceReview } from "./workspace-review.ts";
 import { parseMailTurn } from "@demesne/protocol";
-import { firstSentence, waitingAsk, type AssistantResponse, type QuestionState, type ReviewScope, type RoutineReading, type RoutinesResponse, type TrustedResponse } from "@demesne/protocol";
+import { firstSentence, waitingAsk, waitingWords, type AssistantResponse, type QuestionState, type ReviewScope, type RoutineReading, type RoutinesResponse, type TrustedResponse } from "@demesne/protocol";
 import { readArtifact, ingestImage, imageSize, svgToPng, feedPicture } from "./artifacts.ts";
 import { useSkillTool } from "./skills.ts";
 import { assertPublic, webFetchTool, webSearchTool } from "./web.ts";
@@ -738,7 +738,7 @@ export function createDaemonApp(options: {
       if (turn.status === "queued" || turn.status === "running") {
         const state = store.getSessionState(run.sessionId), mine = <T extends { turnId: string }>(asks: T[]) => asks.filter((ask) => ask.turnId === turn.id);
         const ask = state && waitingAsk(mine(state.pendingPermissions), mine(state.pendingQuestions));
-        return ask ? { state: "needs", said: ask.kind === "question" ? ask.text : `Wants to ${ask.verb}${ask.target ? ` ${ask.target}` : ""}` } : { state: "working" };
+        return ask ? { state: "needs", said: waitingWords(ask) } : { state: "working" };
       }
       const reason = store.turnStopReason(turn.id);
       return turn.status === "failed" ? { state: "failed", ...(reason ? { said: firstSentence(reason, 24)?.replace(/\.$/, "") } : {}) } : { state: "stopped" };
@@ -1299,6 +1299,9 @@ export function createDaemonApp(options: {
         return json(store.permissionAsks(url.searchParams.get("workspace") ?? "") satisfies PermissionAsksResponse);
       }
       // Your plan's usage windows (ChatGPT), for the word under the composer.
+      if (request.method === "GET" && url.pathname === "/v1/search") {
+        return json({ hits: store.searchMessages((url.searchParams.get("query") ?? "").slice(0, 200)) });
+      }
       if (request.method === "GET" && url.pathname === "/v1/limits") {
         return json({ limits: processor.planLimits?.() ?? [] } satisfies PlanLimitsResponse);
       }

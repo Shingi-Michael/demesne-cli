@@ -48,6 +48,7 @@ import {
   type TurnVersions,
   derivePersistedRule,
   openedPullRequest,
+  type MessageHit,
 } from "@demesne/protocol";
 import { QuestionRepository } from "./questions.ts";
 export { QuestionStateError } from "./questions.ts";
@@ -239,6 +240,14 @@ const foundryShot = (image: ImageArtifact): FoundryShot => {
 const foundryArtifact = (row: FoundryRow): FoundryArtifact => ({ id: row.id, title: row.title, kind: row.kind, workspace: row.workspace,
   sessionId: row.session_id, createdAt: row.created_at, updatedAt: row.updated_at, version: row.version, description: row.description ?? "",
   basedOn: row.based_on && row.based_on_version ? { id: row.based_on, version: row.based_on_version } : null, ...(row.built ? { built: true as const } : {}) });
+
+/// The words around the first match, marked as FTS5's snippet() marks them.
+function around(content: string, word: string): string {
+  const at = content.toLowerCase().indexOf(word.toLowerCase());
+  if (at < 0) return content.slice(0, 140);
+  const from = Math.max(0, at - 60), to = Math.min(content.length, at + word.length + 80);
+  return `${from ? "…" : ""}${content.slice(from, at)}\u0002${content.slice(at, at + word.length)}\u0003${content.slice(at + word.length, to)}${to < content.length ? "…" : ""}`;
+}
 
 export class NotFoundError extends Error {}
 export class InvalidStateError extends Error {}
@@ -752,6 +761,40 @@ export class DemesneStore {
       const session = this.getSession(row.id);
       return session ? [session] : [];
     });
+  }
+
+  /// What was said, wherever the words are: the newest messages first, each
+  /// with the words around the match, the match itself between \u0002 and
+  /// \u0003. Archived chats and tool output stay out, as in searchSessions.
+  /// The last word matches as you type it ("flick" finds "flicker").
+  /// Read more: https://sqlite.org/fts5.html#the_snippet_function
+  searchMessages(query: string, limit = 60): MessageHit[] {
+    const words = (query.match(/[\p{L}\p{N}_]+/gu) ?? []).slice(0, 12);
+    if (!words.length) return [];
+    const bounded = Math.max(1, Math.min(limit, 200));
+    const rows = this.ftsEnabled
+      ? this.database.query(`
+          SELECT model_messages.session_id AS sessionId, sessions.title AS title, workspaces.root AS workspace,
+                 model_messages.turn_id AS turnId, model_messages.role AS role, model_messages.created_at AS at,
+                 snippet(message_search, 0, char(2), char(3), '…', 18) AS snippet
+          FROM message_search
+          JOIN model_messages ON model_messages.id = message_search.rowid
+          JOIN sessions ON sessions.id = model_messages.session_id
+          LEFT JOIN workspaces ON workspaces.id = sessions.workspace_id
+          WHERE message_search MATCH ? AND sessions.archived_at IS NULL
+          ORDER BY model_messages.id DESC LIMIT ?
+        `).all(words.map((word, at) => `"${word}"${at === words.length - 1 ? "*" : ""}`).join(" "), bounded) as MessageHit[]
+      : (this.database.query(`
+          SELECT model_messages.session_id AS sessionId, sessions.title AS title, workspaces.root AS workspace,
+                 model_messages.turn_id AS turnId, model_messages.role AS role, model_messages.created_at AS at,
+                 model_messages.content AS snippet
+          FROM model_messages JOIN sessions ON sessions.id = model_messages.session_id
+          LEFT JOIN workspaces ON workspaces.id = sessions.workspace_id
+          WHERE sessions.archived_at IS NULL AND model_messages.role IN ('user', 'assistant')
+            AND ${words.map(() => "model_messages.content LIKE ? ESCAPE '\\'").join(" AND ")}
+          ORDER BY model_messages.id DESC LIMIT ?
+        `).all(...words.map((word) => `%${word.replace(/_/g, "\\_")}%`), bounded) as MessageHit[]).map((hit) => ({ ...hit, snippet: around(hit.snippet, words[0]!) }));
+    return rows.map((hit) => ({ ...hit, snippet: hit.snippet.replace(/\s+/g, " ").trim() }));
   }
 
   renameSession(id: string, title: string): { session: Session; event: EventEnvelope } {

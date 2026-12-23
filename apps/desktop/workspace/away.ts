@@ -2,7 +2,7 @@ import type { Turn } from "@demesne/protocol";
 import { isMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
 import type { AwayAsk } from "../../../packages/protocol/src/waiting-ask.ts";
 
-export { waitingAsk, type AwayAsk } from "../../../packages/protocol/src/waiting-ask.ts";
+export { waitingAsk, waitingWords, type AwayAsk } from "../../../packages/protocol/src/waiting-ask.ts";
 
 /// Home's paragraph: what happened while you were away, written from the
 /// app's own state (no model), at most three sentences, what needs you first.

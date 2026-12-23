@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Backend } from "../electron/backend.ts";
+import { Backend, stoppedWords } from "../electron/backend.ts";
 function backend(script: string, native = async (_method: string, _args: Record<string, unknown>) => {}) {
   return new Backend({ executable: process.execPath, args: ["-e", script], env: process.env, emit() {}, native, log() {} });
 }
@@ -11,10 +11,18 @@ test("Electron host bridge correlates responses and native actions over private 
 });
 test("host failure rejects pending requests and EOF closes only the UI host", async () => {
   const bridge = backend("process.stdin.on('data',()=>process.exit(7));");
-  try { await expect(bridge.request("desktop-bootstrap")).rejects.toThrow("exited"); }
+  try { await expect(bridge.request("desktop-bootstrap")).rejects.toThrow("stopped (7)"); }
   finally { await bridge.close(); }
   const graceful = backend("process.stdin.on('data',()=>{});process.stdin.on('end',()=>process.exit(0));");
   const pending = graceful.request("desktop-bootstrap").catch(error => String(error));
   await graceful.close();
-  expect(await pending).toContain("exited");
+  expect(await pending).toContain("stopped (0)");
+});
+test("a backend that stopped says why in its own last words", async () => {
+  const bridge = backend("process.stdin.on('data',()=>{process.stderr.write('Demesne desktop: That folder is gone\\n',()=>process.exit(1));});");
+  try { await expect(bridge.request("desktop-bootstrap")).rejects.toThrow("That folder is gone."); }
+  finally { await bridge.close(); }
+  expect(stoppedWords("noise\nDemesne desktop: Use --server only once.\n", 1)).toBe("Use --server only once.");
+  expect(stoppedWords("Demesne desktop: config.toml has two mistakes:\n  line 3\n  line 9\n", 1)).toBe("config.toml has two mistakes:\n  line 3\n  line 9.");
+  expect(stoppedWords("Bun crashed", "SIGKILL")).toContain("stopped (SIGKILL)");
 });

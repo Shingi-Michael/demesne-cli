@@ -24,7 +24,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Foundry's look sees a cr
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined, executablePath: process.env.DEMESNE_CHROMIUM || undefined });
     tab = await browser.newPage({ viewport: { width: 1000, height: 700 } });
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
   const issues = async (crooked: boolean) => { await tab.setContent(page(crooked)); return (await tab.evaluate(LOOK_MEASURE) as LookMeasure).issues; };
 

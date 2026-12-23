@@ -48,6 +48,7 @@ test("a stretch of reads says how many files, a mixed look says it explored", ()
   expect(stretchWords([step("read_file", { input: { path: "a.ts" } }), step("search_files", { input: { query: "x" } }), step("list_files", { input: { path: "." } })], totals))
     .toMatchObject({ verb: "Explored · 3 steps", files: "read 1" });
   expect(stretchWords([step("edit_file", { input: { path: "one.ts" } })], totals).verb).toBe("Changed 1 file");
+  expect(stretchWords([step("delete_path", { input: { path: "old.ts" } }), step("git_status", {})], totals)).toMatchObject({ verb: "Changed 1 file", files: "1 deleted · old.ts" });
 });
 
 test("a read's paths and a file's name", () => {

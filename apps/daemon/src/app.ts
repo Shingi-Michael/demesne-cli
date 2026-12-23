@@ -19,6 +19,8 @@ import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
 import { githubTools } from "./github.ts";
 import { shipTool } from "./ship.ts";
+import { databaseTool } from "./database.ts";
+import { productionTool } from "./production.ts";
 import { foundryEditTool, foundryReadTool, searchFoundry, foundrySaveTool, foundryTryTool } from "./foundry.ts";
 import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
@@ -28,7 +30,7 @@ import { browserAddress, BrowserHandovers, browserProfile, BrowserReplays, brows
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
-import { COMPUTER, computerTool, macComputer, type ComputerDriver } from "./computer.ts";
+import { COMPUTER, computerTool, macComputer, windowsComputer, type ComputerDriver } from "./computer.ts";
 import { ComputerBridge } from "./computer-bridge.ts";
 import { AskLimits, askOnce } from "./foundry-ask.ts";
 import {
@@ -104,6 +106,9 @@ import { personalFilesTool } from "./personal-files.ts";
 import { PersonalIndex, searchPersonalFilesTool } from "./personal-index.ts";
 import { notifyPhoneTool, routineMessage, type Phone } from "./notify-phone.ts";
 import { MESSAGE_THREAD_TOOL, START_THREADS_TOOL, messageThreadTool, startThreadsTool } from "./threads.ts";
+/// The most of one step's result the chat asks for: past any tool's own limit
+/// but a server's (MCP) or a sub-agent's longest.
+const STEP_RESULT_CHARS = 400_000;
 /// What a thread never sees: Heartbeat, and starting threads of its own.
 const THREAD_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["heartbeat", START_THREADS_TOOL, MESSAGE_THREAD_TOOL]);
 import { modelScoreboard } from "./model-scoreboard.ts";
@@ -408,6 +413,10 @@ export function createDaemonApp(options: {
     const root = context.sessionId ? store.getSession(context.sessionId)?.workspace?.root : undefined;
     try { return root && workspaceTrust.isTrusted(canonicalWorkspace(root)) ? canonicalWorkspace(root) : null; } catch { return null; }
   }));
+  // The project's own database, read-only; a change tried and undone (database.ts).
+  tools.register(databaseTool());
+  // What real people hit in production: Sentry issues and Vercel logs, through their own set-up (production.ts).
+  tools.register(productionTool());
   // Run some tests, get back only the failures.
   tools.register(runTestsTool());
   // The plan checklist the chat shows as a ribbon on a turn of several steps.
@@ -460,8 +469,9 @@ export function createDaemonApp(options: {
   if (browser && browser.frame && outsideSignins) browser.onOutside = (chat, site) => outsideSignins.start(chat, site, browserProfile(store.getSession(chat)?.workspace?.root));
   // Open it behind Demesne, and show it on the right (pass 210 A).
   if (options.openShow !== false) { tools.register(openTool()); tools.register(showTool(pageLook)); }
-  // Using an app on the Mac (pass 283): asked per app, Esc stops the turn.
-  const computer = options.computer === false ? null : options.computer ?? (process.platform === "darwin" && options.openShow !== false ? macComputer() : null);
+  // Using an app on the Mac or a Windows PC (pass 283): asked per app, Esc stops the turn.
+  const computer = options.computer === false ? null : options.computer ?? (options.openShow === false ? null
+    : process.platform === "darwin" ? macComputer() : process.platform === "win32" ? windowsComputer() : null);
   if (computer) tools.register(computerTool(computer, {
     turnActive: (turnId) => activeControllers.has(turnId),
     stopTurn: (turnId) => {
@@ -799,7 +809,7 @@ export function createDaemonApp(options: {
     // A Claude Code or Antigravity model from the picker (pass 281) runs that tool.
     const harness = agentCli.harnessInference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
     if (harness) {
-      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Agents, or pick another model.`);
+      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Models and agents, or pick another model.`);
       return harness;
     }
     // One of OpenCode's models runs OpenCode.
@@ -1278,6 +1288,9 @@ export function createDaemonApp(options: {
         return json(store.permissionAsks(url.searchParams.get("workspace") ?? "") satisfies PermissionAsksResponse);
       }
       // Your plan's usage windows (ChatGPT), for the word under the composer.
+      if (request.method === "GET" && url.pathname === "/v1/search") {
+        return json({ hits: store.searchMessages((url.searchParams.get("query") ?? "").slice(0, 200)) });
+      }
       if (request.method === "GET" && url.pathname === "/v1/limits") {
         return json({ limits: processor.planLimits?.() ?? [] } satisfies PlanLimitsResponse);
       }
@@ -1461,7 +1474,7 @@ export function createDaemonApp(options: {
         let root: string;
         try { root = canonicalWorkspace(body.workspacePath); } catch (error) { return apiError("invalid_workspace", error instanceof Error ? error.message : "Invalid workspace", 400); }
         if (!workspaceTrust.isTrusted(root)) return apiError("workspace_untrusted", `Do you trust the files in ${root}?`, 403);
-        if (!agentChoice.allows(agent.id, root)) return apiError("agent_off", `${agent.name} is off in this project. Turn it on in Settings › Agents`, 403);
+        if (!agentChoice.allows(agent.id, root)) return apiError("agent_off", `${agent.name} is off in this project. Turn it on in Settings › Models and agents`, 403);
         let session = store.listSessions(500).find((item) => item.workspace?.root === root && item.preferredModel === agent.model) ?? null;
         if (!session) {
           session = store.createSession(agent.name, root).session;
@@ -1593,7 +1606,7 @@ export function createDaemonApp(options: {
         // A Claude Code or Antigravity model runs in its chat (inferenceIn): the
         // providers' own selection stays as it is.
         if (harnessOf(modelName)) {
-          if (!(await agentCli.harnessModelsSoon()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
+          if (!await agentCli.runsHarnessModel(modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
           return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (opencodeOf(modelName)) {
@@ -2308,6 +2321,12 @@ export function createDaemonApp(options: {
           return apiError("invalid_state", "Permission is no longer pending", 409);
         }
         return json({ permissionId: path[2], decision: body.decision }, 202);
+      }
+
+      // What a finished step gave back, when it is opened in the chat (pass 297 A).
+      if (request.method === "GET" && path.length === 5 && path[0] === "v1" && path[1] === "turns" && path[3] === "steps") {
+        const text = store.toolCallResult(path[2]!, path[4]!);
+        return json({ text: text.slice(0, STEP_RESULT_CHARS), cut: text.length > STEP_RESULT_CHARS });
       }
 
       if (

@@ -52,6 +52,7 @@ import {
 import { ProviderAccounts, type ProviderEntry } from "./providers.ts";
 import { GoogleAIConnection } from "./google-ai.ts";
 import { BreakageWatch } from "./breakage.ts";
+import { FoundryMail, type MailPicture } from "./foundry-mail.ts";
 import { ThreadWatch } from "./thread-watch.ts";
 import { expandCustomCommand, loadCustomCommands, mergeSlashCommands, type CustomCommand } from "./custom-commands.ts";
 import { customizeView, newCustomizable, readCustomizable, writeCustomizable } from "./customize.ts";
@@ -163,6 +164,11 @@ const AGENTS_POLL_MS = 15_000;
 
 /** All privileged operations stay here. The web renderer gets snapshots and a
  * fixed set of actions, never a daemon token, shell, arbitrary URL, or filesystem API. */
+/// A name as a person says it, or "" for an account that is nobody's name (root, unknown).
+export function personName(name: string): string {
+  const said = name.trim();
+  return /^(unknown|root|user|admin|ubuntu|runner)$/i.test(said) ? "" : said.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
 /// Who is at the keyboard, for the sidebar's foot: the account's full name
 /// on macOS, otherwise the login name.
 const YOU = (() => {
@@ -172,10 +178,12 @@ const YOU = (() => {
       if (full) return full;
     }
   } catch { /* fall back to the login name */ }
-  try { return userInfo().username; } catch { return ""; }
+  try { return personName(userInfo().username); } catch { return ""; }
 })();
 const HISTORY_CHATS = 4, HISTORY_EVENTS = 80_000;
 /// A chat, or a project folder (Settings), whose memory a call is about.
+/// Nothing answers at the daemon's address any more. A daemon that is slow, or says no, is still there.
+const gone = (error: unknown) => /^(?:ECONNREFUSED|ConnectionRefused|FailedToOpenSocket|EHOSTUNREACH|ENETUNREACH|ECONNRESET|ConnectionClosed)$/.test(String((error as { code?: unknown } | null)?.code ?? ""));
 function memoryWhere(args: Record<string, unknown>): { session: string } | { root: string } {
   if (typeof args.session === "string" && args.session) return { session: args.session.slice(0, 200) };
   return { root: typeof args.root === "string" ? args.root.slice(0, 4000) : "" };
@@ -184,7 +192,7 @@ function memoryWhere(args: Record<string, unknown>): { session: string } | { roo
 export class WorkspaceHost {
   settings: CliSettings;
   setup: WorkspaceSetup | null = null;
-  /// Settings › Providers: each provider's sign-in state, and the one being
+  /// Settings › Models and agents: each provider's sign-in state, and the one being
   /// signed in while its browser flow is open.
   providers: { items: ProviderEntry[]; signingIn: string | null; message: string | null; loading: boolean } = { items: [], signingIn: null, message: null, loading: false };
   private providerAccounts: NonNullable<WorkspaceHostOptions["providerAccounts"]> | null = null;
@@ -239,6 +247,24 @@ export class WorkspaceHost {
     client: () => this.client,
     publish: () => this.publish(),
     merged: () => { void this.refreshFiles().catch(() => {}); void this.refreshProcesses(); },
+  });
+  /// Words from Foundry's page for the chats that made its mockups (the open one, or any other).
+  private readonly foundryMail = new FoundryMail({
+    client: () => this.client,
+    ready: async (id, text) => {
+      if (this.current?.session.id !== id) return text;
+      // You may open another chat meanwhile: this one then keeps the model it has.
+      await this.pinModel().catch((error) => { if (this.current?.session.id === id) throw error; });
+      return expandMentions(text, this.files.map((file) => file.path));
+    },
+    plans: (id) => this.plans.get(id) ?? false,
+    taken: (id, turn, text) => {
+      const session = this.current;
+      if (session?.session.id !== id) return;
+      session.ensureTurn(turn);
+      this.publish();
+      void this.nameChat(session, text);
+    },
   });
   /// Breakage alerts have loaded.
   breakageStarted: Promise<void> = Promise.resolve();
@@ -302,6 +328,8 @@ export class WorkspaceHost {
   private disposed = false;
   private selectedSession?: string;
   private drafts = new Map<string, string>();
+  /// Files and pictures attached in a chat and not sent yet, kept while another chat is open.
+  private unsent = new Map<string, TurnAttachment[]>();
   /// The saved history of the last few chats opened, so opening one again
   /// fetches only what happened since instead of the whole chat (a long chat's
   /// history runs to tens of megabytes). Bounded by chats and by events.
@@ -495,7 +523,7 @@ export class WorkspaceHost {
         this.themeRefreshTimer=setInterval(() => {
           if (this.disposed || this.themeRefreshBusy) return;
           this.themeRefreshBusy=true;
-          void this.refreshThemes().catch(() => {}).finally(() => { this.themeRefreshBusy=false; });
+          void this.refreshThemes().then(() => { this.missed = 0; }, (error) => this.noticeLoss(error)).finally(() => { this.themeRefreshBusy=false; });
         }, 2000);
         this.themeRefreshTimer.unref?.();
       }
@@ -523,7 +551,7 @@ export class WorkspaceHost {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
       }
-      if (this.selectedSession) await this.select(this.selectedSession, waitForModel);
+      if (this.selectedSession) await this.reopen(this.selectedSession, waitForModel);
       else if (this.options.home === "plain") await this.newSession(undefined, { plain: true, reuse: true, waitForModel });
       else {
         try {
@@ -552,10 +580,34 @@ export class WorkspaceHost {
         } catch {}
       }
       this.connection = "offline";
-      this.error = managedBy ? managedDaemonMessage(this.settings.dataDirectory, managedBy) : error instanceof Error ? error.message : String(error);
+      this.error = managedBy ? managedDaemonMessage(this.settings.dataDirectory, managedBy) : gone(error) ? `Can’t reach Demesne’s daemon at ${new URL(this.client.server).host}. Trying again.` : error instanceof Error ? error.message : String(error);
       this.publish();
       this.scheduleReconnect();
     }
+  }
+  /// The daemon can go away while the window is open (it crashed, or was stopped). The theme check asks it
+  /// something every two seconds; with no answer twice in a row it is gone, and the window says so and brings it back
+  /// instead of looking online until the next message fails.
+  private missed = 0;
+  private restarting = false;
+  private recovering: Promise<void> | null = null;
+  private noticeLoss(error: unknown) {
+    if (!gone(error) || this.connection !== "online" || this.busy || this.restarting || this.replacingDaemon) return;
+    if (++this.missed >= 2) void this.recover().catch(() => {});
+  }
+  private recover(): Promise<void> {
+    this.missed = 0;
+    return this.recovering ??= this.connect(false).finally(() => { this.recovering = null; });
+  }
+  /// The chat that was open when the connection went, with the files waiting on its next message and the words
+  /// queued behind a turn that was cut off (back in the composer, to send again or not).
+  private async reopen(id: string, waitForModel: boolean) {
+    const same = this.current?.session.id === id, files = this.attachments, queued = this.queue;
+    await this.select(id, waitForModel);
+    if (!same || (!files.length && !queued.trim())) return;
+    this.attachments = files;
+    if (queued.trim()) { this.draft = this.draft.trim() ? `${queued}\n\n${this.draft}` : queued; this.draftVersion++; }
+    this.publish();
   }
   private scheduleReconnect() {
     if (this.disposed || this.reconnectTimer || this.connection === "online") return;
@@ -654,6 +706,9 @@ export class WorkspaceHost {
     if (options.reuse && !title) {
       // The assistant's chat is never a new chat, even while it's empty, and
       // neither is an agent's (agent-cli.ts), which waits empty in the project.
+      // The list is asked for again first: a chat whose first turn just began
+      // still reads as empty in the old one, and "new chat" would open itself.
+      this.sessions = await this.client.listSessions();
       const empty = this.sessions.filter((session) => session.id !== this.assistant?.sessionId && !session.preferredModel?.startsWith("agent:") && (options.plain ? !session.workspace : session.workspace?.root === this.workspace) && !session.turns.length)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
       if (empty) {
@@ -688,7 +743,10 @@ export class WorkspaceHost {
   async select(id: string, waitForModel = true) {
     if (this.busy)
       throw new Error("Wait for the current session action to finish.");
-    if (this.current) this.drafts.set(this.current.session.id, this.draft);
+    if (this.current) {
+      this.drafts.set(this.current.session.id, this.draft);
+      this.unsent.set(this.current.session.id, this.attachments);
+    }
     const generation = this.generation + 1;
     let navigationReleased = false;
     this.busy = true;
@@ -724,7 +782,7 @@ export class WorkspaceHost {
         void restoredModel.catch(error => { if (this.current === selected) this.fail(error); });
       }
       this.planOnly = this.plans.get(id) ?? false;
-      this.attachments = [];
+      this.attachments = this.unsent.get(id) ?? [];
       this.reviewRevision++;
       this.reviewCache.clear();
       this.processes = [];
@@ -1130,6 +1188,26 @@ export class WorkspaceHost {
       if (JSON.stringify(asks) !== JSON.stringify(this.asks)) { this.asks = asks; this.publish(); }
     } catch { /* an older daemon; the line stays away */ }
   }
+  /// Pin the open chat's initial choice too, so another window cannot change the
+  /// model/effort of its next turn by moving the daemon-wide picker.
+  private async pinModel() {
+    const session = this.current!;
+    await this.inferenceReady;
+    if (this.current !== session) throw new Error("The session changed. Try the action again.");
+    if (!this.model.id || (session.session.preferredModel && (session.session.preferredModel !== this.model.id || session.session.preferredReasoning || !this.reasoning))) return;
+    const { session: saved } = await this.client.updateSession(session.session.id, { preferredModel: this.model.id, preferredReasoning: this.reasoning ?? null });
+    session.session.preferredModel = saved.preferredModel;
+    session.session.preferredReasoning = saved.preferredReasoning;
+  }
+  /// A chat with no name yet takes one from its first words.
+  private async nameChat(session: WorkspaceSession, content: string) {
+    if (!isPlaceholderTitle(session.session.title)) return;
+    const title = titleFromRequest(content);
+    try {
+      await this.client.updateSession(session.session.id, { title });
+      session.session.title = title;
+    } catch {}
+  }
   async submit(content: string, planOnly = this.planOnly, permissionMode: "ask" | "allow" = "ask", wait = false) {
     if (!this.current || this.connection !== "online")
       throw new Error("Connect to the daemon first.");
@@ -1167,18 +1245,10 @@ export class WorkspaceHost {
     this.error = null;
     this.publish();
     try {
-      await this.inferenceReady;
-      if (this.current !== session) throw new Error("The session changed. Try the action again.");
-      // Pin a chat's initial choice too, so another window cannot change the
-      // model/effort of its next turn by moving the daemon-wide picker.
-      if (this.model.id && (!session.session.preferredModel || (session.session.preferredModel === this.model.id && !session.session.preferredReasoning && this.reasoning))) {
-        const { session: saved } = await this.client.updateSession(id, { preferredModel: this.model.id, preferredReasoning: this.reasoning ?? null });
-        session.session.preferredModel = saved.preferredModel;
-        session.session.preferredReasoning = saved.preferredReasoning;
-      }
+      await this.pinModel();
       const expanded = expandMentions(
         content,
-        this.files.map((file) => file.path),
+        this.files.filter((file) => file.status !== "D").map((file) => file.path),
       );
       const attached = this.attachments;
       const result = await this.client.submitTurn(id, {
@@ -1196,13 +1266,7 @@ export class WorkspaceHost {
         this.draftVersion++;
         this.restored = false;
       }
-      if (isPlaceholderTitle(session.session.title)) {
-        const title = titleFromRequest(content);
-        try {
-          await this.client.updateSession(id, { title });
-          session.session.title = title;
-        } catch {}
-      }
+      await this.nameChat(session, content);
       return { turnId: result.turn.id };
     } finally {
       this.busy = false;
@@ -1394,7 +1458,21 @@ export class WorkspaceHost {
       this.panelWatchTimer.unref();
     }
   }
+  /// One action from the window. When the daemon turns out to be gone, it is brought back first: a message is
+  /// then sent again unless the chat already has it, anything else says what happened in plain words.
   async handle(method: string, raw: unknown): Promise<unknown> {
+    const had = new Set(this.current?.state.session.turns.map((turn) => turn.id));
+    try { return await this.perform(method, raw); }
+    catch (error) {
+      if (!gone(error) || this.disposed || this.restarting || this.replacingDaemon || ["connect", "start-daemon", "restart-daemon"].includes(method)) throw error;
+      // Something else refused (a model server being set up, say): the daemon still answers.
+      if (method !== "submit" && await this.client.health().then(() => true, () => false)) throw error;
+      if (this.connection === "online") await this.recover().catch(() => {});
+      if (method === "submit" && (this.connection as string) === "online") return this.current?.state.session.turns.some((turn) => !had.has(turn.id)) ? undefined : this.perform(method, raw);
+      throw new Error((this.connection as string) === "online" ? "Demesne lost its daemon for a moment; it is back. Try that again." : "Demesne can’t reach its daemon. It keeps trying; try that again in a moment.");
+    }
+  }
+  private async perform(method: string, raw: unknown): Promise<unknown> {
     const args = argsRecord(raw ?? {});
     const globals = new Set([
       "bootstrap",
@@ -1420,6 +1498,9 @@ export class WorkspaceHost {
       // Notes pinned on Foundry and not sent yet, kept by the daemon.
       "foundry-notes",
       "foundry-notes-set",
+      // Words from Foundry's page to the chat that made a mockup, open or not.
+      "foundry-send",
+      "foundry-sent",
       "google-ai-cancel", "anthropic-cancel", "compatible-cancel",
       // The sidebar's right-click menu acts on any chat or project.
       "delete-chat",
@@ -1527,7 +1608,7 @@ export class WorkspaceHost {
     if (method === "new-session") {
       // Picking where a chat lives on Home takes what you typed with it.
       const carried = typeof args.draft === "string" ? args.draft : undefined;
-      if (carried !== undefined && this.current) { this.draft = ""; this.drafts.delete(this.current.session.id); }
+      if (carried !== undefined && this.current) { this.draft = ""; this.drafts.delete(this.current.session.id); this.attachments = []; }
       const id = await this.newSession(
         typeof args.title === "string" ? args.title : undefined,
         { plain: args.plain === true, reuse: args.reuse === true, waitForModel: false },
@@ -1849,6 +1930,9 @@ export class WorkspaceHost {
       await this.open(absolute);
       return;
     }
+    // What a finished step gave back, when you open it. By its turn, so a
+    // thread beside the chat opens its own steps too.
+    if (method === "step-result") return this.client.stepResult(string(args.turnId, "turn id", 200), string(args.toolCallId, "tool call id", 200));
     if (method === "file-edit-details") {
       const turnId = string(args.turnId, "turn id", 200);
       const toolCallId = string(args.toolCallId, "tool call id", 200);
@@ -2074,6 +2158,15 @@ export class WorkspaceHost {
       if (!Array.isArray(args.notes)) throw new Error("Invalid notes");
       return this.client.foundrySetWaitingNotes(string(args.id, "artifact", 200), Number(args.version) || 1, args.notes as Record<string, unknown>[]);
     }
+    if (method === "foundry-send") {
+      if (this.connection !== "online") throw new Error("Connect to the daemon first.");
+      const pictures = (Array.isArray(args.pictures) ? args.pictures : []).slice(0, 10).map((picture): MailPicture => {
+        if (!isRecord(picture) || typeof picture.data !== "string") throw new Error("Invalid picture");
+        return { name: string(picture.name, "picture name", 200), mimeType: string(picture.mimeType, "picture type", 100), data: Buffer.from(picture.data, "base64") };
+      });
+      return this.foundryMail.send(string(args.letter, "message", 100), string(args.id, "chat", 200), string(args.text, "message"), pictures);
+    }
+    if (method === "foundry-sent") return this.foundryMail.state(string(args.letter, "message", 100));
     if (method === "foundry-data-set") return this.client.foundrySetData(string(args.id, "artifact", 200), string(args.name, "name", 200), args.value ?? null);
     if (method === "foundry-ask") return this.client.foundryAsk(string(args.id, "artifact", 200), string(args.question, "question", 8000));
     if (method === "foundry-branch") {
@@ -2112,7 +2205,12 @@ export class WorkspaceHost {
       await this.refreshSessions();
       return;
     }
-    // All chats: the archived ones, newest first, and Restore.
+    // All chats: what was said in any of them (the assistant's own chat stays out).
+    if (method === "search-messages") {
+      const mine = this.assistant?.sessionId;
+      return { hits: (await this.client.searchMessages(string(args.query, "search", 200))).filter((hit) => hit.sessionId !== mine) };
+    }
+    // The archived ones, newest first, and Restore.
     if (method === "archived-list") {
       return { sessions: (await this.client.listArchivedSessions()).map((session) => ({ id: session.id, title: session.title, archivedAt: session.archivedAt ?? session.updatedAt, updatedAt: session.updatedAt, turns: session.turns.length, workspace: session.workspace?.root })) };
     }
@@ -2228,7 +2326,7 @@ export class WorkspaceHost {
       this.reloadSettings();
       return this.settingsInfo();
     }
-    // Settings › Agents (pass 206 A): the one switch, or one agent's place.
+    // Settings › Models and agents (pass 206 A): the one switch, or one agent's place.
     if (method === "agent-choice") {
       const mode = args.mode;
       if (mode !== undefined && mode !== "every" && mode !== "some" && mode !== "off") throw new Error("Invalid value");
@@ -2242,7 +2340,7 @@ export class WorkspaceHost {
       void this.refreshAgents();
       return this.settingsInfo();
     }
-    // Settings › Agents › Models: the model (and Codex thinking level) an agent works on.
+    // Settings › Models and agents: the model (and Codex thinking level) an agent works on.
     if (method === "agent-model") {
       await this.client.setAgentModel(string(args.agent, "agent", 40), args.model ? string(args.model, "model", 80) : null, args.effort ? string(args.effort, "thinking level", 10) : null);
       return this.settingsInfo();
@@ -2285,13 +2383,16 @@ export class WorkspaceHost {
       const busy = this.sessions.some((session) => ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
       if (busy) throw new Error("Something is working. Restart the daemon when it is done.");
       const control = this.daemonControl();
-      const stopped = await stopDaemon(control);
-      if (!stopped.stopped && stopped.message !== "Daemon is not running.") throw new Error(stopped.message);
-      // A scheduled task's daemon comes back on its own within seconds; one
-      // started here would take the data directory from it.
-      const managedBy = managedDaemonBy(this.settings.dataDirectory);
-      if (managedBy) await this.awaitManagedDaemon(managedBy);
-      else await this.startDaemon();
+      this.restarting = true;
+      try {
+        const stopped = await stopDaemon(control);
+        if (!stopped.stopped && stopped.message !== "Daemon is not running.") throw new Error(stopped.message);
+        // A scheduled task's daemon comes back on its own within seconds; one
+        // started here would take the data directory from it.
+        const managedBy = managedDaemonBy(this.settings.dataDirectory);
+        if (managedBy) await this.awaitManagedDaemon(managedBy);
+        else await this.startDaemon();
+      } finally { this.restarting = false; }
       this.restartFor.clear();
       return this.settingsInfo();
     }
@@ -2382,6 +2483,7 @@ export class WorkspaceHost {
     if (this.panelWatchTimer) clearInterval(this.panelWatchTimer);
     this.breakage.stop();
     this.threads.stop();
+    this.foundryMail.stop();
     this.setup?.dispose();
     this.disposed = true;
     if (this.reconnectTimer) {

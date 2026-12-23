@@ -267,7 +267,7 @@ test.each(["partial", "full"] as const)("%s undo invalidates a checkpoint and re
     expect(messages).not.toContain("Historical conversation checkpoint");
     expect((await client.getSessionState(id)).session.turns[0]?.responseText).toBe("Answer 0");
     // Room for all five turns beside a project chat's whole tool list.
-  }, { undo: true, capacity: 40_000 });
+  }, { undo: true, capacity: 48_000 });
 });
 
 test("undo during summarization prevents committing a stale checkpoint", async () => {

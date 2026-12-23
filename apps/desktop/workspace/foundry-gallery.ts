@@ -4,7 +4,7 @@
 /// mockup, with a line back here. A row of kinds starts something new (step 2).
 import type { FoundryArtifact, FoundryShelfVersion, ProjectLook } from "@demesne/protocol";
 import { dayWord } from "./chats-page.ts";
-import { frameURL, KIND_WORD, shelfKey } from "./foundry-page.ts";
+import { KIND_WORD, pictureURL, shelfKey } from "./foundry-page.ts";
 
 const h = (value: unknown) =>
   String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -80,19 +80,22 @@ const act = (action: string, args: Record<string, unknown>) => `data-action="${a
 
 /// A card's picture: the mockup's newest version, drawn small. Pages load
 /// only near the screen, take no input and play no demo; a Markdown
-/// document shows its first lines.
+/// document shows its first lines. A phone's page or a small part is drawn
+/// at its own width, not stretched over a desktop's.
 export function thumbHTML(item: FoundryArtifact, at: string) {
   if (item.kind === "markdown") return `<article class="fd-doc markdown fg-doc" data-md="${h(shelfKey(item.id, item.version))}" data-at="${h(at)}" aria-hidden="true"></article>`;
-  return `<iframe class="fg-frame" src="${h(`${frameURL(item.id, item.version)}&at=${Date.parse(at) || 0}`)}" loading="lazy" tabindex="-1" inert aria-hidden="true" sandbox="allow-scripts" referrerpolicy="no-referrer" title=""></iframe>`;
+  return `<iframe class="fg-frame" src="${h(pictureURL(item.id, item.version, at))}" loading="lazy" tabindex="-1" inert aria-hidden="true" sandbox="allow-scripts" referrerpolicy="no-referrer" title=""></iframe>`;
 }
 
+/// The surfaces narrower than a card's picture is drawn for.
+const narrow = (frame: string | undefined) => frame === "phone" || frame === "part" ? ` ${frame}` : "";
 function card(item: FoundryArtifact, view: GalleryView, pinned: boolean) {
   const newest = view.versions.find((version) => version.artifactId === item.id && version.version === item.version);
   const at = newest?.createdAt ?? item.updatedAt;
   const where = view.gallery.filter === "here" ? "" : ` · ${h(projectName(item.workspace))}`;
   const shared = view.shared.has(item.id) ? " · Shared" : "";
   return `<div class="fg-card${pinned ? " pinned" : ""}" data-fg="${h(item.id)}">`
-    + `<div class="fg-th">${thumbHTML(item, at)}</div>`
+    + `<div class="fg-th${narrow(newest?.stage?.surface?.frame)}">${thumbHTML(item, at)}</div>`
     + `<b class="fg-name">${h(item.title)}</b><span class="fg-meta">${h(kindWord(item))}${where} · ${h(ago(item.updatedAt, view.now))}${shared}</span>`
     + `<button type="button" class="fg-go" ${act("foundry-one", { id: item.id })} aria-label="${h(`Open ${item.title}`)}" title="${h(item.description || item.title)}"></button>`
     + `<button type="button" class="fg-pin${pinned ? " on" : ""}" ${act("foundry-pin", { id: item.id, pinned: !pinned })} aria-pressed="${pinned}" aria-label="${h(`${pinned ? "Unpin" : "Pin"} ${item.title}`)}" title="${pinned ? "Unpin" : "Pin to the top"}">${PIN}</button></div>`;

@@ -13,7 +13,8 @@ import { splitNextPrompt } from "../../../packages/protocol/src/next-prompt.ts";
 import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { clockWords } from "./clock.ts";
+import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -23,18 +24,19 @@ import { awaySentences, lastPrompt, type AwayAsk, type AwayPart } from "./away.t
 import { StateReceiver, type StateUpdate } from "./state-wire.ts";
 import { codeDiff } from "@demesne/workbench/change-diff.ts";
 import { subagentPhrase } from "@demesne/workbench/subagent-phrases.ts";
+import { lastChecks } from "@demesne/workbench/turn-activity.ts";
 import { editRetries, editFailed, foundryResult, type EditAttempts } from "./edit-retries.ts";
 import { fileName, readPaths, stretchWords, stretches } from "./steps-fold.ts";
 import { noteKey, notesMessage, reviewRows, type DiffNote } from "./turn-review.ts";
 import { pointLabel, pointMessage, type PointPick, type PointSource, type Pointed } from "./point.ts";
 import { linkMockups, mentionedMockups, mockupRefs, splitMockupRefs, type MockupName } from "./foundry-mention.ts";
-import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsTab } from "./chats-page.ts";
+import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsSearch, type ChatsTab } from "./chats-page.ts";
 import { scheduledPage } from "./scheduled-page.ts";
 import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPage, unseenStories, whoName, type TodayUi } from "./today-page.ts";
 import { agentFace } from "@demesne/brand";
 import type { AgentRunsOn, MemoryView, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
 import { dayLine } from "./assistant-chat.ts";
-import { codeWithFiles, foundryPage, savedLine, shelfKey, versionsOf as foundryVersionsOf, type FoundryOpen } from "./foundry-page.ts";
+import { chatOf, codeWithFiles, foundryPage, savedLine, shelfKey, versionsOf as foundryVersionsOf, type FoundryOpen } from "./foundry-page.ts";
 import { galleryGrid, galleryPage, MAKE_KINDS, pageHead, type FoundryGallery, type GalleryView } from "./foundry-gallery.ts";
 import { placeEdit } from "./foundry-edit.ts";
 import { KNOBS_SEND, knobsSet } from "./foundry-knobs.ts";
@@ -60,6 +62,9 @@ import { droppedLink, fieldLink, SOURCES_CARD, sourceOfStep, sourcesCardHTML, us
 import { landShot, shotCardHTML, shotKey, shotPaste, shotsNote, type Rect, type WindowShot } from "./window-shots.ts";
 import { drawPdf, fileName as previewFileName, foldPreview, growPreview, PREVIEW_CARD, previewCardHTML, rectOfElement, resizePreview, type OpenPreview } from "./file-preview.ts";
 import { watchFoundryStages } from "./foundry-stage.ts";
+import { drawKept } from "./foundry-keep.ts";
+import { NOTHING_CAME, outAfter, outOnPage, outUnsent, type FoundryOut } from "./foundry-out.ts";
+import type { MailState } from "./foundry-mail.ts";
 import { knobsMessage, previewable, type CopyFormat, type FilePreview } from "@demesne/protocol";
 import { RepoFlowView } from "./repo-flow.ts";
 import { FileEditView } from "./file-edit.ts";
@@ -85,10 +90,15 @@ import { OpenTabs } from "./tabs.ts";
 import { GoogleAIForm } from "./google-ai-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
+import { keepNews, NEWS, newsSeen, startNews, unopened, whatsNewPage } from "./whats-new.ts";
 import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-icons.ts";
 import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
 import { pills, type PillSpec } from "./pill.ts";
 import { lightRows } from "./row-light.ts";
+import { askDetails, askNote, askVerb } from "./approval-words.ts";
+import { failReason } from "./fail-reason.ts";
+import { commandLines } from "./command-lines.ts";
+import { resultHTML, resultOpens, stepWhy } from "./step-result.ts";
 import { CARD_LAP_MS, cardNews, cardWords } from "./card-light.ts";
 import { brokeNews, brokeSeen, type BrokeSeen } from "./broke-news.ts";
 import type {
@@ -148,9 +158,10 @@ const h = (value: unknown) =>
 const shortcut = (key: string) => /Mac/i.test(navigator.platform) ? key.replace(/^Ctrl\+/, "⌘") : key;
 const k = (key: string) => `<kbd>${h(shortcut(key))}</kbd>`;
 /// A model by its name, or its id in words when the provider gives no name:
-/// "qwen/qwen3.8-27b-instruct" reads "Qwen3.8 27B Instruct".
+/// "qwen/qwen3.8-27b-instruct" reads "Qwen3.8 27B Instruct". A GPT keeps its dashes ("GPT-6.2-Sol"),
+/// as its own name does, so it doesn't change once the catalog is read.
 const modelWords = (model: { id: string; displayName?: string | null }) => model.displayName?.trim() || model.id.split("/").at(-1)!.split(/[-_]/).filter(Boolean)
-  .map((word) => /^\d+(\.\d+)?[bkm]$/i.test(word) ? word.toUpperCase() : /^(gpt|glm|llm|vl|it)$/i.test(word) ? word.toUpperCase() : word.replace(/^./, (c) => c.toUpperCase())).join(" ");
+  .map((word) => /^\d+(\.\d+)?[bkm]$/i.test(word) ? word.toUpperCase() : /^(gpt|glm|llm|vl|it)$/i.test(word) ? word.toUpperCase() : word.replace(/^./, (c) => c.toUpperCase())).join(/(^|\/)gpt-/i.test(model.id) ? "-" : " ");
 /// The agent tool whose chat this is (agent-cli.ts), or null for a model's chat.
 const housedHere = (snapshot: Snapshot | null = state) => snapshot?.session ? snapshot.housed?.find((agent) => agent.sessionId === snapshot.session!.id) ?? null : null;
 const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" };
@@ -201,10 +212,12 @@ function stepTarget(tool: ToolEntry) {
   if (tool.name === "wait_for") return waitingFor(tool.input.pattern);
   if (tool.name === "look_at_page") return pageName(tool.input.url);
   if (tool.name === "browser") return browserTarget(tool);
+  if (tool.name === "database") return tool.input.action === "list" ? "" : String(tool.input.table ?? tool.input.database ?? "the database");
+  if (tool.name === "production") return tool.input.action === "error" ? String(tool.input.issue ?? "") : typeof tool.input.query === "string" ? tool.input.query : "";
   if (tool.name === "open") return [tool.input.target, tool.input.app].filter((one): one is string => typeof one === "string" && Boolean(one)).map((one) => /^[a-z][a-z0-9+.-]*:\/\//i.test(one) ? pageName(one) : one.split(/[\\/]/).at(-1) ?? one).join(" in ");
   if (tool.name === "computer") return tool.input.action !== "screen" && typeof tool.input.app === "string" ? tool.input.app : "";
   if (tool.name === "show") return typeof tool.input.url === "string" ? pageName(tool.input.url) : String(tool.input.title ?? tool.input.path ?? "").split("/").at(-1) ?? "";
-  if (tool.name === "web_search") return typeof tool.input.query === "string" ? tool.input.query : "";
+  if (tool.name === "web_search" || tool.name === "search_files") return typeof tool.input.query === "string" ? tool.input.query : "";
   if (tool.name === "web_fetch") return (tool.detail ?? "").split("/")[0] ?? "";
   if (tool.name === "read_source") return sourceName(tool);
   if (tool.name.startsWith("github_")) {
@@ -317,6 +330,14 @@ const verb = (tool: ToolEntry) =>
     remember: tool.input.design === true ? tool.input.forget === true ? "Taste forgotten" : (typeof tool.input.learned_from === "string" && tool.input.learned_from.trim() ? "Taste learned" : "Design rule kept")
       : tool.input.learned === "lesson" ? tool.input.forget === true ? "Lesson forgotten" : "Learned a lesson" : "Remembered",
     run_tests: "Ran tests",
+    command_logs: "Read a command's output",
+    command_stop: "Stopped a command",
+    notify_phone: "Notify your phone",
+    generate_image: "Made a picture",
+    capture_window: tool.detail ? "Looked at" : "Looked at a window",
+    personal_files: tool.input.action === "list" ? "Listed" : "Read",
+    search_personal_files: "Searched your files",
+    assistant_notes: tool.input.action === "read" ? "Read its notes" : "Wrote in its notes",
     routine: ROUTINE_VERBS[String(tool.input.action)] ?? "Routines",
     update_plan: "Planned",
     wait_for: "Waited for",
@@ -329,7 +350,7 @@ const verb = (tool: ToolEntry) =>
     move_path: "Move",
     delete_path: "Delete",
     git_diff: "Diff",
-    git_status: "Git",
+    git_status: "Git status",
     git_history: "History",
     session_tools: "Tool",
     recall_turn: "Recalled",
@@ -346,9 +367,14 @@ const verb = (tool: ToolEntry) =>
     github_pr: "Looked at",
     github_check_log: "Read the log of",
     github_reply: tool.input.comment ? "Replied on" : "Commented on",
-  })[tool.name] ?? (tool.name === "heartbeat" ? HEARTBEAT_VERBS[String(tool.input.action)] ?? "Heartbeat" : tool.name.replaceAll("_", " "));
+    database: ({ list: "Looked for databases", schema: "Read the tables of", query: "Queried", explain: "Explained a query on", try: "Tried a change on" } as Record<string, string>)[String(tool.input.action)] ?? "Database",
+    production: ({ errors: "Read production errors", error: "Read the error", logs: "Read production logs" } as Record<string, string>)[String(tool.input.action)] ?? "Production",
+  })[tool.name] ?? (tool.name === "heartbeat" ? HEARTBEAT_VERBS[String(tool.input.action)] ?? "Heartbeat" : toolWords(tool.name));
+/// A tool with no words of its own, in words: "mcp__linear__search_issues"
+/// reads "Linear · search issues".
+const toolWords = (name: string) => name.replace(/^mcp__(.+?)__/, "$1 · ").replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 /// The model's own browser, as the step rows name what it did there.
-const BROWSER_VERBS: Record<string, string> = { open: "Opened", read: "Read the page", text: "Read the page", click: "Clicked", type: "Typed", choose: "Chose", extract: "Read the table", save: "Saved the page", key: "Pressed", scroll: "Scrolled", hover: "Pointed at",
+const BROWSER_VERBS: Record<string, string> = { open: "Opened", read: "Read the page", text: "Read the page", click: "Clicked", type: "Typed", choose: "Chose", extract: "Read the table", save: "Saved the page", state: "Read the app's state", key: "Pressed", scroll: "Scrolled", hover: "Pointed at",
   back: "Went back", forward: "Went forward", reload: "Reloaded", wait: "Waited", picture: "Looked at the page", hand_over: "Handed you the page", close: "Closed its browser" };
 /// The heartbeat tool's actions, as the step rows name them.
 const HEARTBEAT_VERBS: Record<string, string> = { send: "Send", inbox: "Inbox", agents: "Agents", approve: "Approve pairing", deny: "Deny pairing" };
@@ -497,7 +523,7 @@ function notice(message: string, how: Partial<PillSpec> = {}) {
 }
 /// Something failed: the same pill, with the amber dot.
 function fail(error: unknown, how: Partial<PillSpec> = {}) {
-  notice(error instanceof Error ? error.message : String(error), { mark: "bang", need: true, ...how });
+  notice(errorWords(error), { mark: "bang", need: true, ...how });
 }
 async function act(task: () => Promise<unknown>) {
   try {
@@ -801,7 +827,7 @@ export function nextWords(next: string | null | undefined, now = new Date()) {
   if (!next) return "";
   const at = new Date(next);
   if (Number.isNaN(at.getTime())) return "";
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?([AP])M$/i, (_, half: string) => ` ${half.toLowerCase()}m`);
+  const time = clockWords(at);
   const day = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
   return day <= 0 ? `next ${time}` : day === 1 ? `tomorrow ${time}` : `next ${at.toLocaleDateString([], { weekday: "short" })}`;
 }
@@ -1145,7 +1171,7 @@ function renderRowMenu() {
   } else {
     const path = rowMenu.path, here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
     const count = state.sessions.filter((one) => one.workspace === path).length;
-    menu.innerHTML = item("New chat here", "new") + item("Show in Finder", "reveal") + line
+    menu.innerHTML = item("New chat here", "new") + item(/Mac/i.test(navigator.platform) ? "Show in Finder" : /Win/i.test(navigator.platform) ? "Show in Explorer" : "Show in Files", "reveal") + line
       + (count ? item("Archive all its chats", "archive-all", String(count)) : "")
       + (path === here ? '<p class="row-menu-note">Open another project to remove this one.</p>'
         : rowMenuSure ? item("Remove from Demesne?", "remove", "", "danger sure") + `<p class="row-menu-note">${count ? `Its ${count} ${count === 1 ? "chat is" : "chats are"} deleted. ` : ""}The folder and your code stay on disk.</p>`
@@ -1328,7 +1354,14 @@ tabPins?.addEventListener("pointerleave", () => { hideGlance(); glanceQuiet = ""
 tabPins?.addEventListener("pointerdown", glanceDown);
 // The "N more" chip follows the strip as it scrolls and as the window resizes.
 tabStrip?.addEventListener("scroll", () => updateTabsMore(), { passive: true });
-if (tabStrip && typeof ResizeObserver !== "undefined") new ResizeObserver(() => updateTabsMore()).observe(tabStrip);
+// The strip narrows when "4 more" or a chat's call appears beside it, and with
+// the window: the open tab comes back into view, unless you scrolled away.
+let tabsHeld = true;
+for (const away of ["wheel", "touchmove"] as const) tabStrip?.addEventListener(away, () => { tabsHeld = false; }, { passive: true });
+if (tabStrip && typeof ResizeObserver !== "undefined") new ResizeObserver(() => {
+  if (tabsHeld) tabStrip.querySelector(".bar-tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  updateTabsMore();
+}).observe(tabStrip);
 document.getElementById("workspace-more")?.addEventListener("click", () => showMoreTabs());
 // A middle click closes a tab.
 tabStrip?.addEventListener("auxclick", (event) => {
@@ -1565,7 +1598,6 @@ let sourceText = "", sourceFocus = false, sourceFreshTimer: ReturnType<typeof se
 const sourceName = (tool: ToolEntry) => state?.sources.find((source) => source.id === tool.input.id)?.name ?? "a source";
 /// A step that read one of your sources says so, in pink.
 const yourSource = (tool: ToolEntry) => tool.state !== "failed" && tool.state !== "denied" && state?.sources.length && sourceOfStep(state.sources, tool) ? '<span class="your-source"> · your source</span>' : "";
-const cleanError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^.*?:\s*(?=[A-Z])/, "");
 /// Keeps a source, slides its row in, and opens the card to show it.
 async function keepSource(args: Record<string, unknown>) {
   const source = await api<{ id: string }>("source-add", args);
@@ -1665,7 +1697,8 @@ function renderBrowserSplit() {
   const working = run && last && last.state === "running" && !ask ? `${verb(last as unknown as ToolEntry)} ${stepTarget(last as unknown as ToolEntry)}`.trim() : null;
   // A page you hand back stops being a new tab: the model carries on where it was.
   if (split.home && !split.held) split.home = false;
-  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took);
+  // Nobody waits once the turn is over: the page is then simply open, with no words and no amber edge.
+  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took && Boolean(run));
   const yours = splitYours();
   aside.classList.toggle("yours", yours && !split.home);
   aside.classList.toggle("done", !run);
@@ -1715,13 +1748,13 @@ function renderSplitReplay(aside: HTMLElement) {
   const want = frames.map((one, index) => `<button type="button" data-replay="${index}" class="${index === at ? "on" : ""}" aria-label="Step ${index + 1}: ${h(one.label)}" title="${h(one.label)}"></button>`).join("");
   if (dots.innerHTML !== want) dots.innerHTML = want;
   const url = aside.querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = frame.url;
+  if (url && document.activeElement !== url) url.value = shownAddress(frame.url);
 }
 function endSplitReplay() {
   if (!splitReplay) return;
   splitReplay = null;
   const url = el("browser-split").querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = split.frame?.url ?? "";
+  if (url && document.activeElement !== url) url.value = shownAddress(split.frame?.url);
   renderBrowserSplit();
 }
 /// "Replay browser" under a finished turn: the pictures the daemon kept of each step that did something.
@@ -1744,8 +1777,8 @@ function placeSplitView() {
   let rect: { x: number; y: number; width: number; height: number } | null = null;
   if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.home && document.visibilityState === "visible") {
     const box = view.getBoundingClientRect();
-    // While the page is yours its amber edge stays in sight around it.
-    const edge = aside.classList.contains("yours") ? 2 : 0;
+    // While the page is yours and the model waits, its amber edge stays in sight around it.
+    const edge = aside.classList.contains("yours") && !aside.classList.contains("done") ? 2 : 0;
     // Anything of ours over the area (a notice, a card) would be under the real page: it steps aside instead.
     const clear = [0.06, 0.5, 0.94].every((kx) => [0.06, 0.5, 0.94].every((ky) => { const top = document.elementFromPoint(box.left + box.width * kx, box.top + box.height * ky); return Boolean(top && view.contains(top)); }));
     if (clear && box.width >= 160 && box.height >= 160) rect = { x: box.left + edge, y: box.top + edge, width: box.width - edge * 2, height: box.height - edge * 2 };
@@ -1768,13 +1801,13 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   url.readOnly = !page;
   url.tabIndex = page ? 0 : -1;
   url.placeholder = split.home ? "Type an address" : "";
-  const shown = split.home ? "" : split.frame?.url ?? "";
-  if (document.activeElement !== url) url.value = shown.replace(/^https?:\/\//, "").replace(/^about:blank$/, "");
+  if (document.activeElement !== url) url.value = split.home ? "" : shownAddress(split.frame?.url);
   url.title = split.frame?.title ?? "";
   const words = aside.querySelector<HTMLElement>(".bs-doing")!;
   const html = doing ? `<i></i><span>${h(doing.words)}</span>` : "";
   if (words.dataset.html !== html) { words.innerHTML = html; words.dataset.html = html; }
   words.className = `bs-doing ${doing?.tone ?? ""}`;
+  words.title = doing?.words ?? "";
   words.hidden = !doing || split.home;
   aside.querySelector<HTMLElement>(".bs-load")!.hidden = !(split.frame?.loading && !split.home);
   // Pointing works on the page itself (the real view in the window), and doesn't take it from the model.
@@ -1796,7 +1829,7 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   if (shield.dataset.html !== shieldHtml) { shield.innerHTML = shieldHtml; shield.dataset.html = shieldHtml; }
   shield.hidden = !guard;
   shield.classList.toggle("off", guard?.on === false);
-  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked} ad${guard.blocked === 1 ? "" : "s"} and trackers kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
+  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked === 1 ? "1 ad or tracker" : `${guard.blocked} ads and trackers`} kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
   shield.setAttribute("aria-label", shield.title);
   const zoom = aside.querySelector<HTMLButtonElement>(".bs-zoom")!, zoomed = split.home ? "" : zoomWords(split.frame?.zoom);
   if (zoom.textContent !== zoomed) zoom.textContent = zoomed;
@@ -2413,7 +2446,7 @@ async function openPreview(path: string, source?: Element) {
     if (data?.absolute) await api("open-preview", { absolute: data.absolute });
     return;
   }
-  const loading = api<FilePreview>("file-preview", { path }).then((data) => ({ data }), (error: unknown) => ({ error: error instanceof Error ? error.message.replace(/^.*?:\s*(?=[A-Z])/, "") : String(error) }));
+  const loading = api<FilePreview>("file-preview", { path }).then((data) => ({ data }), (error: unknown) => ({ error: errorWords(error) }));
   if (chatPreview()) await closePreview();
   const got = await loading;
   if (state?.session?.id !== sessionId) return;
@@ -2532,12 +2565,13 @@ const isLightTheme = (name: string) => {
 };
 function renderFoot() {
   if (!state) return;
-  const you = state.you || "You", first = you.split(/\s+/)[0] || you;
+  const you = state.you || document.body.dataset.user || "You", first = you.split(/\s+/)[0] || you;
   const plan = state.model.provider === "Codex" ? "Codex plan" : state.chatgptAccount?.planEnabled ? "ChatGPT plan" : state.model.provider || "";
   const light = isLightTheme(state.theme);
   const limits = currentPlan(), top = limits && planUsed(limits);
   const used = top ? `${Math.round(top.window.usedPercent)}% used` : "";
-  const planLine = [plan, used].filter(Boolean).join(" · ");
+  // There's room for one of the two: how much is used, once the plan says it. Resting on it says both.
+  const planLine = [plan, used].filter(Boolean).join(" · "), short = used || plan;
   const html = [first, planLine, light].join("\0");
   const foot = document.querySelector<HTMLElement>(".sidebar-foot");
   if (!foot || foot.dataset.html === html) return;
@@ -2545,8 +2579,9 @@ function renderFoot() {
   el("sidebar-avatar").textContent = first[0]?.toUpperCase() ?? "";
   el("sidebar-you").textContent = first;
   el("sidebar-you").title = you;
-  el("sidebar-plan").textContent = planLine;
-  el("sidebar-plan").title = state.chatgptAccount?.email ?? plan;
+  // Whole or not at all: in its own box it wraps out of sight when it doesn't fit (workspace.css).
+  el("sidebar-plan").innerHTML = short ? `<span>${h(short)}</span>` : "";
+  el("sidebar-plan").title = [planLine, state.chatgptAccount?.email].filter(Boolean).join("\n");
   const theme = el("sidebar-theme"), word = light ? "Dark theme" : "Light theme";
   theme.innerHTML = light ? ICON_MOON : ICON_SUN;
   theme.title = word;
@@ -2616,7 +2651,8 @@ function renderStatus() {
   const working = Boolean(state.activeTurnId) && !["approval", "waiting", "failed"].includes(phase);
   // The composer names the model and the context used, and a session's top
   // bar carries its live state, so a session has no status bar.
-  el("status").dataset.quiet = String(phase === "ready");
+  // Offline and connecting are the banner's to say.
+  el("status").dataset.quiet = String(["ready", "offline", "connecting"].includes(phase));
   el("status").hidden = inSession();
   const housedAgent = housedHere(), modelChip = el("composer-model");
   // An agent's chat runs that agent: its name, and no model to pick.
@@ -2701,7 +2737,7 @@ function rimState(phase: string): Rim {
   }
   const last = state.runs.at(-1);
   if (!last || active(last)) return null;
-  const check = tools(last).find((t) => t.phase === "verify" && t.name === "run_command" && t.input.background !== true && (t.state === "failed" || t.state === "denied"));
+  const check = lastChecks(tools(last)).find((t) => t.state === "failed" || t.state === "denied");
   if (last.status !== "failed" && !check) return null;
   rimFailShown = last.id;
   if (rimFailSeen === last.id) return null;
@@ -2771,7 +2807,7 @@ function renderTabs() {
   if (chatOpen && current!.id !== tabClosed && tabs.open(current!.id, tabOn)) tabsSignature = "";
   if (chatOpen) tabOn = current!.id;
   const call = waitingElsewhere();
-  const here = pageOpen === "scheduled" ? "Scheduled" : pageOpen === "foundry" ? "Foundry" : pageOpen === "customize" ? "Customize" : pageOpen === "settings" ? "Settings" : pageOpen === "today" ? "Today" : pageOpen ? "All chats" : inAssistant() ? current?.title ?? "Assistant" : chatOpen ? "" : "New chat";
+  const here = pageOpen === "scheduled" ? "Scheduled" : pageOpen === "foundry" ? "Foundry" : pageOpen === "customize" ? "Customize" : pageOpen === "settings" ? "Settings" : pageOpen === "today" ? "Today" : pageOpen === "news" ? "What's new" : pageOpen ? "All chats" : inAssistant() ? current?.title ?? "Assistant" : chatOpen ? "" : "New chat";
   const shown = tabs.ids.filter((id) => byId.has(id));
   const tones = shown.map((id) => chatTone(byId.get(id)!));
   // The open chat's own time moves with every streamed word; its tab has no
@@ -2813,7 +2849,7 @@ function renderTabs() {
   updateTabsMore();
   // Scrolled into view only when it changes: scrolling asks the browser to lay out the page.
   const focus = strip.contains(document.activeElement) ? document.activeElement as HTMLElement : selected;
-  if (focus && focus.id !== tabsInView) { tabsInView = focus.id; focus.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  if (focus && focus.id !== tabsInView) { tabsInView = focus.id; tabsHeld = true; focus.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 }
 let tabsInView = "";
 /// Past the bar's width the tabs scroll under a soft fade, and a chip says how
@@ -2852,6 +2888,8 @@ function placeTabJoin() {
   const next = `${left},${right}`;
   if (next === tabJoin) return;
   tabJoin = next;
+  // No open tab in sight, no gap: the page's own fallbacks say where things go then.
+  if (right <= left) { page.style.removeProperty("--tab-l"); page.style.removeProperty("--tab-r"); return; }
   page.style.setProperty("--tab-l", `${left}px`);
   page.style.setProperty("--tab-r", `${right}px`);
 }
@@ -2860,6 +2898,7 @@ function showMoreTabs() {
   if (!strip) return;
   const box = strip.getBoundingClientRect();
   const hidden = [...strip.querySelectorAll<HTMLElement>(".bar-tab")].filter((tab) => { const r = tab.getBoundingClientRect(); return r.right > box.right + 1 || r.left < box.left - 1; });
+  tabsHeld = false;
   const target = hidden.find((tab) => tab.classList.contains("t-warn")) ?? hidden.find((tab) => tab.getBoundingClientRect().left >= box.left) ?? hidden[0];
   target?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
 }
@@ -2950,7 +2989,8 @@ function toolTarget(run: WorkspaceRun, tool: ToolEntry) {
   if (tool.name === "remember") { const rule = String(tool.input.rule ?? "").trim(); return h(rule.length > 60 ? `${rule.slice(0, 59)}…` : rule); }
   // A try names its steps: click “Add”, type “Milk”, press Enter.
   if (tool.name === "use_skill") return `<span class="step-skill">${h(String(tool.input.name ?? ""))}</span>`;
-  const base = (tool.detail ?? tool.name).replace(/^\$\s*/, "");
+  // A tool with nothing to name is its verb alone, never its raw name again.
+  const base = (tool.detail ?? "").replace(/^\$\s*/, "");
   // A command by its program's name: the full path is on hover.
   if (tool.name === "run_command") return h(base.replace(/^\S*\//, ""));
   // A file by its name first, the folder dim after it; a read of several
@@ -3002,7 +3042,7 @@ const stepIconFor = (kind: string) => kind === "agent" ? DEMESNE_FACE
   : chatIcon(kind in SHAPES ? kind as ChatIcon : "other", `step-ico k-${kind in SHAPES ? kind : "other"}`);
 const stepIcon = (tool: ToolEntry, historical = false) => {
   if (!historical && editFailed(tool)) return stepIconFor("warning");
-  const kind = tool.name === "run_command" ? "run"
+  const kind = tool.name === "run_command" || tool.name === "run_tests" ? "run"
     : tool.phase === "change" || ["foundry_edit", "foundry_save"].includes(tool.name) ? "edit"
     : tool.name === "foundry_compare" ? "check" : tool.name === "foundry_read" ? "read"
     : tool.name === "search_files" || tool.name === "web_search" ? "search"
@@ -3027,7 +3067,27 @@ const CHEVRON = chatIcon("chev", "chev");
 const foldable = (tool: ToolEntry) =>
   (tool.phase === "change" && tool.state !== "running" && !tool.drafting && (Boolean(tool.changes?.length) || Boolean(tool.diff))) ||
   (tool.name === "run_command" && !tool.waiting && !tool.drafting && Boolean(tool.toolCallId)) ||
-  (isAgentStep(tool) && !tool.drafting && Boolean(tool.toolCallId));
+  (isAgentStep(tool) && !tool.drafting && Boolean(tool.toolCallId)) ||
+  resultOpens(tool);
+/// What the steps you opened gave back, by tool call (pass 297 A). It is asked
+/// for when a step first opens; `slow` says so when it takes a moment.
+const stepResults = new Map<string, { key: string; text?: string; cut?: boolean; error?: string; slow?: boolean }>();
+/// How many opened steps' results stay in hand once they are closed again.
+const STEP_RESULTS_KEPT = 40;
+let stepResultsVersion = 0;
+function stepResult(run: WorkspaceRun, tool: ToolEntry) {
+  const id = tool.toolCallId, had = stepResults.get(id);
+  if (had) return had;
+  for (const [old, one] of stepResults) { if (stepResults.size < STEP_RESULTS_KEPT) break; if (!stepOpen.has(one.key)) stepResults.delete(old); }
+  const asked: { key: string; text?: string; cut?: boolean; error?: string; slow?: boolean } = { key: `${run.id}:${tool.id}` };
+  stepResults.set(id, asked);
+  const show = () => { stepResultsVersion++; if (stepOpen.has(asked.key)) renderConversation(); };
+  const wait = setTimeout(() => { asked.slow = true; show(); }, 250);
+  void api<{ text: string; cut: boolean }>("step-result", { turnId: run.id, toolCallId: id })
+    .then(({ text, cut }) => { asked.text = text; asked.cut = cut; }, (error: unknown) => { asked.error = errorWords(error); })
+    .finally(() => { clearTimeout(wait); show(); });
+  return asked;
+}
 /// A turn the answer to an open question started reads as that answer,
 /// not as a message you typed.
 function answerAsked(run: WorkspaceRun) {
@@ -3206,10 +3266,12 @@ function askedSignature(run: WorkspaceRun): string {
 }
 /// A step that read or wrote one file a preview can show: its path.
 const stepPreviewPath = (tool: ToolEntry) => ["read_file", "write_file", "edit_file"].includes(tool.name) && typeof tool.input.path === "string" && previewable(tool.input.path) ? tool.input.path : "";
+/// Tools with no step of their own, so they don't count as one either.
+const UNSHOWN_TOOLS = new Set([UPDATE_PLAN, "tool_search", "use_tool", "agents"]);
 function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // The plan is the ribbon; loading tools (tool_search) is plumbing; waiting
   // on, asking or stopping background agents shows on their crew line.
-  if (tool.name === UPDATE_PLAN || tool.name === "tool_search" || tool.name === "use_tool" || tool.name === "agents") return "";
+  if (UNSHOWN_TOOLS.has(tool.name)) return "";
   if (isSend(tool)) return firstSend(run, tool) ? askStep(run) : "";
   // Finding who to ask is part of asking: no row of its own beside the one above.
   if (tool.name === "heartbeat" && tool.input.action === "agents" && run.entries.some((entry) => entry.type === "tool" && isSend(entry))) return "";
@@ -3229,24 +3291,29 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   const key = `${run.id}:${tool.id}`, open = hasFileEdit(tool) ? fileEditsOpen.has(key) : stepOpen.has(key), canFold = foldable(tool);
   const now = tool.state === "running" || tool.drafting, served = serving(tool)?.serves;
   const cli = cliAgent(tool);
+  // A step that didn't work says so one way, whatever it was; a test run says how its tests did.
+  const bad = tool.state === "failed" || tool.state === "denied", tests = tool.name === "run_tests" ? (tool.message ?? "").split("\n")[0]! : "";
+  const badMeta = `<span class="danger">×</span> ${h(tests || (tool.exitCode != null ? `exit ${tool.exitCode}` : tool.state))}`;
   const meta = historical && editFailed(tool) ? h(tool.state) : served ? `<span class="pv-live" aria-hidden="true"></span>${h(new URL(served).host)}` : tool.name === "browser" && tool.input.action === "hand_over" && now ? `<span class="amber">waiting for you</span>` : tool.waiting
     ? `<span class="amber">${tool.name === "ask_user" || state?.questions.some((q) => q.toolCallId === tool.toolCallId) ? "waiting for your answer" : "waiting for you"}</span>`
     : tool.phase === "change"
-      ? tool.drafting ? "writing…" : tool.state === "done" ? counts(totals(run, tool)) : `<span class="${tone(tool.state)}">${h(tool.state)}</span>`
+      ? tool.drafting ? "writing…" : tool.state === "done" ? counts(totals(run, tool)) : bad ? badMeta : `<span class="${tone(tool.state)}">${h(tool.state)}</span>`
       : tool.name === "run_command" && tool.input.background === true && tool.state === "done"
         ? "background"
         : now
           ? subagentSteps(tool) || ""
           : tool.state === "done"
-            ? `<span class="success">✓</span> ${tool.exitCode != null && tool.exitCode !== 0 ? `exit ${tool.exitCode} · ` : ""}${isAgentStep(tool) && subagentSteps(tool) ? `${subagentSteps(tool)} · ` : ""}${duration(tool.durationMs)}`
-            : tool.state === "failed" || tool.state === "denied"
-              ? `<span class="danger">×</span> ${tool.exitCode != null ? `exit ${tool.exitCode}` : h(tool.state)}`
+            ? `<span class="success">✓</span> ${tool.exitCode != null && tool.exitCode !== 0 ? `exit ${tool.exitCode} · ` : ""}${isAgentStep(tool) && subagentSteps(tool) ? `${subagentSteps(tool)} · ` : ""}${tests ? `${h(tests)} · ` : ""}${duration(tool.durationMs)}`
+            : bad
+              ? badMeta
               : `<span class="muted">${h(mark(tool.state))}</span> ${h(tool.state)}`;
+  const words = toolTarget(run, tool);
+  const target = words && `<code class="target"${stepPreviewPath(tool) ? ` data-preview-path="${h(stepPreviewPath(tool))}"` : ""} title="${h(tool.name === "read_files" ? readPaths(tool).join("\n") || tool.detail || tool.name : tool.detail ?? tool.name)}">${words}</code>`;
   const row = btn(
     canFold ? "step" : "tool",
     // A running step keeps its own icon and plain words: the working line
     // under the turn carries the cube and the silver.
-    `${cli ? `<span class="agent-face step-face" data-provider="${h(cli)}" aria-hidden="true">${agentFace(cli, now ? "focus" : "calm")}</span>` : stepIcon(tool, historical)}<span class="verb">${served ? "Serving" : cli ? h(CLI_NAMES[cli]!) : h(verb(tool))}</span><code class="target"${stepPreviewPath(tool) ? ` data-preview-path="${h(stepPreviewPath(tool))}"` : ""} title="${h(tool.name === "read_files" ? readPaths(tool).join("\n") || tool.detail || tool.name : tool.detail ?? tool.name)}">${toolTarget(run, tool)}</code>${yourSource(tool)}${cli && tool.subagentWhy ? `<span class="auto-chip" title="${h(tool.subagentWhy)}">auto</span>` : ""}${canFold ? CHEVRON : ""}<span class="sp"></span><small class="meta">${meta}</small>`,
+    `${cli ? `<span class="agent-face step-face" data-provider="${h(cli)}" aria-hidden="true">${agentFace(cli, now ? "focus" : "calm")}</span>` : stepIcon(tool, historical)}<span class="verb">${served ? "Serving" : cli ? h(CLI_NAMES[cli]!) : h(verb(tool))}</span>${target}${yourSource(tool)}${cli && tool.subagentWhy ? `<span class="auto-chip" title="${h(tool.subagentWhy)}">auto</span>` : ""}${canFold ? CHEVRON : ""}<span class="sp"></span><small class="meta">${meta}</small>`,
     { runId: run.id, id: tool.id },
     `tool-row ${!historical && editFailed(tool) ? "failed" : ""} ${tool.waiting ? "waiting" : ""} ${open ? "open" : ""}`,
   ).replace("<button ", `<button aria-expanded="${canFold ? open : "false"}" `);
@@ -3271,7 +3338,10 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // answer is done and the pile on the right has gone (pass 247 A).
   const taken = active(run) ? null : stepPicture(tool);
   const shot = taken ? stepShotHTML(taken, lookPicture) : "";
-  return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + lessonLines(tool) + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
+  // Why it didn't work, without a click; opened, the fold says it in full.
+  const why = historical || (open && canFold) ? "" : stepWhy(tool);
+  const whyLine = why ? `<div class="step-why">${h(why)}</div>` : "";
+  return (back || made || shot ? `<div class="step-line${shot ? " shot-line" : ""}">${row}${shot}${made}${back}</div>` : row) + whyLine + lessonLines(tool) + nowLine + tree + card + (hasFileEdit(tool) ? (open ? fileEditSlot(tool) : "") : open && canFold ? stepFold(run, tool) : "");
 }
 /// Lessons from earlier failures that came back with a step: a quiet line
 /// under its row, with when and why each was learned (pass 293 A).
@@ -3292,11 +3362,11 @@ function retryRow(run: WorkspaceRun, group: EditAttempts) {
   const verify = latest.name === "foundry_compare", pending = latest.state === "running";
   const verb = broken ? (verify ? "Check failed" : "Edit failed")
     : pending ? (verify ? "Checking" : "Editing") : latest.state === "stopped" ? "Stopped" : verify ? "Verified" : "Updated";
-  const title = group.label || "Foundry page";
-  const detail = group.attempts.map((attempt, index) => {
-    const reason = editFailed(attempt) ? (attempt.message || attempt.state).split("\n")[0] : "";
-    return toolRow(run, attempt, true) + (reason ? `<div class="retry-note">Attempt ${index + 1}: ${h(reason)}</div>` : "");
-  }).join("");
+  const title = group.label || "Foundry page", file = first.name === "edit_file" || first.name === "write_file";
+  const why = (attempt: ToolEntry) => failReason(attempt.message ?? "", attempt.state);
+  // One try is its reason alone; several are the tries in order, each with its own.
+  const detail = group.attempts.length === 1 ? `<div class="retry-note">${h(why(first))}</div>` : group.attempts.map((attempt, index) =>
+    toolRow(run, attempt, true) + (editFailed(attempt) ? `<div class="retry-note">Attempt ${index + 1}: ${h(why(attempt))}</div>` : "")).join("");
   const saved = foundryResult(latest);
   const note = latest.state === "done" ? [latest.input.note, saved.note, latest.input.description, saved.description, latest.input.claim].find(value => typeof value === "string" && value.trim()) : "";
   const foundryEdits = latest.name === "foundry_edit" && latest.state === "done" && Array.isArray(latest.input.edits)
@@ -3304,8 +3374,8 @@ function retryRow(run: WorkspaceRun, group: EditAttempts) {
         Boolean(edit && typeof edit.find === "string" && typeof edit.replace === "string" && edit.find !== edit.replace)) : [];
   const excerpts = foundryEdits.map(edit => `<pre class="retry-diff"><del>${h(edit.find.slice(0, 1200))}</del><ins>${h(edit.replace.slice(0, 1200))}</ins></pre>`).join("");
   const changes = hasFileEdit(latest) ? counts(totals(run, latest)) : "";
-  const meta = latest.waiting ? "Waiting for approval" : group.attempts.length === 1 ? "Details" : `${group.attempts.length} attempts`;
-  return `<details class="explored stretch edit-retries" data-detail="${h(key)}"${detailsOpen.has(key) ? " open" : ""}><summary>${stepIconFor(broken ? "warning" : verify ? "check" : "edit")}<span class="verb">${verb}</span><span class="files" title="${h(title)}">${h(title)}</span>${CHEVRON}<span class="sp"></span><small class="meta">${changes} ${h(meta)}</small></summary><div>${note ? `<div class="retry-note">${h(note)}</div>` : ""}${excerpts}${detail}</div></details>`;
+  const meta = latest.waiting ? '<span class="amber">waiting for you</span>' : group.attempts.length > 1 ? `${group.attempts.length} attempts` : broken ? `<span class="danger">×</span> ${h(latest.state)}` : "";
+  return `<details class="explored stretch edit-retries" data-detail="${h(key)}"${detailsOpen.has(key) ? " open" : ""}><summary>${stepIconFor(broken ? "warning" : verify ? "check" : "edit")}<span class="verb">${broken && group.attempts.length === 1 ? (verify ? "Check" : "Edit") : verb}</span><span class="files" title="${h(title)}">${file ? fileFirst(title) : h(title)}</span>${CHEVRON}<span class="sp"></span><small class="meta">${changes} ${meta}</small></summary><div>${note ? `<div class="retry-note">${h(note)}</div>` : ""}${excerpts}${detail}</div></details>`;
 }
 /// The pictures a finished turn's steps took, small beside its step count
 /// while the steps are folded away (pass 247 A): the newest three, then how
@@ -3456,6 +3526,13 @@ function stepFold(run: WorkspaceRun, tool: ToolEntry) {
     });
     return `<div class="step-fold">${blocks.join("")}</div>`;
   }
+  if (resultOpens(tool)) {
+    const got = stepResult(run, tool);
+    const inside = got.text !== undefined ? resultHTML(tool.name, tool.input, got.text, state!.workspace) + (got.cut ? `<div class="out muted">It goes on; this is as much as fits here.</div>` : "")
+      : got.error ? `<div class="out muted">${h(got.error)} ${btn("step-again", "Try again", { id: tool.toolCallId }, "link")}</div>`
+        : got.slow ? `<div class="out muted">Loading…</div>` : "";
+    return inside && `<div class="step-fold sr">${inside}</div>`;
+  }
   const record = state!.processes.find((command) => command.toolCallId === tool.toolCallId);
   const key = `${run.id}:${tool.id}`;
   if (record?.serves && !previewOutput.has(key)) {
@@ -3463,7 +3540,7 @@ function stepFold(run: WorkspaceRun, tool: ToolEntry) {
     const tab = (label: string, on: boolean, action: string, args: Record<string, unknown>) => btn(action, label, args, `pv-btn${on ? " on" : ""}`);
     return `<div class="step-fold pv" data-preview="${h(key)}"><div class="pv-bar"><span class="pv-live" aria-hidden="true"></span><span class="pv-url" title="${h(url)}">${h(host)}</span><span class="sp"></span>${tab("Desktop", !phone, "preview-width", { key, phone: false })}${tab("Phone", phone, "preview-width", { key, phone: true })}${tab(pointing === key ? "Pointing · Esc" : "⌖ Point", pointing === key, "preview-point", { key }).replace("<button ", '<button title="Point at something in the page; it goes in your next message with the code behind it" ')}${tab("Reload", false, "preview-reload", { key })}${tab("Output", false, "preview-output", { key })}${tab("Open ↗", false, "open-link", { url })}</div><div class="pv-view${phone ? " phone" : ""}"><iframe src="${h(url)}" name="pv-${h(key)}" title="Preview of ${h(host)}" sandbox="allow-scripts allow-same-origin allow-forms allow-modals" referrerpolicy="no-referrer"></iframe></div></div>`;
   }
-  const text = record ? `${record.stdout}${record.stderr ? `\n${record.stderr}` : ""}`.trim().split("\n").slice(-40).join("\n") : "";
+  const text = record ? [record.stdout, record.stderr].map((part) => part.trim()).filter(Boolean).join("\n").split("\n").slice(-40).join("\n") : "";
   const body = text ? `<pre class="out">${h(text)}</pre>` : `<div class="out muted">${record?.outputLoaded === false ? "Loading output…" : record ? "No output." : "Output not recorded."}</div>`;
   const back = record?.serves ? btn("preview-output", "Preview", { key }, "pv-btn pv-back") : "";
   return `<div class="step-fold"><div class="fold-cmd">$ ${h(String(tool.detail ?? "").replace(/^\$\s*/, ""))}${back}</div>${body}</div>`;
@@ -3755,13 +3832,7 @@ function runHTML(run: WorkspaceRun, index: number) {
   steps += parkedLines(run);
   flush();
   const receipt = run.receipt,
-    // A check run again after a fix counts by its last run, not its first.
-    checks = [...new Map(items.filter(
-      (tool) =>
-        tool.phase === "verify" &&
-        tool.name === "run_command" &&
-        tool.input.background !== true,
-    ).map((tool) => [tool.detail ?? tool.toolCallId, tool] as const)).values()],
+    checks = lastChecks(items),
     passed =
       checks.length > 0 &&
       checks.every((tool) => tool.state === "done" && tool.exitCode === 0),
@@ -3779,15 +3850,17 @@ function runHTML(run: WorkspaceRun, index: number) {
     );
     const error =
       run.status === "failed"
-        ? `${closed?.type === "notice" ? closed.text : "Failed"}${run.entries.some((e) => e.type === "assistant") ? "" : " · no final response"}`
+        ? run.entries.some((e) => e.type === "assistant") ? closed?.type === "notice" ? closed.text : "Failed"
+          : `${(closed?.type === "notice" ? closed.text : "Failed").replace(/\.$/, "")} · no final response`
         : ["cancelled", "interrupted"].includes(run.status)
-          ? `Stopped by you · ${items.filter((t) => t.state === "stopped").length} command${items.filter((t) => t.state === "stopped").length === 1 ? "" : "s"} interrupted`
+          ? stoppedWords(run, items.filter((t) => t.state === "stopped" && t.name === "run_command").length, closed?.type === "notice" ? closed.text : "")
           : "";
     const changed = items.filter((t) => t.phase === "change" && t.state === "done");
     const paths = [...new Set(changed.flatMap((t) => t.changes?.map((c) => c.path) ?? [String(t.input.path ?? t.detail ?? "")]))];
     const total = changed.reduce((sum, t) => { const each = totals(run, t); return { added: sum.added + each.added, removed: sum.removed + each.removed }; }, { added: 0, removed: 0 });
-    const steps = items.length, thought = run.entries.some((e) => e.type === "reasoning");
-    const model = agentWords(receipt?.model ?? "") ?? (receipt?.model ?? "").split("/").at(-1) ?? "";
+    // The threads it started stay in view when the steps are folded: nothing of theirs unfolds.
+    const steps = items.filter((tool) => !UNSHOWN_TOOLS.has(tool.name) && !(tool.name === "start_threads" && tool.state === "done")).length;
+    const model = answeredBy(receipt?.model ?? "");
     const speed = receipt?.tokensPerSecond ? `${Math.round(receipt.tokensPerSecond)} tok/s` : "";
     // "model · 1.7s · 38 tok/s", then what changed, the checks, the steps.
     const parts = [
@@ -3795,8 +3868,8 @@ function runHTML(run: WorkspaceRun, index: number) {
       [model ? h(model) : "", receipt?.durationMs != null ? duration(receipt.durationMs) : "", speed].filter(Boolean).join(" · "),
       files ? btn("review-turn", `${files === 1 ? "1 file changed" : `${files} files changed`} ${counts(total)}${CHEVRON}`, { id: run.id }, `receipt-files${reviewOpen.has(run.id) ? " open" : ""}`).replace("<button ", `<button aria-expanded="${reviewOpen.has(run.id)}" title="${h(paths.join("\n"))}" `) : "",
       checks.length ? `<span class="receipt-checks ${passed ? "success" : failed ? "danger" : ""}" title="${h(checks.map((check) => check.detail ?? check.name).join("\n"))}">${passed ? "checks passed" : failed ? "checks failed" : stopped ? "checks stopped" : "checks unknown"}</span>` : "",
-      run.status === "completed" && (steps || thought)
-        ? btn("toggle-steps", fold ? (steps ? `${steps} step${steps === 1 ? "" : "s"}` : "thinking") : "hide steps", { id: run.id }, "receipt-steps") + (fold ? receiptShots(run) : "")
+      run.status === "completed" && steps
+        ? btn("toggle-steps", fold ? `${steps} step${steps === 1 ? "" : "s"}` : "hide steps", { id: run.id }, "receipt-steps") + (fold ? receiptShots(run) : "")
         : "",
       receipt?.mode === "Plan" || run.planOnly ? "plan" : "",
       mailReply(run),
@@ -3810,7 +3883,7 @@ function runHTML(run: WorkspaceRun, index: number) {
       canAskAgain(run, files) ? btn("ask-again", `${ICON_AGAIN}${otherModel(run) ? `Ask again on ${h(otherModel(run))}` : "Ask again"}`, { turnId: run.id }, "receipt-action ask-again").replace("<button ", '<button title="Ask the same thing again; the answers share this spot with ‹ › to compare" ') : "",
     ].filter(Boolean).join("");
     // A turn that only answered needs no receipt: its time is on the ask.
-    const bare = run.status === "completed" && !files && !checks.length && !steps && !thought && !(receipt?.mode === "Plan" || run.planOnly) && !model && !mailReply(run) && !versionArrows(run);
+    const bare = run.status === "completed" && !files && !checks.length && !steps && !(receipt?.mode === "Plan" || run.planOnly) && !model && !mailReply(run) && !versionArrows(run);
     footer = bare ? "" : `<div class="turn-receipt">${parts.map((part) => `<span>${part}</span>`).join("")}${actions ? `<span class="receipt-actions">${actions}</span>` : ""}</div>`;
   }
   const trail = "";
@@ -3825,6 +3898,17 @@ function runHTML(run: WorkspaceRun, index: number) {
   const review = reviewOpen.has(run.id) && !live ? reviewHTML(run.id) : "";
   const day = assistantDay(run, index);
   return `${day ? `<div class="day-line"><span>${h(day)}</span></div>` : ""}${request}<div class="response ${live ? "running" : run.status === "failed" ? "failed" : ""}">${body}${trail}${footer}${review}</div>${queued}`;
+}
+/// The model that answered, by the name the composer and the picker give it.
+/// A turn no model answered (compacting with nothing to compact) has none.
+function answeredBy(id: string) {
+  if (!id || id === "Model not recorded") return "";
+  return agentWords(id) ?? modelWords({ id, displayName: models.find((item) => sameModel(item.id, id))?.displayName ?? (sameModel(state!.model.id, id) ? state!.model.displayName : null) });
+}
+/// Why a turn that didn't finish stopped: you stopped it, or Demesne did.
+function stoppedWords(run: WorkspaceRun, commands: number, said: string) {
+  if (run.status === "interrupted") return said && !/\bdaemon\b/i.test(said) ? said : "Demesne closed before this finished";
+  return `Stopped by you${commands ? ` · ${commands} command${commands === 1 ? "" : "s"} interrupted` : ""}`;
 }
 /// The turn's changed files under its receipt: a header line per file, its
 /// changes with a little context, and the notes left on its lines.
@@ -4205,6 +4289,41 @@ function revealCompactedTurn(id: string) {
   if (compacted && (compacted.hiddenIds.has(id) || state.checkpoint.turnId === id))
     expandedCompactions.add(state.checkpoint.id);
 }
+/// Opens a chat from a page or the sidebar, in its own project, and says whether it did.
+async function openChatFrom(id: string, path: string | null): Promise<boolean> {
+  if (pageOpen) openPage("");
+  if (state?.session?.id === id) return true;
+  if (path && path !== (el("sidebar-sessions").dataset.workspace || state?.workspace)) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path, sessionId: id } }));
+  else await api("select-session", { id });
+  for (let tries = 0; tries < 80 && state?.session?.id !== id; tries++) await new Promise((done) => setTimeout(done, 50));
+  return state?.session?.id === id;
+}
+/// Scrolls to the words you searched for in a turn, and marks them for a few seconds.
+let foundTimer: ReturnType<typeof setTimeout> | undefined;
+function showFound(turnId: string, query: string) {
+  revealCompactedTurn(turnId);
+  mountFrom = "";
+  follow = false;
+  renderConversation();
+  const turn = document.getElementById(`turn-${turnId}`);
+  if (!turn) return;
+  const words = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []), ranges: Range[] = [];
+  const texts = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    const text = node.textContent!.toLowerCase();
+    if (!node.parentElement?.getClientRects().length) continue;
+    for (const word of words) for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) {
+      const range = document.createRange();
+      range.setStart(node, at); range.setEnd(node, at + word.length); ranges.push(range);
+    }
+  }
+  const first = ranges[0], stage = el("stage");
+  if (!first) return turn.scrollIntoView({ block: "start" });
+  stage.scrollTop += first.getBoundingClientRect().top - stage.getBoundingClientRect().top - stage.clientHeight / 3;
+  CSS.highlights.set("found", new Highlight(...ranges));
+  clearTimeout(foundTimer);
+  foundTimer = setTimeout(() => CSS.highlights.delete("found"), 6_000);
+}
 /// The chat's turns, and the thread beside it (its steps fold with the same clicks).
 function renderConversation() { renderChatTurns(); renderThreadSide(); }
 function renderChatTurns() {
@@ -4234,7 +4353,7 @@ function renderChatTurns() {
     }
     const signature = JSON.stringify([checkpoint.id, historyOpen, compacted.summary, compacted.count]);
     if (signature !== compactionCardSignature) {
-      compactionCard.innerHTML = `<div class="compaction-heading"><strong>Conversation summary</strong><span class="muted">${compacted.count} earlier turns ${historyOpen ? "expanded" : "collapsed"}</span></div><div class="compaction-summary">${markdown(compacted.summary)}</div><button type="button" data-action="toggle-compacted-history" aria-expanded="${historyOpen}" class="compaction-toggle">${historyOpen ? "Collapse older conversation" : "Expand full history"}</button>`;
+      compactionCard.innerHTML = `<div class="compaction-heading"><strong>Conversation summary</strong><span class="muted">${compacted.count} earlier turn${compacted.count === 1 ? "" : "s"} ${historyOpen ? "expanded" : "collapsed"}</span></div><div class="compaction-summary">${markdown(compacted.summary)}</div><button type="button" data-action="toggle-compacted-history" aria-expanded="${historyOpen}" class="compaction-toggle">${historyOpen ? "Collapse older conversation" : "Expand full history"}</button>`;
       compactionCardSignature = signature;
       changed = true;
     }
@@ -4271,7 +4390,7 @@ function renderChatTurns() {
   // Everything a turn's look depends on besides the turn itself: while none
   // of it changes, a turn whose record is the same object is left alone
   // without working out its signature (a long chat streams far cheaper).
-  const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
+  const shared = JSON.stringify([state.runs.length, [...expanded], [...stepsOpen], [...runsSeenLive], [...planOpen], [...askedOpen], [...crewOpen], [...researchOpen], [...fileEditsOpen], [...stepOpen], stepResultsVersion, [...previewOutput], [...detailsOpen], [...reviewOpen], reviewVersion,
     state.questions.length > 0, state.queue, state.steers, state.activeTurnId, Boolean(state.assistant?.phone), inAssistant(), state.rewinds, state.versions, lastAsk()?.id ?? null, state.model.id,
     // Hand-off and race cards' own state, so a click on one redraws its turn.
     [...handoffNow].map(([id, now]) => [id, now.status, now.patch !== undefined]), [...handoffOpenFile], [...handoffBusy], [...raceChoice], [...raceBusy]]);
@@ -4302,6 +4421,8 @@ function renderChatTurns() {
       [...stepOpen].filter((key) => key.startsWith(`${run.id}:`)).map((key) => {
         const tool = run.entries.find((entry) => entry.type === "tool" && String(entry.id) === key.slice(run.id.length + 1));
         const record = tool?.type === "tool" && tool.name === "run_command" ? state!.processes.find((command) => command.toolCallId === tool.toolCallId) : null;
+        const got = tool?.type === "tool" ? stepResults.get(tool.toolCallId) : undefined;
+        if (got) return `${key}:${got.text !== undefined}:${got.error ?? ""}:${Boolean(got.slow)}`;
         return record ? `${key}:${record.outputLoaded}:${record.stdout.length}:${record.stderr.length}:${record.serves}:${previewOutput.has(key)}` : key;
       }),
       state.questions.length > 0,
@@ -4406,7 +4527,8 @@ function renderChatTurns() {
   if (changed) placeQuestions();
   if (changed) fillThreadLists();
   if (changed) planInView();
-  if (changed) {
+  // A page over the chat scrolls the same stage: the chat moves nothing under it.
+  if (changed && !pageOpen) {
     if (liveBefore) stage.scrollTop = stage.scrollHeight;
     // Older turns mounted above keep what you're reading where it was.
     else stage.scrollTop = top + (prepending && heightBefore ? stage.scrollHeight - heightBefore : 0);
@@ -4438,7 +4560,7 @@ function renderCatchUp() {
     const html = `<i></i><span><b>Since you looked</b> · ${h(line.words)}</span>`;
     if (catchUpLine.innerHTML !== html) catchUpLine.innerHTML = html;
     if (catchUpLine.nextElementSibling !== before) before.before(catchUpLine);
-    if (!catchUpPlaced) { catchUpPlaced = true; follow = false; el("stage").scrollTop = Math.max(0, catchUpLine.offsetTop - 16); }
+    if (!catchUpPlaced && !pageOpen) { catchUpPlaced = true; follow = false; el("stage").scrollTop = Math.max(0, catchUpLine.offsetTop - 16); }
   }
   // While the chat is in front of you, it's seen.
   if (id && inSession() && document.hasFocus() && !document.hidden) {
@@ -4501,17 +4623,21 @@ const awayPart = (part: AwayPart) => typeof part === "string" ? h(part)
   : "name" in part ? `<i>${h(part.name)}</i>`
   : "code" in part ? `<code>${h(part.code)}</code>`
   : btn(part.action, h(part.text), part.args ?? {}, `away-link${part.tone ? ` ${part.tone}` : ""}${part.open ? " on" : ""}`).replace("<button ", part.open === undefined ? "<button " : `<button aria-expanded="${part.open}" `);
+/// All of a command you are asked to allow, each part on its own line.
+const wholeCommand = (lines: string[], note = "") => `<div class="approval-fold approval-whole"><pre>${lines.map(h).join("\n")}</pre>${note ? `<small>${h(note)}</small>` : ""}</div>`;
 /// A chat's approval on Home: the same amber row the chat shows, answered
 /// here while the chat carries on.
 function awayApproval(sessionId: string, ask: Extract<AwayAsk, { kind: "permission" }>) {
   const icon = ask.verb === "run" ? APPROVAL_ICONS.command : /edit|append/.test(ask.verb) ? APPROVAL_ICONS.edit : APPROVAL_ICONS.other;
   const habit = Boolean(ask.rule) && ask.allowedBefore >= 3;
   const always = ask.rule ? btn("away-permission", habit ? "Always here" : "Always", { session: sessionId, id: ask.id, decision: "allow_always" }, habit ? "allow" : "always").replace("<button ", `<button title="Saved to your config (${h(ask.rule)})" `) : "";
-  return `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(ask.verb.replace(/^./, (c) => c.toUpperCase()))}</span>${ask.target ? `<code>${h(ask.target)}</code>` : ""}<span class="approval-space"></span>`
-    + (habit ? always + btn("away-permission", "Once", { session: sessionId, id: ask.id, decision: "allow_once" }, "always") : btn("away-permission", "Allow", { session: sessionId, id: ask.id, decision: "allow_once" }, "allow") + always)
+  const whole = ask.command ? commandLines(ask.command) : null, words = ask.cut ? "a long command" : whole?.words;
+  return `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(ask.verb.replace(/^./, (c) => c.toUpperCase()))}</span>${words ? `<span class="approval-what">${h(words)}</span>` : ask.target ? `<code>${h(ask.target)}</code>` : ""}<span class="approval-space"></span>`
+    // Too long to have all of it here: it is read, and allowed, in its chat.
+    + (ask.cut ? "" : habit ? always + btn("away-permission", "Once", { session: sessionId, id: ask.id, decision: "allow_once" }, "always") : btn("away-permission", "Allow", { session: sessionId, id: ask.id, decision: "allow_once" }, "allow") + always)
     + btn("away-permission", "Deny", { session: sessionId, id: ask.id, decision: "deny" }, "deny")
-    + btn("select-session", "Open chat ›", { id: sessionId }, "always")
-    + `</div>`;
+    + btn("select-session", ask.cut ? "Read it in its chat ›" : "Open chat ›", { id: sessionId }, "always")
+    + `</div>${whole ? wholeCommand(whole.lines) : ""}`;
 }
 function refreshHomeGreeting() {
   if (!state || inSession() || pageOpen || document.hidden) return;
@@ -4553,8 +4679,10 @@ function renderHero() {
     asks: state.asks,
     shown: { ask: awayAskShown },
   }) : [];
-  // Back to the chat you were last in, with the last thing you asked there.
-  const last = [...here].filter((session) => session.turns > 0).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+  // Back to the chat you were last in, with the last thing you asked there. One the sentences name
+  // (it waits, works or a routine ran it) is a click away already, so it isn't said twice.
+  const said = new Set([...waiting, ...busy].map((session) => session.id).concat(ran.map((run) => run.sessionId)));
+  const last = [...here].filter((session) => session.turns > 0 && !said.has(session.id)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
   const asked = waiting.find((session) => session.id === awayAskShown)?.ask;
   const pickTitle = last && chatTitle(last.id);
   const signature = JSON.stringify([sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)]]);
@@ -4575,7 +4703,7 @@ function renderHero() {
 }
 /// A page in place of the conversation, opened from the sidebar: All chats
 /// (Active or Archived), Scheduled, Customize or Settings. "" when closed.
-type PageKind = ChatsTab | "scheduled" | "foundry" | "customize" | "settings" | "today";
+type PageKind = ChatsTab | "scheduled" | "foundry" | "customize" | "settings" | "today" | "news";
 let pageOpen: "" | PageKind = "";
 /// Today (agent socials): the feed, what is open in it, and when you last looked.
 let socialsView: SocialsView | null = null;
@@ -4828,7 +4956,7 @@ const foundryDocs = new Map<string, string>(), foundryDocsLoading = new Set<stri
 const foundryUi = { error: "" };
 /// Notes pinned to parts of a mockup (pass 233 A): waiting on the page until sent together.
 const foundryNotes = newNoteStore();
-let foundryNotesWatch: { stop(): void; paint(): void } | null = null;
+let foundryNotesWatch: ReturnType<typeof watchFoundryNotes> | null = null;
 /// Waiting notes are kept by the daemon, so a restart or an update does not
 /// lose them and the model can read them (foundry_read). What was kept last, by mockup.
 const keptNotes = new Map<string, string>();
@@ -4837,7 +4965,8 @@ const keptText = (version: number, notes: FoundryNote[]) => JSON.stringify({ ver
 function keepFoundryNotes() {
   if (notesLoaded) {
     const now = new Map<string, { version: number; notes: FoundryNote[] }>();
-    for (const [key, notes] of foundryNotes.waiting) { const at = key.lastIndexOf(":"); now.set(key.slice(0, at), { version: Number(key.slice(at + 1)) || 1, notes }); }
+    for (const item of outUnsent(foundryOut)) now.set(item.id, { version: item.version, notes: [...(now.get(item.id)?.notes ?? []), ...item.notes] });
+    for (const [key, notes] of foundryNotes.waiting) { const at = key.lastIndexOf(":"), id = key.slice(0, at); now.set(id, { version: Number(key.slice(at + 1)) || 1, notes: [...(now.get(id)?.notes ?? []), ...notes] }); }
     for (const id of new Set([...keptNotes.keys(), ...now.keys()])) {
       const next = now.get(id) ?? { version: 1, notes: [] }, text = keptText(next.version, next.notes);
       if (keptNotes.get(id) === text) continue;
@@ -4896,18 +5025,19 @@ async function carryFoundryNotes(keys: string[]): Promise<string> {
     parts.push(foundryNotesMessage({ id, title: mockup.title, version }, notes, pictured));
     foundryNotes.waiting.delete(key);
     foundryNotes.said.delete(key);
-    foundryNotes.working.set(key, (foundryNotes.working.get(key) ?? 0) + notes.length);
-    foundryNotes.to.set(key, { session: state.session.id, chat, queued: false });
-    foundryAsked.set(id, { key, version, ran: true, checked: false });
+    foundryOut.push({ letter: crypto.randomUUID(), kind: "notes", id, version, about: version, notes, session: state.session.id, chat, state: "working", rides: true });
   }
+  outOnPage(foundryOut, foundryNotes);
   keepFoundryNotes();
   foundryNotesWatch?.paint();
   return parts.join("\n\n");
 }
-/// Notes that were sent, by mockup: the version they were made on, and whether their turn was seen running.
-const foundryAsked = new Map<string, { key: string; version: number; ran: boolean; checked: boolean }>();
+/// What was sent to the chats from Foundry and has not come back yet.
+let foundryOut: FoundryOut[] = [];
 /// Versions that came back from notes: each outlines what changed while the page stays open.
 const foundryChanged = new Set<string>();
+/// The variant a version that came back opens on: the one you were looking at (foundryOpenFollows).
+const foundryWant = new Map<string, string>();
 let archivedChats: ChatsPageChat[] | null = null;
 let routinesHere: Routine[] | null = null;
 const routineUi = { error: "", draft: "" };
@@ -4919,7 +5049,7 @@ async function customizeCall(method: string, args: Record<string, unknown> = {})
     customizeUi.error = "";
     return result;
   } catch (error) {
-    customizeUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error);
+    customizeUi.error = errorWords(error);
     renderPage();
     return undefined;
   }
@@ -4957,7 +5087,7 @@ async function loadSignins(from?: string) {
     signins.from = signins.data.from ?? "";
     // The sites you ticked stay ticked while they are still there to bring.
     signins.picked = signins.picked.filter((site) => signins.data!.sites.some((one) => one.site === site && !one.never));
-  } catch (error) { signins.data = { sources: [], from: null, sites: [], kept: [], error: error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error) }; }
+  } catch (error) { signins.data = { sources: [], from: null, sites: [], kept: [], error: errorWords(error) }; }
   signins.busy = ""; renderPage();
 }
 /// Settings › Memory (pass 291 A): both halves for the project open now.
@@ -4968,7 +5098,7 @@ async function loadMemoryPage() {
     const view = await api<MemoryView>("memory-read", { root: memoryPage.root });
     memoryPage.data = { you: view.you, project: view.project ? { name: projectLabel(view.project.root), lines: view.project.lines, tidy: view.project.tidy } : null };
     memoryPage.error = "";
-  } catch (error) { memoryPage.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+  } catch (error) { memoryPage.error = errorWords(error); }
   renderPage();
 }
 /// A line's new words, saved on Enter or when the field loses focus; Esc keeps the old ones.
@@ -4976,7 +5106,7 @@ async function saveMemoryEdit(input: HTMLInputElement, keep: boolean) {
   if (!memoryPage.editing) return;
   memoryPage.editing = "";
   const to = input.value.trim(), text = input.dataset.text ?? "";
-  if (keep && to && to !== text) await api("memory-edit", { root: memoryPage.root, scope: input.dataset.scope, text, to }).catch((error) => { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); });
+  if (keep && to && to !== text) await api("memory-edit", { root: memoryPage.root, scope: input.dataset.scope, text, to }).catch((error) => { settingsUi.error = errorWords(error); });
   return loadMemoryPage();
 }
 document.addEventListener("keydown", (event) => {
@@ -5037,13 +5167,19 @@ function applyInk() {
   if (inkName === "neutral") delete document.documentElement.dataset.ink;
   else document.documentElement.dataset.ink = inkName;
 }
+/// What the window opens in next time, before the app is up (look.ts).
+function keepLook() {
+  const root = document.documentElement, { theme, appearance, ink } = root.dataset;
+  if (!theme) return;
+  try { localStorage.setItem("demesne-look", JSON.stringify({ theme, appearance, ink, style: root.style.cssText })); } catch { /* storage may be off */ }
+}
 applyGlass(); applyInk();
 async function settingsCall(method: string, args: Record<string, unknown> = {}) {
   try {
     settingsInfo = await api<SettingsInfo>(method, args);
     settingsUi.error = "";
   } catch (error) {
-    settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error);
+    settingsUi.error = errorWords(error);
   }
   renderPage();
 }
@@ -5071,7 +5207,7 @@ function settingsView(): SettingsView {
     section: settingsUi.section, query: settingsUi.query, fold: settingsUi.fold, error: settingsUi.error,
     mac: /Mac/i.test(navigator.platform), glass: document.documentElement.classList.contains("glass"), desktop: window.demesne.mode === "desktop", home: settingsInfo?.home ?? "",
     info: settingsInfo,
-    general: { openOn, awake: keepAwake, updates: updatesSetting() },
+    general: { openOn, awake: keepAwake, updates: updatesSetting(), news: unopened(newsSeen(localStorage)).length },
     notify: notifyOn,
     appearance: { theme: s.theme, themes: s.themes.map((name) => {
       const option = s.themeOptions.find((item) => item.name === name);
@@ -5100,6 +5236,7 @@ function renderSettingsNav() {
   const sidebar = document.getElementById("desktop-sidebar"), nav = document.getElementById("settings-nav");
   if (!sidebar || !nav) return;
   const open = pageOpen === "settings";
+  if (open !== sidebar.classList.contains("settings-open")) document.dispatchEvent(new CustomEvent("demesne:settings-open", { detail: open }));
   sidebar.classList.toggle("settings-open", open);
   nav.hidden = !open;
   if (!open) { settingsNavHtml = ""; return; }
@@ -5167,14 +5304,15 @@ function openPage(kind: "" | PageKind) {
   pageOpen = kind;
   if (kind === "foundry") foundryLooked();
   sidebarSignature = heroSignature = "";
-  if (kind === "active" || kind === "archived") void loadArchived();
+  if (kind === "active" || kind === "archived") { if (was !== "active" && was !== "archived") Object.assign(chatsSearch, { query: "", hits: null, error: "" }); void loadArchived(); }
+  if (kind === "news") seeNews();
   if (kind === "scheduled") { if (was !== "scheduled") routineUi.error = ""; void loadRoutines(); }
   if (kind === "customize") { if (was !== "customize") Object.assign(customizeUi, { editing: null, error: "" }); void loadCustomize(); }
   if (kind === "foundry") {
     if (was !== "foundry") {
       foundryUi.error = "";
       // What changed was shown the last time the page was open.
-      foundryChanged.clear();
+      foundryChanged.clear(); foundryWant.clear();
       // Pass 273 A: the front page, unless a link asked for a mockup.
       if (!foundryFocus) { foundryGallery.one = null; foundryOpen = null; }
     }
@@ -5194,7 +5332,8 @@ function openPage(kind: "" | PageKind) {
       const put = () => { follow = place.follow; stage.scrollTop = place.follow ? stage.scrollHeight : place.top; lastStageTop = stage.scrollTop; };
       put();
       requestAnimationFrame(put);
-    }
+    // Another chat came to be open under the page: it opens at its end, unless it has a line to read on from.
+    } else if (stage && follow) stage.scrollTop = stage.scrollHeight;
   }
 }
 /// Foundry saves seen in this window's chats: a new one refreshes the page.
@@ -5212,11 +5351,13 @@ async function loadFoundry() {
       foundryLook = { workspace: lookFor, look };
       if (changed && pageOpen === "foundry" && !foundryGallery.one && !document.querySelector("#page #fg-q:focus")) renderPage();
     }).catch(() => {});
+    const opened = foundryOpen && foundryList?.find((item) => item.id === foundryOpen!.id)?.version;
     foundryList = shelf.artifacts;
     foundryVersions = shelf.versions ?? shelf.artifacts.map((item) => ({ artifactId: item.id, version: item.version, createdAt: item.updatedAt, sessionId: item.sessionId, note: "" }));
     foundryNames = shelf.artifacts.map(({ id, title, version, description, kind }) => ({ id, title, version, description: description ?? "", kind }));
     foundryUi.error = "";
     foundryNotesBack();
+    foundryOpenFollows(opened ?? undefined);
     foundryNotesCarry();
     keepFoundryNotes();
   } catch (error) {
@@ -5230,15 +5371,29 @@ async function loadFoundry() {
 /// A mockup's notes came back as a new version (pass 233 A): it is on top,
 /// with what changed outlined, and the page goes to it.
 function foundryNotesBack() {
-  for (const [id, asked] of foundryAsked) {
-    const now = foundryList?.find((item) => item.id === id);
-    if (!now || now.version <= asked.version) continue;
-    foundryAsked.delete(id);
-    foundryNotes.working.delete(asked.key);
-    foundryNotes.to.delete(asked.key);
-    foundryChanged.add(shelfKey(id, now.version));
-    if (pageOpen === "foundry") foundryFocus = { id };
+  const { left, back } = outAfter(foundryOut, foundryVersions ?? []);
+  foundryOut = left;
+  outOnPage(foundryOut, foundryNotes);
+  for (const item of back) {
+    const now = foundryList?.find((one) => one.id === item.id);
+    if (item.kind !== "notes" || !now) continue;
+    foundryChanged.add(shelfKey(item.id, now.version));
+    if (pageOpen === "foundry") foundryFocus = { id: item.id };
   }
+}
+/// The mockup you have open was at its newest, and a newer version came (from its notes, its sliders, an error you
+/// sent or the chat): the newer one takes its place at the top, and the one you had goes under it. While you edit
+/// its text, or look at an older version, it stays where you are.
+function foundryOpenFollows(was: number | undefined) {
+  const open = foundryOpen, now = open && foundryList?.find((item) => item.id === open.id)?.version;
+  if (!open || !now || !was || now <= was || open.at !== was || open.editing) return;
+  const section = document.querySelector<HTMLElement>("#page .fd-item.fd-open"), view = el("stage").getBoundingClientRect(), box = section?.getBoundingClientRect();
+  const variant = foundryStages?.showing(shelfKey(open.id, open.at));
+  if (variant) foundryWant.set(shelfKey(open.id, now), variant);
+  foundryOpen = { id: open.id, at: now, shown: now, ...(open.code !== undefined ? { code: null } : {}) };
+  if (open.code !== undefined) void foundryCode(foundryOpen);
+  // Further down the long page, looking at another mockup, you stay there.
+  if (pageOpen === "foundry" && box && box.bottom > view.top && box.top < view.bottom) foundryFocus = { id: open.id };
 }
 /// Notes are pinned to a mockup's newest version. When a newer one arrives
 /// (from other notes, or from the chat), the notes still waiting move to it.
@@ -5254,25 +5409,97 @@ function foundryNotesCarry() {
   const draft = foundryNotes.draft, to = draft && newest(draft.key);
   if (draft && to !== draft.key) foundryNotes.draft = to ? { ...draft, key: to } : null;
 }
-/// While notes are with the model: when its turn has ended and no new
+/// While something is with the model: when its turn has ended and no new
 /// version came, the line under the mockup says so instead of working on.
 function foundryNotesTick() {
-  if (!foundryAsked.size || !state) return;
-  // Sent, and nothing of it still waits behind another turn.
-  const running = Boolean(state.activeTurnId || state.busy || state.queue.trim());
-  // Notes that waited in line behind a turn: once nothing is queued in their chat, they are being worked on.
-  for (const [key, to] of foundryNotes.to) if (to.queued && to.session === state.session?.id && !state.queue.trim()) { foundryNotes.to.set(key, { ...to, queued: false }); foundryNotesWatch?.paint(); }
-  for (const [id, asked] of foundryAsked) {
-    if (running || !asked.ran) continue;
-    // One more read of the shelf, in case the save and the turn's end crossed.
-    if (!asked.checked) { asked.checked = true; void loadFoundry(); continue; }
-    foundryAsked.delete(id);
-    foundryNotes.working.delete(asked.key);
-    foundryNotes.to.delete(asked.key);
-    foundryNotes.said.set(asked.key, "No new version came back. The chat has the answer.");
-    foundryNotesWatch?.paint();
+  if (!state || state.activeTurnId || state.busy || state.queue.trim()) return;
+  // Notes that went with a message you typed: this chat is where they are.
+  for (const item of foundryOut) if (item.rides && item.session === state.session?.id) void foundryEnded(item);
+}
+async function foundryEnded(item: FoundryOut) {
+  if (item.ended) return;
+  item.ended = true;
+  // One more read of the shelf, in case the save and the turn's end crossed.
+  await loadFoundry();
+  const left = foundryOut.find((one) => one.letter === item.letter);
+  if (!left) return;
+  // Foundry couldn't be read just now: asked again on the next round.
+  if (foundryUi.error) { left.ended = false; return; }
+  dropOut(left);
+  // A newer version that isn't this chat's (one you saved yourself, or a helper's) says enough by being there.
+  if (left.version === left.about) foundrySays(left, NOTHING_CAME);
+}
+function dropOut(item: FoundryOut) {
+  foundryOut = foundryOut.filter((one) => one.letter !== item.letter);
+  outOnPage(foundryOut, foundryNotes);
+  foundryNotesWatch?.paint();
+}
+/// A word about something that was sent, where it was sent from.
+function foundrySays(item: FoundryOut, words: string) {
+  if (item.kind === "notes") { foundryNotes.said.set(shelfKey(item.id, item.version), words); foundryNotesWatch?.paint(); }
+  if (item.kind === "knobs") knobsSay(item, words, true);
+}
+/// The chat words about a mockup go to: the one that made it, in any project; the one you have open when that one is
+/// gone. A thread's mockup goes to the chat that started the thread.
+function foundryChat(id: string, version: number): { id: string; title: string } {
+  const there = (chat: string) => !deletedSessions.has(chat) && state!.sessions.some((item) => item.id === chat);
+  const made = chatOf(foundryList ?? [], foundryVersions ?? [], id, version, there);
+  const chat = made && state!.threads.from && state!.threads.list.some((job) => job.sessionId === made) ? state!.threads.from : made ?? state!.session?.id;
+  if (!chat) throw new Error("The chat that made it is gone. Open a chat first, and it goes there.");
+  return { id: chat, title: state!.sessions.find((item) => item.id === chat)?.title || "the chat" };
+}
+/// Sends words about a mockup to its chat, as a message there, and follows them. The chat you have open stays open,
+/// with what you typed in it; a chat that is still working gets them when it is done, never in the middle of a turn.
+async function sendFoundryOut(item: FoundryOut, text: string, pictures: { name: string; mimeType: string; data: string }[] = []) {
+  const sent = await api<MailState>("foundry-send", { letter: item.letter, id: item.session, text, pictures });
+  foundryOutIs(item, sent);
+  // Your pictures show in the chat at once, without reading them back.
+  if (sent.state === "working") for (const [index, id] of sent.pictures.entries()) if (pictures[index]) attachmentPreviews.set(id, `data:${pictures[index].mimeType};base64,${pictures[index].data}`);
+}
+function foundryOutIs(item: FoundryOut, now: MailState) {
+  if (now.state === "failed") {
+    const left = foundryOut.find((one) => one.letter === item.letter);
+    if (left) foundryNotSent(left, now.error);
+  } else if (now.state === "done") void foundryEnded(item);
+  else if (item.state !== now.state) {
+    item.state = now.state;
+    outOnPage(foundryOut, foundryNotes);
+    if (item.kind === "notes") { keepFoundryNotes(); foundryNotesWatch?.paint(); }
+    if (item.kind === "knobs") knobsSay(item, now.state === "line" ? `Waiting in “${item.chat}”: they become the next version when it is free` : `Sent to “${item.chat}”: they become the next version`);
   }
 }
+/// Not sent: notes go back on their parts, and the line says why.
+function foundryNotSent(item: FoundryOut, why: string) {
+  dropOut(item);
+  const key = shelfKey(item.id, item.version);
+  if (item.kind === "notes") {
+    foundryNotes.waiting.set(key, [...item.notes, ...(foundryNotes.waiting.get(key) ?? [])]);
+    keepFoundryNotes();
+  }
+  if (item.kind === "error") {
+    const errors = foundryErrors.get(shelfKey(item.id, item.about));
+    if (errors) { delete errors.sent; errors.failed = `Not sent: ${why}`; }
+    foundryErrorsWatch?.paint();
+  } else foundrySays(item, item.kind === "knobs" ? `Not sent: ${why}` : why);
+}
+/// How far what you sent is, and, while Foundry is open and any chat works, whether something new was made: a chat
+/// that isn't the open one saves its mockups without this window hearing of it.
+let foundryRounds = 0, foundryRounding = false;
+setInterval(async () => {
+  if (!state || foundryRounding) return;
+  const mail = foundryOut.filter((item) => !item.rides && item.state !== "sending" && !item.ended);
+  const looking = pageOpen === "foundry" && foundryVersions !== null && (foundryRounds++ % 2 === 0) && (mail.length > 0 || state.sessions.some((item) => item.status === "running" || item.status === "queued"));
+  if (!mail.length && !looking) return;
+  foundryRounding = true;
+  try {
+    for (const item of mail) foundryOutIs(item, await api<MailState>("foundry-sent", { letter: item.letter }));
+    if (looking) {
+      const shelf = await api<FoundryListResponse>("foundry-shelf"), marks = (list: readonly { artifactId: string; version: number }[]) => list.map((item) => shelfKey(item.artifactId, item.version)).join();
+      if (shelf.versions && marks(shelf.versions) !== marks(foundryVersions ?? [])) await loadFoundry();
+    }
+  } catch { /* The daemon is away for a moment: the next round asks again. */ }
+  finally { foundryRounding = false; }
+}, 1500);
 /// A piece of the window as it shows now: the picture a note carries of its part.
 const cropWindow = (rect: { x: number; y: number; width: number; height: number }) => api<{ data: string } | null>("desktop-crop", rect).then((shot) => shot?.data ?? null, () => null);
 /// Send a mockup's waiting notes as one message to the chat that made it,
@@ -5281,56 +5508,25 @@ async function sendFoundryNotes(key: string) {
   const notes = foundryNotes.waiting.get(key), at = key.lastIndexOf(":"), id = key.slice(0, at), version = Number(key.slice(at + 1));
   const mockup = foundryList?.find((item) => item.id === id);
   if (!notes?.length || !mockup || !state) return;
-  const made = foundryVersions?.find((item) => item.artifactId === id && item.version === version)?.sessionId ?? null;
-  const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
+  const item: FoundryOut = { letter: crypto.randomUUID(), kind: "notes", id, version, about: version, notes, session: "", chat: "", state: "sending" };
   foundryNotes.waiting.delete(key);
   foundryNotes.said.delete(key);
-  foundryNotes.working.set(key, (foundryNotes.working.get(key) ?? 0) + notes.length);
-  foundryAsked.set(id, { key, version, ran: false, checked: false });
-  keepFoundryNotes();
-  foundryNotesWatch?.paint();
-  const pictures: string[] = [];
+  foundryOut.push(item);
   try {
-    // Its own chat, when that chat is in this project; it opens under the page. Otherwise the chat that is open.
-    const chat = made && made !== state.session?.id ? state.sessions.find((item) => item.id === made && (item.workspace ?? "") === (here ?? "") && !deletedSessions.has(item.id)) : null;
-    if (chat) {
-      await api("select-session", { id: chat.id });
-      for (let tries = 0; tries < 40 && state?.session?.id !== chat.id; tries++) await new Promise((done) => setTimeout(done, 50));
-    }
-    if (!state?.session) throw new Error("Open a chat first: the notes go to it.");
+    const chat = foundryChat(id, version);
+    item.session = chat.id; item.chat = chat.title;
+    outOnPage(foundryOut, foundryNotes);
+    keepFoundryNotes();
+    foundryNotesWatch?.paint();
     // Each part's picture goes with the message, as far as a message can carry pictures.
     // A note sent the moment it was written may still be having its picture taken.
     await Promise.race([Promise.all(notes.map((note) => note.picturing)), new Promise((done) => setTimeout(done, 1500))]);
-    const pictured: number[] = [], had = state.attachments.length;
-    for (const [index, note] of notes.entries()) {
-      if (!note.picture || had + pictured.length >= 10) continue;
-      const file = notePictureFile(note, index);
-      const sent = await api<{ id: string } | undefined>("attach", { ...file, data: note.picture }).catch(() => undefined);
-      if (sent?.id) { pictured.push(index); pictures.push(sent.id); attachmentPreviews.set(sent.id, `data:${file.mimeType};base64,${note.picture}`); }
-    }
-    // Queued behind a turn that is still running, never steered into it; the line under the mockup says where they went.
-    const session = state.session;
-    foundryNotes.to.set(key, { session: session.id, chat: state.sessions.find((item) => item.id === session.id)?.title || "the chat", queued: Boolean(state.activeTurnId || state.busy || state.queue.trim()) });
-    foundryNotesWatch?.paint();
-    await api("submit", { text: foundryNotesMessage({ id, title: mockup.title, version }, notes, pictured), wait: true });
-    const sent = foundryAsked.get(id);
-    if (sent?.key === key) sent.ran = true;
-  } catch (error) {
-    // Not sent: the notes go back on their parts, and their pictures leave the chat's box.
-    foundryAsked.delete(id);
-    for (const picture of pictures) void api("detach", { id: picture }).catch(() => {});
-    const left = (foundryNotes.working.get(key) ?? 0) - notes.length;
-    if (left > 0) foundryNotes.working.set(key, left); else foundryNotes.working.delete(key);
-    foundryNotes.waiting.set(key, [...notes, ...(foundryNotes.waiting.get(key) ?? [])]);
-    foundryNotes.to.delete(key);
-    foundryNotes.said.set(key, errorWords(error));
-    keepFoundryNotes();
-  }
+    const pictured = notes.flatMap((note, index) => note.picture ? [index] : []).slice(0, 10);
+    await sendFoundryOut(item, foundryNotesMessage({ id, title: mockup.title, version }, notes, pictured), pictured.map((index) => ({ ...notePictureFile(notes[index]!, index), data: notes[index]!.picture! })));
+  } catch (error) { foundryNotSent(foundryOut.find((one) => one.letter === item.letter) ?? item, errorWords(error)); }
   foundryNotesWatch?.paint();
 }
-/// Errors come back: what a mockup hit while you used it goes to the chat
-/// that made it (when that chat is in this project), else the chat that is
-/// open, queued behind a running turn, never steered into it.
+/// Errors come back: what a mockup hit while you used it goes to the chat that made it.
 async function sendFoundryError(key: string) {
   const at = key.lastIndexOf(":"), id = key.slice(0, at), version = Number(key.slice(at + 1));
   const errors = foundryErrors.get(key), mockup = foundryList?.find((item) => item.id === id);
@@ -5338,20 +5534,11 @@ async function sendFoundryError(key: string) {
   errors.sending = true; delete errors.failed;
   foundryErrorsWatch?.paint();
   try {
-    const made = foundryVersions?.find((item) => item.artifactId === id && item.version === version)?.sessionId ?? null;
-    const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
-    const chat = made && made !== state.session?.id ? state.sessions.find((item) => item.id === made && (item.workspace ?? "") === (here ?? "") && !deletedSessions.has(item.id)) : null;
-    if (chat) {
-      await api("select-session", { id: chat.id });
-      for (let tries = 0; tries < 40 && state?.session?.id !== chat.id; tries++) await new Promise((done) => setTimeout(done, 50));
-    }
-    if (!state?.session) throw new Error("Open a chat first: the error goes to it.");
-    const session = state.session;
-    await api("submit", { text: foundryErrorMessage({ id, title: mockup.title, version }, errors.errors), wait: true });
-    errors.sent = `“${state.sessions.find((item) => item.id === session.id)?.title || "the chat"}”`;
-  } catch (error) {
-    errors.failed = `Not sent: ${errorWords(error)}`;
-  }
+    const chat = foundryChat(id, version), item: FoundryOut = { letter: crypto.randomUUID(), kind: "error", id, version, about: version, notes: [], session: chat.id, chat: chat.title, state: "sending" };
+    foundryOut.push(item);
+    errors.sent = `“${chat.title}”`;
+    await sendFoundryOut(item, foundryErrorMessage({ id, title: mockup.title, version }, errors.errors)).catch((error) => foundryNotSent(item, errorWords(error)));
+  } catch (error) { errors.failed = `Not sent: ${errorWords(error)}`; }
   errors.sending = false;
   foundryErrorsWatch?.paint();
 }
@@ -5383,7 +5570,7 @@ document.addEventListener("keydown", (event) => {
   document.querySelector<HTMLInputElement>("#page #fg-q")?.focus({ preventScroll: true });
 });
 /// Surfaces, options and demos on the long page (pass 221 A).
-let foundryStagesStop: (() => void) | null = null;
+let foundryStages: ReturnType<typeof watchFoundryStages> | null = null;
 /// Errors a mockup hit while you used it, by "id:version", and the watcher that paints them.
 const foundryErrors = new Map<string, FoundryErrorState>();
 let foundryErrorsWatch: { paint(): void; stop(): void } | null = null;
@@ -5411,7 +5598,8 @@ function watchFoundryDocs(root: HTMLElement) {
   foundryDocWatch = new IntersectionObserver((entries) => entries.forEach((entry) => { if (entry.isIntersecting) fill(entry.target as HTMLElement); }), { rootMargin: "800px 0px" });
   docs.forEach((element) => foundryDocWatch!.observe(element));
 }
-const errorWords = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^.*?: /, "");
+/// What went wrong, in the host's own words (the bridge takes Electron's off).
+function errorWords(error: unknown) { return error instanceof Error ? error.message : String(error); }
 async function loadArchived() {
   try {
     const result = await api<{ sessions: Array<{ id: string; title: string; archivedAt: string; workspace?: string }> }>("archived-list");
@@ -5419,6 +5607,37 @@ async function loadArchived() {
   } catch { archivedChats = archivedChats ?? []; }
   renderPage();
 }
+let newsStarted = false;
+/// What's new was looked at, and these entries opened.
+function seeNews(opened: string[] = []) {
+  const seen = newsSeen(localStorage);
+  keepNews(localStorage, { opened: [...new Set([...seen.opened, ...opened])], looked: NEWS[0]?.id ?? "" });
+  document.dispatchEvent(new CustomEvent("demesne:news"));
+  if (opened.length) renderPage();
+}
+document.addEventListener("demesne:whats-new", () => { if (state && !state.setup) openPage("news"); });
+/// All chats' search: it looks a moment after you stop typing, and only the
+/// answer to what the field says now is shown.
+const chatsSearch: ChatsSearch = { query: "", hits: null };
+let chatsSearchTimer: ReturnType<typeof setTimeout> | undefined;
+function searchChats(query: string) {
+  const was = chatsSearch.query.trim();
+  chatsSearch.query = query;
+  if (query.trim() !== was) chatsSearch.error = "";
+  clearTimeout(chatsSearchTimer);
+  if (!query.trim()) chatsSearch.hits = null;
+  else chatsSearchTimer = setTimeout(async () => {
+    let hits: ChatsSearch["hits"] = null, error = "";
+    try { hits = (await api<{ hits: NonNullable<ChatsSearch["hits"]> }>("search-messages", { query: query.trim().slice(0, 200) })).hits; }
+    catch (reason) { error = errorWords(reason); }
+    if (chatsSearch.query !== query) return;
+    Object.assign(chatsSearch, { hits, error });
+    renderPage();
+  }, 140);
+  renderPage();
+}
+document.addEventListener("input", (event) => { if (event.target instanceof HTMLInputElement && event.target.id === "cp-q") searchChats(event.target.value); });
+document.addEventListener("submit", (event) => { if (event.target instanceof HTMLElement && event.target.matches(".cp-search")) event.preventDefault(); });
 async function loadRoutines(method = "routines", args: Record<string, unknown> = {}) {
   try {
     routinesHere = await api<Routine[]>(method, args);
@@ -5430,7 +5649,7 @@ async function loadRoutines(method = "routines", args: Record<string, unknown> =
     }
   } catch (error) {
     routinesHere = routinesHere ?? [];
-    routineUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error);
+    routineUi.error = errorWords(error);
   }
   renderPage();
   if (method === "routine-add") document.querySelector<HTMLInputElement>("#routine-new input")?.focus({ preventScroll: true });
@@ -5445,6 +5664,39 @@ function syncFoundryWide() {
   if (wide === foundryWideSaid) return;
   foundryWideSaid = wide;
   document.dispatchEvent(new CustomEvent("demesne:foundry-wide", { detail: wide }));
+}
+/// Foundry's page, drawn around the mockups it already shows (foundry-keep.ts), so none of them loads again,
+/// and the mockup you are looking at stays where it is while others come and go above it.
+function drawFoundry(root: HTMLElement, html: string) {
+  if (!foundryStages) root.replaceChildren();
+  const stage = el("stage"), top = stage.getBoundingClientRect().top;
+  const reading = foundryStages && !foundryFocus && stage.scrollTop > 0 ? [...root.querySelectorAll<HTMLElement>(".fd-item[data-fd]")].find((item) => item.getBoundingClientRect().bottom > top + 60) : undefined;
+  const at = reading?.getBoundingClientRect().top ?? 0;
+  drawKept(root, html);
+  const again = reading && (reading.isConnected ? reading : root.querySelector<HTMLElement>(`[data-fd="${CSS.escape(reading.dataset.fd!)}"]`));
+  if (again) stage.scrollTop += again.getBoundingClientRect().top - at;
+  paintFoundrySaid();
+  watchFoundryDocs(root);
+  if (!foundryStages) {
+    foundryStages = watchFoundryStages(root);
+    foundryNotesWatch = watchFoundryNotes(root, foundryNotes, (key) => void sendFoundryNotes(key), cropWindow, fitDropped);
+    foundryErrorsWatch = watchFoundryErrors(root, foundryErrors, (key) => void sendFoundryError(key));
+    foundrySitesWatch = watchFoundrySites(root, (id, host) => api("desktop-foundry-site", { id, host }));
+    return;
+  }
+  foundryStages.redrawn();
+  // A note being typed on a mockup that changed is put by, and follows it to a newer version.
+  foundryNotesWatch?.letGo(); foundryNotesCarry(); foundryNotesWatch?.paint();
+  foundryErrorsWatch?.paint();
+  foundrySitesWatch?.paint();
+}
+/// Another page takes the place of Foundry's.
+function leaveFoundry() {
+  if (!foundryStages) return;
+  foundryStages.stop(); foundryStages = null;
+  foundryErrorsWatch?.stop(); foundryErrorsWatch = null;
+  foundrySitesWatch?.stop(); foundrySitesWatch = null;
+  if (foundryNotesWatch) { foundryNotesWatch.stop(); foundryNotesWatch = null; foundryNotesCarry(); }
 }
 function renderPage() {
   syncFoundryWide();
@@ -5466,7 +5718,7 @@ function renderPage() {
     if (foundryFocus?.id) foundryGallery.one = foundryFocus.id;
     const one = foundryGallery.one ? foundryList?.find((item) => item.id === foundryGallery.one) : null;
     if (foundryList && foundryVersions && !one) { foundryGallery.one = null; html = galleryPage(galleryView(here), foundryUi.error); }
-    else html = foundryPage({ list: foundryList, versions: foundryVersions, error: foundryUi.error, changed: foundryChanged, open: foundryOpen, chatTitle: (id) => state?.sessions.find((item) => item.id === id)?.title ?? null,
+    else html = foundryPage({ list: foundryList, versions: foundryVersions, error: foundryUi.error, changed: foundryChanged, want: foundryWant, open: foundryOpen, chatTitle: (id) => state?.sessions.find((item) => item.id === id)?.title ?? null,
       builtIn: (id) => { const pr = pullRequests.get(id); return pr?.state === "merged" ? { number: pr.number, createdAt: pr.createdAt } : null; },
       ...(one ? { head: pageHead() } : {}) });
   } else if (pageOpen === "customize") {
@@ -5476,11 +5728,13 @@ function renderPage() {
     html = customizePage(customizeData, customizeUi, state.connectors, /Mac/i.test(navigator.platform));
   } else if (pageOpen === "settings") {
     html = settingsPage(settingsView());
+  } else if (pageOpen === "news") {
+    html = whatsNewPage(newsSeen(localStorage));
   } else if (pageOpen === "today") {
     html = todayPage(socialsView, todayUi);
   } else if (pageOpen === "active" || pageOpen === "archived") {
-    const active = state.sessions.filter((item) => item.turns && !deletedSessions.has(item.id)).map((item) => ({ id: item.id, title: item.title, at: item.updatedAt, workspace: item.workspace ?? null, here: item.workspace === here }));
-    html = chatsPageHtml(pageOpen, active, archivedChats);
+    const active = state.sessions.filter((item) => item.turns && !deletedSessions.has(item.id)).map((item) => ({ id: item.id, title: item.title, at: item.updatedAt, workspace: item.workspace ?? null, here: item.workspace === here, status: item.status, waiting: item.waiting, ask: item.ask, lastAsk: item.lastAsk }));
+    html = chatsPageHtml(pageOpen, active, archivedChats, chatsSearch);
   }
   // A link to a mockup only picks its page above, so the sidebar folds now, before the page is drawn at its width.
   syncFoundryWide();
@@ -5491,16 +5745,10 @@ function renderPage() {
   const googleFocus = active instanceof HTMLElement && googleAIForm?.element.contains(active) ? active : null;
   const field = !googleFocus && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && root.contains(active)
     ? { form: active.closest("form")?.className ?? "", kind: (active.closest("form") as HTMLElement | null)?.dataset.kind ?? "", value: active.value, at: active.selectionStart ?? 0, scroll: active.scrollTop } : null;
-  foundryStagesStop?.(); foundryStagesStop = null;
-  foundryErrorsWatch?.stop(); foundryErrorsWatch = null;
-  foundrySitesWatch?.stop(); foundrySitesWatch = null;
-  // A note being typed is put by for the redraw, and follows its mockup to a newer version.
-  if (foundryNotesWatch) { foundryNotesWatch.stop(); foundryNotesWatch = null; foundryNotesCarry(); }
-  root.innerHTML = html;
+  if (pageOpen === "foundry") drawFoundry(root, html);
+  else { leaveFoundry(); root.innerHTML = html; }
   root.dataset.html = html;
-  if (pageOpen === "foundry") paintFoundrySaid();
   if (pageOpen === "today") mountReel(root);
-  if (pageOpen === "foundry") { watchFoundryDocs(root); foundryStagesStop = watchFoundryStages(root); foundryNotesWatch = watchFoundryNotes(root, foundryNotes, (key) => void sendFoundryNotes(key), cropWindow, fitDropped); foundryErrorsWatch = watchFoundryErrors(root, foundryErrors, (key) => void sendFoundryError(key)); foundrySitesWatch = watchFoundrySites(root, (id, host) => api("desktop-foundry-site", { id, host })); }
   const googleSlot = root.querySelector<HTMLElement>("[data-google-provider], [data-anthropic-provider], [data-compatible-provider]");
   if (googleSlot) {
     const key = googleSlot.dataset.compatibleProvider ?? googleSlot.dataset.anthropicProvider ?? googleSlot.dataset.googleProvider!;
@@ -5522,7 +5770,7 @@ document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
   if (!(input instanceof HTMLInputElement) || !input.matches("[data-glass]")) return;
   glassLevel = Math.min(100, Math.max(0, Number(input.value) || 0));
-  applyGlass();
+  applyGlass(); keepLook();
 });
 document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
@@ -5638,6 +5886,12 @@ let composerSignature = "",
 let composerSlot = "chat", questionDraftVersion = 0;
 let answeringQuestion = false;
 let composerSession: string | null = null, heldChatDraft: string | null = null;
+/// Since when the composer has stood without a chat (from the start, while the window opens its first one).
+let noChatSince = 0;
+/// Enter came before the window had its first chat: your message goes as soon as it does.
+/// (Earlier still, before this script listened, that Enter was a new line at the end.)
+let sendWaits = /\S[^\S\n]*\n$/.test(editor.value);
+if (sendWaits) editor.value = editor.value.trimEnd();
 /// The question the turn waits on, which the composer answers. An open
 /// question doesn't hold the composer: you answer it in its card.
 function pendingQuestion() { return state?.questions.find((q) => !q.open); }
@@ -5700,6 +5954,37 @@ async function fitDropped(url: string): Promise<{ data: string; type: string } |
 }
 /// Files the daemon couldn't read: their chips say why, and they aren't sent.
 let refusedFiles: { id: string; filename: string; why: string }[] = [];
+/// What each waiting file was made from, so picking another place for a new
+/// chat can attach it again there: the daemon keeps a file with its chat.
+const attachedAs = new Map<string, { name: string; mimeType: string; data: string }>();
+async function attach(file: { name: string; mimeType: string; data: string }) {
+  const sent = await api("attach", file) as { id: string } | undefined;
+  if (sent?.id) attachedAs.set(sent.id, file);
+  return sent;
+}
+/// Big pastes and refused files wait with their own chat, as the words do.
+/// (The host keeps the files that could be read.) `taking` is set while a new
+/// chat moves to another place: everything waiting goes with it.
+const waitingIn = new Map<string, { pastes: Paste[]; refused: typeof refusedFiles }>();
+let taking: { name: string; mimeType: string; data: string }[] | null = null;
+function swapWaiting(from: string, to: string) {
+  if (taking) {
+    if (!to) return;
+    const files = taking;
+    taking = null;
+    void (async () => {
+      for (const file of files) await attach(file).then((sent) => { if (sent?.id && file.mimeType.startsWith("image/")) attachmentPreviews.set(sent.id, `data:${file.mimeType};base64,${file.data}`); }, () => {});
+      composerSignature = ""; renderComposer();
+    })();
+    return;
+  }
+  if (from) waitingIn.set(from, { pastes: [...pastes], refused: refusedFiles });
+  const own = waitingIn.get(to);
+  // Pasted before the first chat was open: it belongs to that one.
+  if (!from && !own) return;
+  pastes.splice(0, pastes.length, ...(own?.pastes ?? []));
+  refusedFiles = own?.refused ?? [];
+}
 /// A file that isn't a picture (pass 205 A): sent whole, read by the daemon.
 async function attachFile(file: File) {
   const refuse = (why: string) => { refusedFiles = [...refusedFiles, { id: crypto.randomUUID(), filename: file.name || "file", why }]; composerSignature = ""; renderComposer(); };
@@ -5710,7 +5995,7 @@ async function attachFile(file: File) {
     data = url.slice(url.indexOf(",") + 1);
   } catch { return refuse(file.size ? "can’t be read" : "a folder? drop it on Sources"); }
   try {
-    await api("attach", { name: file.name || "file", mimeType: file.type && !isPicture(file) ? file.type : "application/octet-stream", data });
+    await attach({ name: file.name || "file", mimeType: file.type && !isPicture(file) ? file.type : "application/octet-stream", data });
     composerSignature = ""; renderComposer();
   } catch (error) { refuse(refusal(error instanceof Error ? error.message : String(error), file.name)); }
 }
@@ -5723,7 +6008,7 @@ async function attachFiles(files: File[]) {
     try { fitted = await readPicture(file, { side: 4096, bytes: 15 * 1024 * 1024 }); }
     catch { notice(`${file.name || "That image"} couldn't be read.`, { mark: "bang", need: true }); continue; }
     const url = fitted.url;
-    const image = await api("attach", { name: file.name || "pasted-image.png", mimeType: fitted.type, data: url.slice(url.indexOf(",") + 1) }) as { id: string } | undefined;
+    const image = await attach({ name: file.name || "pasted-image.png", mimeType: fitted.type, data: url.slice(url.indexOf(",") + 1) });
     if (image?.id) { attachmentPreviews.set(image.id, url); composerSignature = ""; renderComposer(); renderConversation(); }
   }
 }
@@ -5811,11 +6096,17 @@ async function pickWhere(args: Record<string, any>) {
     return;
   }
   const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
-  if (args.plain) { if (!isPlain()) await api("new-session", { plain: true, reuse: true, draft }); }
-  else if (args.folder) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { fresh: true, draft } }));
-  else if (path === here) { if (isPlain()) await api("new-session", { reuse: true, draft }); }
-  else if (path) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path, fresh: true, draft } }));
+  // The pastes and files waiting with the words go along too.
+  taking = state.attachments.flatMap((one) => attachedAs.get(one.id) ?? []);
+  try {
+    if (args.plain) { if (!isPlain()) await api("new-session", { plain: true, reuse: true, draft }); }
+    else if (args.folder || (path && path !== here)) await new Promise<void>((done) => document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { ...(args.folder ? {} : { path }), fresh: true, draft, settled: done } })));
+    else if (path === here) { if (isPlain()) await api("new-session", { reuse: true, draft }); }
+  } catch (error) { taking = null; throw error; }
   editor.focus({ preventScroll: true });
+  // The new chat can land just after the answer does; a folder you didn't pick after all never does.
+  for (let waited = 0; taking && waited < 2_000; waited += 50) await new Promise((done) => setTimeout(done, 50));
+  taking = null;
 }
 // Esc folds the where choices, from a choice or from the composer, before
 // anything else Esc does.
@@ -5861,6 +6152,7 @@ function composerFrame(width: number) {
     state.questions.map((q) => [q.id, q.status, q.answers?.length]),
     state.session?.autoApprove,
     state.session?.acceptEdits,
+    state.session?.orchestrate,
     state.planOnly,
     answeringQuestion,
     isPlain(),
@@ -5917,7 +6209,7 @@ function composerFrame(width: number) {
   const suggestion = nextSuggestion();
   const asking = state.approvals.length > 0 && !question;
   composerDOM.property(editor, "placeholder", asking
-    ? "Or tell demesne what to do instead…"
+    ? "Or tell Demesne what to do instead…"
     : question
     ? answered ? "Your answers are saved. Choose Resume to continue." : question.status === "paused" ? "Type your answer to carry on…" : question.questions[questionIndex()]?.suggestions?.length ? "Answer, or pick one above…" : "Type your answer…"
     : inSession()
@@ -5954,10 +6246,10 @@ function composerFrame(width: number) {
     ? armed ? `Press ${k("Esc")} again to stop` : `${draft ? `<span class="queue-hint">${asking ? `${k("Enter")} send instead` : `${k("↵")} steer · ${k("⌥↵")} after this turn`}</span>` : ""}<span class="stop-word">■ Stop</span>`
     : "send");
   // The send mark sits in the box's corner, faint until there is something
-  // to send; while a turn runs it is Stop.
+  // to send; while a turn runs it is Stop, until you type something to steer it with.
   const send = form.querySelector<HTMLButtonElement>(".send")!;
   composerDOM.property(send, "hidden", Boolean(question) && !draft);
-  composerDOM.attribute(send, "aria-label", state.activeTurnId && !question ? "Stop" : "Send");
+  composerDOM.attribute(send, "aria-label", state.activeTurnId && !question && !draft ? "Stop" : "Send");
   composerDOM.toggle(form, "has-draft", draft);
   composerDOM.property(form.querySelector<HTMLElement>(".hints")!, "hidden", Boolean(state.activeTurnId) || (session && draft));
   composerDOM.property(send, "disabled",
@@ -5988,7 +6280,7 @@ function composerDraft(width: number) {
   }
   const mentions = [...editor.value.matchAll(/(?:^|\s)@([^\s]+)/g)]
     .map((match) => match[1]!)
-    .filter((path) => state!.files.some((file) => file.path === path || (path.endsWith("/") && file.path.startsWith(path))));
+    .filter((path) => state!.files.some((file) => file.status !== "D" && (file.path === path || (path.endsWith("/") && file.path.startsWith(path)))));
   const notes = diffNotes.size && !question ? btn("notes-clear", `${diffNotes.size} note${diffNotes.size === 1 ? "" : "s"} on the changes ×`, {}, "chip notes-chip").replace("<button ", '<button title="Sent with your next message. Click to drop them." ') : "";
   const points = question ? "" : pointed.map((point) => btn("point-remove", `${point.picture ? `<img class="point-pic" alt="" src="data:image/png;base64,${h(point.picture)}">` : "⌖ "}${h(pointLabel(point))} ×`, { id: point.id }, `chip point-chip${point.foundry ? " foundry" : ""}`).replace("<button ", `<button title="${h(point.foundry ? `On ${point.foundry.title} v${point.foundry.version}` : point.source ? `${point.source.path}:${point.source.line}` : point.where === "browser" ? `On ${point.page}; the page, selector${point.look ? ", measurements" : ""}${point.picture ? " and a picture of it" : ""} go with your message` : "Source not found; the page and selector go with your message")}. Click to drop it." `)).join("");
   // Notes pinned on Foundry and not sent: they go with the next message here (a click shows them).
@@ -6067,35 +6359,48 @@ function renderApproval() {
   const lines = (text: string | undefined) => (text ? text.replace(/\n$/, "").split("\n") : []);
   const removed = hunks ? hunks.reduce((n, hunk) => n + lines(hunk.oldText).length, 0) : 0,
     added = hunks ? hunks.reduce((n, hunk) => n + lines(hunk.newText).length, 0) : 0;
+  // A command the row can't hold is written out whole under it, so nothing
+  // you allow is out of sight (pass 297).
+  const whole = isCommand ? commandLines(Array.isArray(input.argv) ? input.argv.map(String) : command) : null;
   const preview = isCommand
-    ? `<pre>$ ${h(command)}</pre><small>in ${h(folder)}${approval.summary && approval.summary !== command && !approval.summary.startsWith("host command") ? ` · ${h(approval.summary)}` : ""}</small>`
+    ? ""
     : hunks
       ? `<pre class="approval-diff">${hunks.map((hunk) => [...lines(hunk.oldText).map((line) => `<span class="del">- ${h(line)}</span>`), ...lines(hunk.newText).map((line) => `<span class="add">+ ${h(line)}</span>`)].join("")).join('<span class="muted">⋯</span>')}</pre>`
-      : `<pre>${h(JSON.stringify(input, null, 2))}</pre>`;
+      : askDetails(approval);
   const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
-  const verb = isCommand ? "Run" : hunks ? (input.mode === "append" ? "Append to" : "Edit") : (approval.summary || approval.name).replace(/^./, (c) => c.toUpperCase()),
-    target = isCommand ? clip(short, 64) : hunks ? relative(input.path) : "",
-    note = isCommand ? `in ${h(folder)} · not sandboxed` : hunks ? counts({ added, removed }) : h(approval.name),
+  const verb = isCommand ? "Run" : hunks ? (input.mode === "append" ? "Append to" : "Edit") : askVerb(approval),
+    target = isCommand ? short : hunks ? relative(input.path) : "",
+    note = isCommand ? "" : hunks ? counts({ added, removed }) : h(askNote(approval, (path) => state!.files.some((file) => file.status !== "D" && file.path === relative(path)))),
     icon = isCommand ? APPROVAL_ICONS.command : hunks ? APPROVAL_ICONS.edit : APPROVAL_ICONS.other;
   // The always-allow scope in words: the exact command, or the folder.
   const rule = approval.rule ? approval.rule.slice(approval.rule.indexOf(":") + 1).replace(/ \*$/, " …") : "";
   const scope = isCommand
     ? `Always allow ${command && rule.startsWith(command) ? short + rule.slice(command.length) : rule}`
     : hunks ? `Always allow edits to ${rule && rule !== "." ? relative(rule) : "this project"}` : "Always allow";
-  // A command is named on the row; where it runs and its full path are on
-  // hover, so it has nothing to unfold. An edit unfolds its diff.
+  // A command is named on the row, or written out under it; where it runs and
+  // its full path are on hover. An edit unfolds its diff.
   const where = `${command}\nin ${folder} · not sandboxed${approval.summary && approval.summary !== command && !approval.summary.startsWith("host command") ? ` · ${approval.summary}` : ""}`;
   // The same thing allowed three times is a habit: the row says so and
   // Always takes Enter, so one key ends that question for good.
   const habit = habitual(approval);
   const always = approval.rule ? btn("permission", habit ? `Always here ${k("↵")}` : "Always", { id: approval.id, decision: "allow_always" }, habit ? "allow" : "always").replace("<button ", `<button title="${h(scope)} · saved to your config (${h(approval.rule)})" `) : "";
   slot.innerHTML =
-    `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(verb)}</span>${target ? `<code${isCommand ? ` title="${h(where)}"` : ""}>${h(target)}</code>` : ""}${isCommand ? "" : `<span class="approval-note">· ${note}</span>`}${habit ? `<span class="approval-note habit" title="You've allowed this ${approval.allowedBefore} times in a row in this project">· allowed ${approval.allowedBefore}×</span>` : ""}<span class="approval-space"></span>` +
-    (isCommand ? "" : btn("approval-show", approvalOpen ? "hide" : hunks ? "diff" : "details", {}, `approval-show${approvalOpen ? " open" : ""}`)) +
+    `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(verb)}</span>${whole ? `<span class="approval-what" title="${h(where)}">${h(whole.words)}</span>` : ""}${target ? `<code${isCommand ? ` title="${h(where)}"` : ""}>${h(target)}</code>` : ""}${note ? `<span class="approval-note">· ${note}</span>` : ""}${habit ? `<span class="approval-note habit" title="You've allowed this ${approval.allowedBefore} times in a row in this project">· allowed ${approval.allowedBefore}×</span>` : ""}<span class="approval-space"></span>` +
+    (isCommand || !preview ? "" : btn("approval-show", approvalOpen ? "hide" : hunks ? "diff" : "details", {}, `approval-show${approvalOpen ? " open" : ""}`)) +
     (habit ? always + btn("permission", "Once", { id: approval.id, decision: "allow_once" }, "always") : btn("permission", `Allow ${k("↵")}`, { id: approval.id, decision: "allow_once" }, "allow") + always) +
     btn("permission", `Deny ${k("Esc")}`, { id: approval.id, decision: "deny" }, "deny") +
-    `</div>${isCommand ? "" : `<div class="approval-fold command-inset"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
+    `</div>${whole ? wholeCommand(whole.lines, input.cwd && folder !== state.workspace.split("/").pop() ? `in ${folder}` : "") : ""}${isCommand || !preview ? "" : `<div class="approval-fold"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
+  fitCommand();
 }
+/// The row keeps a command it can show from end to end; one it would cut is
+/// written out under it. Measured, so a narrow window counts too.
+function fitCommand() {
+  const row = document.querySelector<HTMLElement>("#approval .approval-row:has(+ .approval-whole)"), code = row?.querySelector("code");
+  if (!row || !code) return;
+  row.classList.remove("whole");
+  row.classList.toggle("whole", code.scrollWidth > code.clientWidth + 1 || code.textContent!.includes("\n"));
+}
+addEventListener("resize", fitCommand);
 /// The site a browser approval asks to open, when it is one: "Browse example.com".
 const browserSiteAsk = (approval: WorkspaceApproval) => approval.name === "browser" && !approval.overlap && (approval.input as Record<string, unknown>)?.action === "open" && /^Browse \S+$/.test(approval.summary ?? "") ? approval.summary!.slice(7) : "";
 /// Allowed three times in a row in this project: Always goes under Enter.
@@ -6525,9 +6830,11 @@ function renderNotifications() {
       // What the banner can answer by itself: a question's suggestions and a
       // reply field, or Allow once and Deny.
       const current = question?.questions[question.answers?.length ?? 0];
-      const ask: NotifyAsk | undefined = approval ? { kind: "permission", id: approval.id, actions: ["Allow once", "Deny"] }
+      // A banner cuts a long command off, so that one is allowed in the app.
+      const short = (approval ? asked.length <= 160 : !(away?.kind === "permission" && (away.cut || away.command))) && !asked.includes("\n");
+      const ask: NotifyAsk | undefined = approval ? { kind: "permission", id: approval.id, actions: short ? ["Allow once", "Deny"] : ["Deny"] }
         : question && current ? { kind: "question", id: question.id, actions: current.multiple ? [] : (current.suggestions ?? []).slice(0, 3) }
-        : away?.kind === "permission" ? { kind: "permission", id: away.id, sessionId: item.id, actions: ["Allow once", "Deny"] }
+        : away?.kind === "permission" ? { kind: "permission", id: away.id, sessionId: item.id, actions: short ? ["Allow once", "Deny"] : ["Deny"] }
         : away?.kind === "question" && away.id ? { kind: "question", id: away.id, sessionId: item.id, actions: away.suggestions ?? [] }
         : undefined;
       const body = asked || current?.question || (away?.kind === "question" ? away.text : "") || (mine && state.questions.length ? "Has a question for you" : "Is waiting for you");
@@ -6695,7 +7002,7 @@ function renderOverlay() {
     const { candidates, selected, loading, armed, message, staleDays } = state.cleanup;
     const chosen = new Set(selected);
     title = "Clean up chats";
-    subtitle = loading ? "looking…" : `${chosen.size} of ${candidates.length} selected`;
+    subtitle = loading ? "looking…" : candidates.length ? `${chosen.size} of ${candidates.length} selected` : "";
     filter = false;
     footerNote = message ?? "Deleting can't be undone. The open chat and running ones are never listed.";
     const GROUPS: Record<string, string> = { empty: "Empty", missing: "Folder gone", archived: "Archived", unfinished: "Never finished", quick: "Quick questions", stale: `Not used in ${staleDays}+ days` };
@@ -6883,7 +7190,7 @@ function renderCompletion() {
     completionItems = [...mockups, ...state.files
       .filter(
         (file) =>
-          !/[\s]/.test(file.path) && file.path.toLowerCase().includes(query),
+          file.status !== "D" && !/[\s]/.test(file.path) && file.path.toLowerCase().includes(query),
       )
       .slice(0, 100)
       .map((file) => ({
@@ -6971,8 +7278,8 @@ function renderCompletion() {
     .querySelector(".selected")
     ?.scrollIntoView({ block: "nearest" });
 }
-/// When you last typed in the composer, and last sent from it.
-let draftTypedAt = 0, draftSentAt = 0;
+/// When you last typed in the composer (words already there came before this script did), and last sent from it.
+let draftTypedAt = editor.value.trim() ? Date.now() : 0, draftSentAt = 0;
 function changedDraft() {
   draftTypedAt = Date.now();
   const question=pendingQuestion();
@@ -7057,6 +7364,7 @@ async function pointAt(key: string) {
   editor.focus();
 }
 async function submitText(value = editor.value, wait = false) {
+  if (state && !state.session && state.connection !== "offline" && !state.setup && !state.untrustedWorkspace && value === editor.value) { sendWaits = Boolean(value.trim()); return; }
   draftSentAt = Date.now();
   if (!state) return;
   // Notes on the diff open the next message; a message may be only notes.
@@ -7128,7 +7436,9 @@ async function submitText(value = editor.value, wait = false) {
     editor.value = "";
     renderComposer();
     composerSent();
+    const sent = state.attachments;
     await api("submit", { text: value, wait });
+    for (const one of sent) attachedAs.delete(one.id);
     return;
   }
   clearTimeout(draftTimer);
@@ -7304,7 +7614,9 @@ async function submitText(value = editor.value, wait = false) {
   }
   followLatest();
   composerSent();
+  const sent = state.attachments;
   await api("submit", { text: value });
+  for (const one of sent) attachedAs.delete(one.id);
 }
 /// The moment a message leaves: the composer takes `sent` for one beat, so a
 /// theme can mark it (Milky Way's Horizon lets a dawn rise behind the box).
@@ -7359,7 +7671,14 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
   }
   const open = foundryOpen;
   if (!open) return action === "foundry-shrink" || action === "foundry-shown" || action === "foundry-code" || action === "foundry-copy" || action === "foundry-copy-show" || action === "foundry-edit" || action === "foundry-compare" || action === "foundry-branch" || action.startsWith("foundry-share");
-  if (action === "foundry-compare") { open.compare = !open.compare; if (open.compare) delete open.code; renderPage(); return true; }
+  // Its other way of showing takes the design's place, so you are brought to it: the words you press are under a tall design.
+  const toTop = () => { foundryFocus = { id: open.id, version: open.at }; renderPage(); showFoundryFocus(); };
+  if (action === "foundry-compare") {
+    open.compare = !open.compare;
+    if (open.compare) { delete open.code; open.variant = foundryStages?.showing(shelfKey(open.id, open.shown)) || undefined; }
+    toTop();
+    return true;
+  }
   if (action === "foundry-edit") { await foundryEdit(open); return true; }
   if (action === "foundry-knobs-send") { await sendFoundryKnobs(open); return true; }
   if (action === "foundry-present") { presentFoundry(open); return true; }
@@ -7381,8 +7700,8 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
     return true;
   }
   if (action === "foundry-code") {
-    if (open.code !== undefined) { delete open.code; renderPage(); return true; }
-    open.code = null; renderPage(); void foundryCode(open);
+    if (open.code !== undefined) { delete open.code; toTop(); return true; }
+    open.code = null; toTop(); void foundryCode(open);
     return true;
   }
   if (action === "foundry-copy") {
@@ -7475,30 +7794,25 @@ function presentFoundry(open: FoundryOpen) {
 async function sendFoundryKnobs(open: FoundryOpen) {
   const row = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs"), mockup = foundryList?.find((item) => item.id === open.id);
   if (!row || !mockup || !state || row.dataset.sent) return;
-  const { knobs, set, moved } = knobsSet(row), say = row.querySelector<HTMLElement>(".fd-knobs-say");
-  const text = moved ? knobsMessage({ id: open.id, title: mockup.title, version: open.shown }, knobs, set) : "";
-  if (!text || !say) return;
-  row.dataset.sent = "1";
-  say.innerHTML = '<span class="fd-quiet">Sending…</span>';
+  const { knobs, set, moved } = knobsSet(row), version = open.shown;
+  const text = moved ? knobsMessage({ id: open.id, title: mockup.title, version }, knobs, set) : "";
+  if (!text) return;
+  const item: FoundryOut = { letter: crypto.randomUUID(), kind: "knobs", id: open.id, version, about: version, notes: [], session: "", chat: "", state: "sending" };
+  foundryOut.push(item);
+  knobsSay(item, "Sending…");
   try {
-    // Its own chat, when that chat is in this project; otherwise the chat that is open.
-    const made = foundryVersions?.find((item) => item.artifactId === open.id && item.version === open.shown)?.sessionId ?? null;
-    const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
-    const chat = made && made !== state.session?.id ? state.sessions.find((item) => item.id === made && (item.workspace ?? "") === (here ?? "") && !deletedSessions.has(item.id)) : null;
-    if (chat) {
-      await api("select-session", { id: chat.id });
-      for (let tries = 0; tries < 40 && state?.session?.id !== chat.id; tries++) await new Promise((done) => setTimeout(done, 50));
-    }
-    if (!state?.session) throw new Error("Open a chat first: the settings go to it.");
-    const session = state.session, name = state.sessions.find((item) => item.id === session.id)?.title || "the chat";
-    const queued = Boolean(state.activeTurnId || state.busy || state.queue.trim());
-    await api("submit", { text, wait: true });
-    const line = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs .fd-knobs-say");
-    if (line) line.innerHTML = `<span class="fd-quiet">${h(queued ? `Waiting in “${name}”: they become the next version when it is free` : `Sent to “${name}”: they become the next version`)}</span>`;
-  } catch (error) {
-    delete row.dataset.sent;
-    say.innerHTML = `<span class="fd-quiet">${h(`Not sent: ${errorWords(error)}`)}</span><button type="button" class="fd-said-b fd-knobs-send" data-action="foundry-knobs-send">${KNOBS_SEND}</button>`;
-  }
+    const chat = foundryChat(open.id, version);
+    item.session = chat.id; item.chat = chat.title;
+    await sendFoundryOut(item, text);
+  } catch (error) { foundryNotSent(item, errorWords(error)); }
+}
+/// The line at the end of a mockup's knobs; `again`: they can be sent once more.
+function knobsSay(item: FoundryOut, words: string, again = false) {
+  if (foundryOpen?.id !== item.id || foundryOpen.shown !== item.version) return;
+  const row = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs"), line = row?.querySelector<HTMLElement>(".fd-knobs-say");
+  if (!row || !line) return;
+  if (again) delete row.dataset.sent; else row.dataset.sent = "1";
+  line.innerHTML = `<span class="fd-quiet">${h(words)}</span>${again ? `<button type="button" class="fd-said-b fd-knobs-send" data-action="foundry-knobs-send">${KNOBS_SEND}</button>` : ""}`;
 }
 async function foundryEdit(open: FoundryOpen) {
   if (!open.editing) {
@@ -7508,8 +7822,9 @@ async function foundryEdit(open: FoundryOpen) {
       if (foundryOpen !== open) return;
       open.editing = { source: found.source, base: found.version, changes: 0 };
       open.said = EDIT_SAID;
+      foundryFocus = { id: open.id, version: open.at };
     } catch (error) { open.said = `Couldn't start editing: ${errorWords(error)}`; }
-    renderPage();
+    renderPage(); showFoundryFocus();
     return;
   }
   // Pressing Done takes the focus out of the piece you were typing in: let its change arrive first.
@@ -7580,7 +7895,8 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || pageOpen !== "foundry" || !foundryOpen || foundryOpen.editing || event.defaultPrevented || event.isComposing) return;
   if ((event.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable], #composer")) return;
   event.preventDefault();
-  void foundryOpenAction("foundry-shrink", {});
+  // One step back at a time: out of comparing or its source first, as the bar's own word does, then out of the mockup.
+  void foundryOpenAction(foundryOpen.compare ? "foundry-compare" : foundryOpen.code !== undefined ? "foundry-code" : "foundry-shrink", {});
 });
 /// Foundry's long page: links from the chat, and the day strip. You only look here.
 /// Pass 273 A: what the front page draws from.
@@ -7607,7 +7923,7 @@ function foundrySearchTyped(value: string) {
 function paintGalleryCards() {
   const cards = document.querySelector<HTMLElement>("#page #fg-cards");
   if (!cards || pageOpen !== "foundry") return;
-  cards.innerHTML = galleryGrid(galleryView(foundryHere()));
+  drawKept(cards, galleryGrid(galleryView(foundryHere())));
   const root = document.getElementById("page");
   if (root) watchFoundryDocs(root);
 }
@@ -7660,6 +7976,8 @@ async function dispatch(
   args: Record<string, any>,
   target?: HTMLElement,
 ) {
+  // A chat link on Foundry's page may lead to another project's chat: that project opens with it.
+  if (action === "select-session" && pageOpen === "foundry") { const [go, to] = chatTarget(String(args.id)); if (go !== action) return dispatch(go, to); }
   if (pageOpen && ["select-session", "new-session", "project-new", "project-session", "assistant-open", "agent-open"].includes(action)) openPage("");
   // The Assistant row opens its one chat; in its own folder, that folder
   // opens as the window's project, like any chat in another project.
@@ -7740,10 +8058,25 @@ async function dispatch(
   }
   if (action === "page-open") {
     const page = String(args.page ?? "");
-    return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived"].includes(page) ? page : "scheduled") as PageKind);
+    return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived", "news"].includes(page) ? page : "scheduled") as PageKind);
   }
   if (action.startsWith("foundry-")) return foundryAction(action, args);
-  if (action === "settings-section") return isSettingsSection(args.id) ? settingsSection(args.id) : undefined;
+  if (action === "news-all") return seeNews(NEWS.map((entry) => entry.id));
+  if (action === "news-read" || action === "news-open") {
+    const entry = NEWS.find((item) => item.id === args.id);
+    if (!entry) return;
+    if (action === "news-read") return api("open-link", { url: entry.read });
+    seeNews([entry.id]);
+    if (entry.ask) { openPage(""); await api("new-session", { reuse: true, start: entry.ask }); return setDraft(entry.ask); }
+    if (entry.open && "page" in entry.open) openPage(entry.open.page);
+    else if (entry.open) await dispatch("settings-section", { id: entry.open.settings }, target);
+    return;
+  }
+  if (action === "settings-section") {
+    if (!isSettingsSection(args.id)) return;
+    if (pageOpen !== "settings") openPage("settings");
+    return settingsSection(args.id);
+  }
   if (action === "settings-fold") { settingsUi.fold = settingsUi.fold === args.fold ? "" : String(args.fold); return renderPage(); }
   if (action === "system-theme-toggle") {
     const source=state?.systemThemeSource;
@@ -7752,6 +8085,7 @@ async function dispatch(
     return saveSystemThemeSource(args.enabled===true,path);
   }
   if (action === "update-check") { document.dispatchEvent(new Event("demesne:check-update")); return; }
+  if (action === "update-restart") { document.dispatchEvent(new Event("demesne:restart-update")); return; }
   if (action === "settings-local") {
     if (args.key === "openOn") { openOn = args.value === "last" ? "last" : "home"; try { localStorage.setItem("demesne-open-on", openOn); } catch {} }
     if (args.key === "activityBorder" && typeof args.value === "boolean") {
@@ -7759,7 +8093,7 @@ async function dispatch(
       try { localStorage.setItem("demesne-activity-border", activityBorder ? "on" : "off"); } catch {}
       renderStatus();
     }
-    if (args.key === "ink" && isInk(args.value)) { inkName = args.value; try { localStorage.setItem("demesne-ink", inkName); } catch {} applyInk(); }
+    if (args.key === "ink" && isInk(args.value)) { inkName = args.value; try { localStorage.setItem("demesne-ink", inkName); } catch {} applyInk(); keepLook(); }
     if (args.key === "homeSky" && isHomeSky(args.value)) { homeSkyPiece = args.value; try { localStorage.setItem("demesne-home-sky", homeSkyPiece); } catch {} homeSky?.setPiece(homeSkyPiece); }
     if (args.key === "updates") { const next = await api<AppUpdate>("desktop-update", { action: args.value === true ? "on" : "off" }).catch(() => null); if (next) appUpdate = next; }
     if (args.key === "awake") { keepAwake = args.value === true; try { localStorage.setItem("demesne-awake", keepAwake ? "on" : "off"); } catch {} renderAwake(); }
@@ -7774,7 +8108,7 @@ async function dispatch(
   }
   if (action === "mem-forget" || action === "mem-put-back") {
     try { await api(action === "mem-forget" ? "memory-forget" : "memory-put-back", { root: memoryPage.root, scope: args.scope, ...(action === "mem-forget" ? { text: args.text } : {}) }); }
-    catch (error) { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+    catch (error) { settingsUi.error = errorWords(error); }
     if (action === "mem-put-back") settingsUi.fold = "";
     return loadMemoryPage();
   }
@@ -7787,13 +8121,13 @@ async function dispatch(
       const done = await api<{ set: number; sites: string[] }>("browser-signins-bring", { root: signins.root, from: signins.from, sites: signins.picked });
       signins.picked = [];
       signins.said = `Brought in ${done.sites.length} ${done.sites.length === 1 ? "site" : "sites"}: ${done.sites.join(", ")}`;
-    } catch (error) { signins.said = `!${error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error)}`; }
+    } catch (error) { signins.said = `!${errorWords(error)}`; }
     signins.busy = "";
     return loadSignins();
   }
   if (action === "signins-remove") {
     try { await api("browser-signins-remove", { root: signins.root, site: String(args.site) }); }
-    catch (error) { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+    catch (error) { settingsUi.error = errorWords(error); }
     return loadSignins();
   }
   // A setting changes in place; the page stays to show it took.
@@ -7906,16 +8240,16 @@ async function dispatch(
     if (!pr) return;
     const text = prHandText(pr, prOpenSince);
     prOpenFor = null;
-    if (state?.session?.id !== id) {
-      const path = state?.sessions.find((item) => item.id === id)?.workspace;
-      if (path && path !== (el("sidebar-sessions").dataset.workspace || state?.workspace)) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path, sessionId: id } }));
-      else await api("select-session", { id });
-      for (let tries = 0; tries < 80 && state?.session?.id !== id; tries++) await new Promise((done) => setTimeout(done, 50));
-      if (state?.session?.id !== id) return;
-    }
+    if (!await openChatFrom(id, state?.sessions.find((item) => item.id === id)?.workspace ?? null)) return;
     renderSidebar();
     setDraft(text);
     return;
+  }
+  // A chat found by what was said in it opens at that message.
+  if (action === "chat-found") {
+    const id = String(args.id), words = chatsSearch.query;
+    if (!await openChatFrom(id, args.path ? String(args.path) : null) || !args.turn) return;
+    return showFound(String(args.turn), words);
   }
   if (action === "back-open") {
     backOpenFor = backOpenFor === String(args.id) ? null : String(args.id);
@@ -7956,6 +8290,12 @@ async function dispatch(
     return;
   }
   // A browser step opens the split again.
+  if (action === "step-again") {
+    stepResults.delete(String(args.id));
+    stepResultsVersion++;
+    renderConversation();
+    return;
+  }
   if (action === "tool") {
     const step = state?.runs.find((run) => run.id === args.runId)?.entries.find((entry) => entry.id === args.id);
     if (step?.type === "tool" && step.name === "browser") { split.open = true; split.closedTurn = null; renderCards(); }
@@ -7994,6 +8334,7 @@ async function dispatch(
   if (action === "detach") {
     const at = windowShots.findIndex((shot) => shot.id === args.id);
     if (at >= 0) { windowShots.splice(at, 1); renderCards(); }
+    attachedAs.delete(String(args.id));
     return api("detach", { id: args.id });
   }
   if (action === "preview-file") return openPreview(String(args.path ?? ""), target);
@@ -8218,7 +8559,7 @@ async function dispatch(
         notice("Discarded", { seat: "right", mark: "tick" });
       }
     } catch (error) {
-      fail(error instanceof Error ? error.message.replace(/^.*?: /, "") : error, { seat: "right" });
+      fail(error, { seat: "right" });
     } finally {
       raceBusy.delete(race);
       renderConversation();
@@ -8241,7 +8582,7 @@ async function dispatch(
       // About your files, so it speaks from the right seat, under the cards.
       notice(verb === "apply" ? "The change is in your files" : verb === "undo" ? "Taken back out of your files" : "Discarded", { seat: "right", mark: verb === "apply" ? "tray" : "tick" });
     } catch (error) {
-      fail(error instanceof Error ? error.message.replace(/^.*?: /, "") : error, { seat: "right" });
+      fail(error, { seat: "right" });
     } finally {
       handoffBusy.delete(id);
       renderConversation();
@@ -8631,6 +8972,7 @@ function applyPalette(next: Snapshot) {
   document.documentElement.dataset.theme=fallback ? resolved!.name : next.theme;
   document.documentElement.dataset.appearance=dark?"dark":"light";
   renderedPalette=colors;
+  keepLook();
 }
 systemAppearance.addEventListener("change",()=>{if(window.demesne.mode!=="desktop" && state?.theme==="system"){applyPalette(state);renderFoot();}});
 document.addEventListener("demesne:system-appearance",()=>{if(state?.theme==="system"){applyPalette(state);renderFoot();}});
@@ -8755,7 +9097,7 @@ function renderThreadSide() {
   form.querySelector(".send")!.setAttribute("aria-label", form.classList.contains("stopping") ? "Stop this thread" : "Send to this thread");
   const conv = aside.querySelector<HTMLElement>(".ts-conv")!, turns = aside.querySelector<HTMLElement>(".ts-turns")!;
   const atEnd = conv.scrollHeight - conv.scrollTop - conv.clientHeight < 40;
-  const shared = JSON.stringify([view!.list.map((item) => [item.id, item.status]), chat?.activeTurnId ?? null, [...stepsOpen], [...stepOpen], [...detailsOpen], [...expanded]]);
+  const shared = JSON.stringify([view!.list.map((item) => [item.id, item.status]), chat?.activeTurnId ?? null, [...stepsOpen], [...stepOpen], stepResultsVersion, [...detailsOpen], [...expanded]]);
   let moved = false;
   if (!chat) {
     if (!turns.firstElementChild?.classList.contains("ts-empty")) { turns.innerHTML = `<p class="ts-empty">Opening the thread…</p>`; threadSide.turns.clear(); }
@@ -8787,7 +9129,11 @@ function renderThreadSide() {
   else threadSide.working!.update(null);
   if (moved && atEnd) conv.scrollTop = conv.scrollHeight;
   // An approval answers here; a question comes to the chat on the left.
-  const asks = (chat?.approvals ?? []).map((approval) => `<div class="ts-ask"><span class="from">Before it goes on</span><span class="what">${h(approval.summary || approval.name)}</span><span class="acts">${btn("thread-approve", "Allow once", { id: approval.id }, "primary")}${btn("thread-approve", "Deny", { id: approval.id, decision: "deny" })}</span></div>`).join("");
+  const asks = (chat?.approvals ?? []).map((approval) => {
+    const argv = approval.name === "run_command" ? (Array.isArray(approval.input?.argv) ? approval.input.argv.map(String) : typeof approval.input?.command === "string" ? approval.input.command : null) : null;
+    const command = argv === null ? "" : typeof argv === "string" ? argv : argv.join(" "), whole = argv !== null && (command.length > 32 || command.includes("\n")) ? commandLines(argv) : null;
+    return `<div class="ts-ask"><span class="from">Before it goes on</span><span class="what">${h(whole ? `Run ${whole.words}` : command ? `Run ${command}` : approval.summary || approval.name)}</span><span class="acts">${btn("thread-approve", "Allow once", { id: approval.id }, "primary")}${btn("thread-approve", "Deny", { id: approval.id, decision: "deny" })}</span>${whole ? wholeCommand(whole.lines) : ""}</div>`;
+  }).join("");
   const askHost = aside.querySelector<HTMLElement>(".ts-asks")!;
   if (askHost.dataset.html !== asks) { askHost.innerHTML = asks; askHost.dataset.html = asks; }
 }
@@ -8899,8 +9245,10 @@ function renderState(next: Snapshot) {
   const wasStart = !state?.runs.length;
   const editorFocused = document.activeElement === editor;
   state = next;
+  if (!newsStarted && !next.setup) { newsStarted = true; if (startNews(localStorage, next.sessions.some((one) => one.turns))) document.dispatchEvent(new CustomEvent("demesne:news")); }
   sayBroke(next);
   if (lastSession !== next.session?.id) {
+    swapWaiting(lastSession, next.session?.id ?? "");
     lastSession = next.session?.id ?? "";
     reviewOpen.clear(); reviewFiles.clear(); diffNotes.clear(); noteEditing = null;
     pointed.length = 0;
@@ -8938,9 +9286,12 @@ function renderState(next: Snapshot) {
     lastDraftVersion = next.draftVersion;
     // The host clearing the message you sent can land after you began the
     // next one: what you typed since stays (and becomes the draft).
-    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && next.session?.id === composerSession) changedDraft();
+    // So does what you typed before the window had opened its first chat.
+    const sameChat = next.session?.id === composerSession || (composerSession === null && draftTypedAt > noChatSince);
+    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && sameChat) changedDraft();
     else editor.value = next.draft;
   }
+  if (composerSession !== null && !next.session) noChatSince = Date.now();
   composerSession=next.session?.id ?? null;
   applyPalette(next);
   const start = !inSession(next) && !pageOpen;
@@ -8984,6 +9335,7 @@ function renderState(next: Snapshot) {
     (editorFocused || document.activeElement === document.body)
   )
     editor.focus({ preventScroll: true });
+  if (sendWaits && next.session && next.connection === "online" && !next.busy) { sendWaits = false; void act(() => submitText()); }
   const trust = next.untrustedWorkspace;
   const message = trust
     ? `Do you trust the files in ${trust}? Demesne will follow its instructions and may run commands there.`
@@ -9067,6 +9419,7 @@ document.addEventListener("input", (event) => {
     return;
   }
   if (input === (editor as unknown as HTMLInputElement)) {
+    sendWaits = false;
     changedDraft();
     return;
   }
@@ -9153,7 +9506,9 @@ document.addEventListener("submit", (event) => {
     if (form.id === "composer") {
       if (pendingQuestion()) await submitText();
       else if (state?.activeTurnId) {
-        if ((event as SubmitEvent).submitter) await api("cancel");
+        // The button is Stop only while the box is empty; with words in it, it sends them as Enter does.
+        if ((event as SubmitEvent).submitter && !form.classList.contains("has-draft")) await api("cancel");
+        else if (state.approvals.length && editor.value.trim()) await denyInstead(editor.value);
         else await submitText();
       } else await submitText();
     }
@@ -9187,13 +9542,15 @@ let lastStageTop = 0;
 el("stage").addEventListener(
   "wheel",
   (event) => {
-    if (event.deltaY >= 0) return;
+    if (event.deltaY >= 0 || pageOpen) return;
     follow = false;
   },
   { passive: true },
 );
 el("stage").addEventListener("scroll", () => {
   const stage = el("stage");
+  // Scrolling a page over the chat says nothing about where you were in the chat.
+  if (pageOpen) { lastStageTop = stage.scrollTop; return; }
   if (stage.scrollHeight - stage.clientHeight - stage.scrollTop < 48) follow = true;
   else if (stage.scrollTop < lastStageTop - 2) follow = false;
   lastStageTop = stage.scrollTop;
@@ -9211,7 +9568,7 @@ function timelineFacts(stage: HTMLElement): TurnFacts[] {
     if (!node || !node.isConnected) return [];
     const items = tools(run);
     const edited = [...new Set(items.filter((t) => t.phase === "change" && t.state === "done").flatMap((t) => t.changes?.map((c) => c.path) ?? [String(t.input.path ?? t.detail ?? "")]).filter(Boolean))];
-    const check = items.find((t) => t.phase === "verify" && t.name === "run_command" && t.input.background !== true && (t.state === "failed" || t.state === "denied"));
+    const check = lastChecks(items).find((t) => t.state === "failed" || t.state === "denied");
     const failed = check ? { name: String(check.detail ?? check.name).replace(/^\$\s*/, ""), at: clock(run.createdAt).slice(0, 5) }
       : run.status === "failed" ? { name: "the turn failed", at: clock(run.createdAt).slice(0, 5) } : null;
     return [{
@@ -9337,7 +9694,7 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault(); event.stopPropagation();
   const asked = fieldLink(sourceText);
   if ("error" in asked) { sourceView.error = asked.error; sourceFocus = true; renderCards(); return; }
-  void keepSource({ url: asked.url }).catch((error: unknown) => { sourceView.error = cleanError(error); sourceFocus = true; renderCards(); });
+  void keepSource({ url: asked.url }).catch((error: unknown) => { sourceView.error = errorWords(error); sourceFocus = true; renderCards(); });
 }, true);
 document.addEventListener("dragend", () => { dragDepth = 0; el("drop-zone").hidden = true; dragging(false); });
 document.addEventListener("drop", (event) => {
@@ -9351,6 +9708,12 @@ document.addEventListener("drop", (event) => {
   if (kept) { void act(() => dropSources(event)); return; }
   const files = [...event.dataTransfer?.files ?? []];
   if (files.length) void act(() => attachFiles(files));
+});
+// Enter before the app has answered at all: the message waits for its chat and goes then.
+editor.addEventListener("keydown", (event) => {
+  if (state || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  sendWaits = Boolean(editor.value.trim());
 });
 document.addEventListener("keydown", (event) => {
   if (!state || event.isComposing) return;
@@ -9993,7 +10356,7 @@ function renderSetup() {
         "chatgpt",
         "custom",
       ] as const;
-    body = `<h1>Where should demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
+    body = `<h1>Where should Demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
     left = `${k("↑↓")} choose ${button("r", `${k("r")} rescan`)} ${button("escape", `${k("Esc")} quit`)}`;
   }
   if (step === "model") {
@@ -10058,7 +10421,7 @@ function renderSetup() {
     );
   }
   if (step === "done") {
-    body = `<h1><span class="success">✓</span> demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
+    body = `<h1><span class="success">✓</span> Demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
       ["Open project", "start a session in your selected project"],
       ["Settings", "change your provider, model, or theme"],
     ]

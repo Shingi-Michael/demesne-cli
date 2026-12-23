@@ -154,6 +154,23 @@ describe("DemesneStore", () => {
     store.close();
   });
 
+  test("a turn's text keeps its messages apart", () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
+    temporaryDirectories.push(directory);
+    const store = new DemesneStore(join(directory, "demesne.sqlite"));
+    const { session } = store.createSession("Two messages");
+    const { turn } = store.createTurn(session.id, "Fix the basket");
+    store.startTurn(turn.id);
+    store.appendMessageDelta(turn.id, "Reading the ");
+    store.appendMessageDelta(turn.id, "file first.");
+    store.appendModelMessage(turn.id, { role: "assistant", content: "Reading the file first." });
+    store.appendMessageDelta(turn.id, "An empty basket ");
+    store.appendMessageDelta(turn.id, "now totals 0.");
+    store.appendModelMessage(turn.id, { role: "assistant", content: "An empty basket now totals 0." });
+    expect(store.getTurn(turn.id)?.responseText).toBe("Reading the file first.\n\nAn empty basket now totals 0.");
+    store.close();
+  });
+
   test("cancelling a permission wait clears persisted permission state", () => {
     const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
     temporaryDirectories.push(directory);
@@ -474,6 +491,34 @@ describe("DemesneStore", () => {
     store.close();
   });
 
+  test("finds the messages that hold the words, with the words around them", () => {
+    const store = new DemesneStore(":memory:");
+    const say = (title: string, ask: string, answer: string) => {
+      const { session } = store.createSession(title);
+      const { turn } = store.createTurn(session.id, ask);
+      store.startTurn(turn.id);
+      store.appendModelMessage(turn.id, { role: "user", content: ask });
+      store.appendModelMessage(turn.id, { role: "assistant", content: answer });
+      store.completeTurn(turn.id);
+      return { session, turn };
+    };
+    const first = say("Panel", "Why does the chat\nflicker?", "The border repaints the \"panel\" for each token.");
+    const second = say("Picker", "Slim it down", "The list no longer flickers.");
+    const gone = say("Gone", "flicker", "flicker");
+    store.archiveSession(gone.session.id);
+
+    // Newest first; the last word matches while you type it.
+    const hits = store.searchMessages("flick");
+    expect(hits.map((hit) => [hit.title, hit.role, hit.turnId])).toEqual([["Picker", "assistant", second.turn.id], ["Panel", "user", first.turn.id]]);
+    expect(hits[1]!.snippet).toBe("Why does the chat \u0002flicker\u0003?");
+    expect(hits[0]!.workspace).toBeNull();
+    // Every word must be there, and signs in what you type are only signs.
+    expect(store.searchMessages('repaints* "panel" (')).toHaveLength(1);
+    expect(store.searchMessages("list panel")).toEqual([]);
+    expect(store.searchMessages(" *() ")).toEqual([]);
+    store.close();
+  });
+
   test("searches titles and transcripts, excluding archived sessions", () => {
     const store = new DemesneStore(":memory:");
     const { session } = store.createSession("Parser work");
@@ -648,6 +693,31 @@ describe("DemesneStore", () => {
     expect(events.find((event) => event.type === "tool.call_completed" && event.payload.name === "run_command")?.payload).toMatchObject({
       exitCode: 1, stdout: "x".repeat(16_000), stderr: "test failed", outputTruncated: true,
     });
+    store.close();
+  });
+
+  test("a test run's step carries how its tests ended and which ones failed", () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-storage-test-"));
+    temporaryDirectories.push(directory);
+    const store = new DemesneStore(join(directory, "demesne.sqlite"));
+    const { session } = store.createSession("Tests", directory);
+    const { turn } = store.createTurn(session.id, "Run the tests");
+    store.startTurn(turn.id);
+    const { providerCallId } = store.startProviderCall(turn.id, "provider", "model");
+    store.settleProviderCall(providerCallId, "completed");
+    const settled = (id: string, result: Record<string, unknown>) => {
+      const { toolCallId } = store.recordToolCall(turn.id, providerCallId, id, "run_tests", "{}");
+      store.startToolCall(toolCallId);
+      return store.settleToolCall(toolCallId, "completed", JSON.stringify(result)).payload;
+    };
+    const bad = settled("one", { ok: false, exitCode: 1, passed: 40, failed: 2, failures: [{ name: "total > empty basket", message: "Expected: 0\nReceived: NaN" }] });
+    expect(bad).toMatchObject({ exitCode: 1, message: "2 failed, 40 passed\n\ntotal > empty basket\nExpected: 0\nReceived: NaN" });
+    // The source a runner prints around an error doesn't crowd out what it wanted and got.
+    const source = Array.from({ length: 12 }, (_, line) => `${line + 1} |   ${"const row = 1; ".repeat(6)}`).join("\n");
+    expect(settled("framed", { ok: false, exitCode: 1, passed: 3, failed: 1, failures: [{ name: "rounds once", message: `${source}\n         ^\nerror: expect(received).toBe(expected)\nExpected: 14.99\nReceived: 15` }] }))
+      .toMatchObject({ message: "1 failed, 3 passed\n\nrounds once\nerror: expect(received).toBe(expected)\nExpected: 14.99\nReceived: 15" });
+    expect(settled("two", { ok: true, exitCode: 0, passed: 41, failed: 0, skipped: 1, failures: [] })).toMatchObject({ exitCode: 0, message: "41 passed, 1 skipped" });
+    expect(settled("three", { ok: false, exitCode: null, timedOut: true, tail: "still going" })).toMatchObject({ timedOut: true, message: "timed out\n\nstill going" });
     store.close();
   });
 });

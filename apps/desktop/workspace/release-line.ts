@@ -18,10 +18,13 @@ export function checkResult(update: AppUpdate): { text: string; ok: boolean } | 
   return update.problem ? { text: update.problem, ok: false } : { text: `Up to date · ${update.version}`, ok: true };
 }
 
-export function releaseLine(update: AppUpdate | null, said: { text: string; ok: boolean } | null = null): { html: string; title: string; state: string } {
-  if (!update || update.state === "off") return { html: RELEASE_NAME, title: "", state: "name" };
+/// `news` is set while something new waits to be looked at: then the name gives way to it.
+export function releaseLine(update: AppUpdate | null, said: { text: string; ok: boolean } | null = null, news = false): { html: string; title: string; state: string } {
+  const fresh = (version = "") => ({ html: `<button type="button" class="rl-check" data-whats-new title="See what changed">What's new${version ? ` in ${esc(version)}` : ""}</button>`, title: "", state: "name" });
+  if (!update || update.state === "off") return news ? fresh() : { html: RELEASE_NAME, title: "", state: "name" };
   if (update.state === "idle" || update.state === "failed") {
     if (update.state === "idle" && update.checking) return { html: `<span class="rl-spin" aria-hidden="true"></span><span class="rl-text">Checking for updates…</span>`, title: `Demesne ${update.version}`, state: "checking" };
+    if (news && !said && update.state === "idle") return fresh(update.version);
     const off = update.state === "idle" && !update.enabled ? " · updates are off in Settings" : "";
     const words = said ? `<span class="rl-text${said.ok ? "" : " rl-dim"}" role="status">${esc(said.text)}</span>` : RELEASE_NAME;
     const title = update.state === "failed" ? `${update.error} · click to check for updates` : `Demesne ${update.version}${off} · click to check for updates`;
@@ -39,12 +42,14 @@ export function releaseLine(update: AppUpdate | null, said: { text: string; ok: 
 }
 
 /// Settings › Updates: the version, when it last looked and what it found,
-/// and whether Check now can run. Words for a time, not a clock.
-export function updateCheckLine(update: AppUpdate, now = Date.now()): { title: string; line: string; tone: "" | "bad"; can: boolean } | null {
+/// and whether Check now can run, or Restart once it is downloaded. Words for a time, not a clock.
+export function updateCheckLine(update: AppUpdate, now = Date.now()): { title: string; line: string; tone: "" | "bad"; can: boolean; restart?: true } | null {
   if (update.state === "off") return null;
   const title = `Demesne ${update.version}`;
   if (update.state === "downloading") return { title, line: `Downloading ${update.to}`, tone: "", can: false };
-  if (update.state === "ready") return { title, line: `${update.to} is downloaded and goes in when you restart`, tone: "", can: false };
+  if (update.state === "ready") return update.waiting
+    ? { title, line: `${update.to} is downloaded. It restarts when this finishes`, tone: "", can: false }
+    : { title, line: `${update.to} is downloaded and goes in when you restart`, tone: "", can: false, restart: true };
   if (update.state === "failed") return { title, line: update.error, tone: "bad", can: true };
   if (update.checking) return { title, line: "Checking for updates…", tone: "", can: false };
   if (update.problem) return { title, line: update.problem, tone: "bad", can: true };

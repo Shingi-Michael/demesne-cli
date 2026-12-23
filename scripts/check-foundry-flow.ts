@@ -51,8 +51,14 @@ try {
   await chip.click();
   await app.locator(`#page [data-fd="${id}:1"]`).waitFor();
   const frame = () => app.frames().find((one) => one.url().includes(id) && one.url().includes("stack=1")) as Frame | undefined;
-  const map = () => frame()!.evaluate(() => ({ names: [...document.querySelectorAll(".dp-flow button")].map((el) => el.textContent), on: document.querySelector(".dp-flow button.on")?.textContent, exits: document.querySelector(".dp-flow .dp-exits")?.textContent,
-    shown: [...document.querySelectorAll("d-flow > [data-view]")].filter((el) => !(el as HTMLElement).hidden).map((el) => el.getAttribute("data-view")) }));
+  // Foundry draws the map, in the opened mockup's bar and never on the mockup; the page says what is on it.
+  const map = async () => ({
+    ...await app.evaluate(() => {
+      const map = document.querySelector("#page .fd-bar .fd-flow");
+      return { names: [...map?.querySelectorAll("[data-flow]") ?? []].map((el) => el.textContent), on: map?.querySelector("[data-flow].on")?.textContent, exits: map?.querySelector(".fd-flow-says")?.textContent };
+    }),
+    shown: await frame()!.evaluate(() => [...document.querySelectorAll("d-flow > [data-view]")].filter((el) => !(el as HTMLElement).hidden).map((el) => el.getAttribute("data-view"))),
+  });
   await step(40, async () => !!frame() && (await map().catch(() => ({ names: [] as (string | null)[] }))).names.length === 4);
   assert.deepEqual(await map(), { names: ["Find a time", "Your details", "Confirm", "Booked"], on: "Find a time", exits: "Screen 1 of 4 · from here: Book 10:30 → Your details", shown: ["Find a time"] });
   mkdirSync("output", { recursive: true });
@@ -74,7 +80,7 @@ try {
   console.log("PASS: a screen's own button moves to the next screen and the map follows.");
 
   // A name in the map jumps there.
-  await frame()!.locator(".dp-flow button", { hasText: "Booked" }).click();
+  await app.locator("#page .fd-flow [data-flow]", { hasText: "Booked" }).click();
   await step(60, async () => (await map()).on === "Booked");
   assert.deepEqual((await map()).shown, ["Booked"]);
   assert.equal((await map()).exits, "Screen 4 of 4 · from here: Book another → Find a time");

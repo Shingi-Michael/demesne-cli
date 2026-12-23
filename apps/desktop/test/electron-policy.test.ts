@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { APP_URL, allowAppReload, desktopBlurs, desktopGlass, foundryPageCall, foundryShotURL, usesRemember, withRemember, withShots, liquidGlass, macVibrancy, FOUNDRY_CSP, FOUNDRY_KIT, foundryDocument, foundryId, foundryKitFile, takesInstanceLock, foundryURL, previewURL, assetPath, localAppURL, nextZoom, browserKey, outsideSignin, openTarget, placeRect, validateRequest, windowPlace } from "../electron/policy.ts";
+import { APP_URL, allowAppReload, desktopBlurs, desktopGlass, foundryPageCall, foundryShotURL, usesRemember, withRemember, withShots, stillPage, liquidGlass, macVibrancy, FOUNDRY_CSP, FOUNDRY_KIT, foundryDocument, foundryId, foundryKitFile, takesInstanceLock, foundryURL, previewURL, assetPath, localAppURL, nextZoom, browserKey, outsideSignin, openTarget, placeRect, validateRequest, windowPlace } from "../electron/policy.ts";
 
 test("project switching may reload only the exact main application document", () => {
   expect(allowAppReload(APP_URL, true)).toBe(true);
@@ -251,4 +251,13 @@ test("Foundry's share handlers take only a mockup's id, looked up as its own", (
     expect(body).not.toContain("foundryShares()[");
   }
   expect(main).toContain("Object.hasOwn(all, id)");
+});
+
+test("a mockup's small picture has no scrollbars and its motion at its end", () => {
+  const still = stillPage("<p>Hi</p>", "html");
+  expect(still).toStartWith("<p>Hi</p><style>");
+  expect(still).toContain("scrollbar-width:none");
+  expect(still).toContain("animation-duration:1ms");
+  expect(still).not.toContain("mermaid");
+  expect(stillPage("", "mermaid")).toContain(".mermaid svg{width:100%");
 });

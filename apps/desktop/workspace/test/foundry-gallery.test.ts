@@ -62,7 +62,7 @@ test("an empty filter or search says so", () => {
 
 test("a card's picture is the newest page, drawn small with no demo or input; a document shows its words", () => {
   const frame = thumbHTML(list[0]!, list[0]!.updatedAt);
-  expect(frame).toContain("foundry://artifact/plans?v=1&amp;at=");
+  expect(frame).toContain("foundry://artifact/plans?thumb=1&amp;v=1&amp;at=");
   expect(frame).not.toContain("stack=1");
   expect(frame).toContain("inert");
   expect(thumbHTML(list[1]!, list[1]!.updatedAt)).toContain('class="fd-doc markdown fg-doc" data-md="soil:1"');

@@ -1,4 +1,4 @@
-/** Settings › Agents (pass 206 A) against the real Electron app: the page
+/** Settings › Models and agents (pass 206 A) against the real Electron app: the page
  * lists the agent tools with one switch for all; Off drops one from the
  * sidebar's Agents list, Some projects keeps it only where ticked, and the
  * switch hides the whole list.
@@ -22,8 +22,8 @@ try {
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1400, height: 860 });
   await page.locator("#composer textarea").first().waitFor({ timeout: 20_000 });
-  const face = (id: string) => page.locator(`#sidebar-housed [data-provider="${id}"]`);
-  await face("gemini").waitFor({ timeout: 15_000 });
+  const face = (id: string) => page.locator(`#sidebar-housed .sidebar-housed-row [data-provider="${id}"]`);
+  await face("gemini").waitFor({ state: "attached", timeout: 15_000 });
   expect(await face("claude").count() === 1 && await face("codex").count() === 1, "all three agents in the sidebar to start");
 
   await page.locator(".sidebar-settings").click();
@@ -31,8 +31,8 @@ try {
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Models and agents" }).click();
   await page.locator('#page h1.cp-title', { hasText: "Models and agents" }).waitFor();
   const text = await page.locator("#page").innerText();
-  expect(text.includes("On: Claude Code, Codex and Gemini were found on this computer"), "the switch says what it found");
-  expect((text.match(/In every project/g) ?? []).length === 3, "each agent starts everywhere");
+  expect(["Claude Code", "Codex", "Gemini"].every((name) => text.includes(name)), "each agent found has a row");
+  expect(await page.locator("#page .settings-segments button.on", { hasText: "Everywhere" }).count() === 3, "each agent starts everywhere");
   await page.screenshot({ path: join(output, "settings.png") });
 
   const row = (name: string) => page.locator("#page .st-row", { hasText: name });
@@ -64,13 +64,13 @@ try {
   expect(true, "Codex's thinking level is picked in Settings and reads back");
 
   // The one switch: every agent off, and the Agents list goes.
-  await page.locator('#page button[role="switch"][aria-label="Agents"]').click();
+  await page.locator('#page button[role="switch"][aria-label="Use agents"]').click();
   await page.locator("#page", { hasText: "Off: no agent chats, side work, hand-offs or Today posts" }).waitFor({ timeout: 5_000 });
   await face("claude").waitFor({ state: "detached", timeout: 10_000 });
   expect(await page.locator("#sidebar-housed .sidebar-housed-row").count() === 0, "all off empties the Agents list, Today with it");
   expect(await page.locator('#page [aria-label="Where Codex works"]').count() === 0, "and the per-agent choices step back");
   await page.screenshot({ path: join(output, "all-off.png") });
-  await page.locator('#page button[role="switch"][aria-label="Agents"]').click();
+  await page.locator('#page button[role="switch"][aria-label="Use agents"]').click();
   await face("codex").waitFor({ state: "attached", timeout: 10_000 });
   expect(await face("gemini").count() === 0, "switching back on keeps each agent's choice");
   // Back in the chat, the sidebar shows what's on here.

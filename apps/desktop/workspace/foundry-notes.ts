@@ -194,7 +194,7 @@ const frames = (count: number) => new Promise<void>((done) => { const next = (le
 const spotIn = (rect: NoteRect, spot: NoteSpot) => ({ x: rect.x + spot.fx * rect.w, y: rect.y + spot.fy * rect.h });
 
 /// `fit` (step 6) makes a dropped picture (a data URL) one the chat can take: its base64 and type, or null.
-export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (key: string) => void, shot?: (rect: ShotRect) => Promise<string | null>, fit?: (dataURL: string) => Promise<{ data: string; type: string } | null>): { stop(): void; paint(): void } {
+export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (key: string) => void, shot?: (rect: ShotRect) => Promise<string | null>, fit?: (dataURL: string) => Promise<{ data: string; type: string } | null>): { stop(): void; paint(): void; letGo(): void } {
   const seen = new WeakMap<HTMLElement, Seen>();
   let open: Open | null = null, rest: { stage: HTMLElement; timer: number; at?: { x: number; y: number } } | null = null;
   const sections = () => [...root.querySelectorAll<HTMLElement>(".fd-item")].filter((section) => section.querySelector(":scope > .fd-notes"));
@@ -412,6 +412,13 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
   const heard = (event: MessageEvent) => {
     const data = event.data as Record<string, unknown> | null;
     if (!data || typeof data !== "object" || data.demesne !== "note") return;
+    // Esc or the send key pressed with the keyboard in a mockup that had no use for it: as if pressed on the page around it.
+    if (data.state === "key") {
+      const frame = [...root.querySelectorAll("iframe")].find((item) => item.contentWindow === event.source);
+      if (data.key === "Escape" && open) closeBox();
+      else if (frame && (data.key === "Escape" || data.key === "Enter")) frame.parentElement!.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, ctrlKey: data.key === "Enter", bubbles: true, cancelable: true }));
+      return;
+    }
     const stage = stageFor(event.source), section = stage && sectionOf(stage);
     if (!stage || !section) return;
     if (data.state === "ready") return watch(stage);
@@ -530,13 +537,19 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
   document.addEventListener("pointerover", elsewhere, true);
   resized.observe(root);
   sections().forEach(paintSection);
+  /// A note being typed survives the redraw: it is put by, and comes back when its mockup says where its pin is.
+  function putBy() {
+    if (!open) return;
+    const option = optionOf(open.stage);
+    store.draft = { key: keyOf(open.section), part: open.part, name: open.name, text: open.form.querySelector("input")!.value, index: open.index, spot: open.spot, keep: open.flip, ...(option ? { option } : {}), ...(open.picture ? { picture: open.picture } : {}), ...(open.given ? { given: open.given } : {}) };
+    open.form.remove(); open.section.classList.remove("fn-noting");
+    open = null;
+  }
   return {
+    /// The page was redrawn around its mockups (foundry-keep.ts). A note on one that stayed as it was goes on being typed.
+    letGo() { hidePlus(); if (open && !(open.section.isConnected && open.section.contains(open.stage))) putBy(); },
     stop() {
-      // A note being typed survives the redraw.
-      if (open) {
-        const option = optionOf(open.stage);
-        store.draft = { key: keyOf(open.section), part: open.part, name: open.name, text: open.form.querySelector("input")!.value, index: open.index, spot: open.spot, keep: open.flip, ...(option ? { option } : {}), ...(open.picture ? { picture: open.picture } : {}), ...(open.given ? { given: open.given } : {}) };
-      }
+      putBy();
       hidePlus();
       window.removeEventListener("message", heard);
       root.removeEventListener("click", clicked);

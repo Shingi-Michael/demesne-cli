@@ -50,7 +50,7 @@ A configured model needs a context capacity and output allowance, either explici
 
 ## Connect an OpenAI API key from the desktop
 
-Open **Settings › Models and agents › API keys**. Choose **Add API key** beside **OpenAI or compatible endpoint** (or beside an already configured endpoint). Leave the base URL as `https://api.openai.com/v1` for OpenAI, or enter your provider’s API base URL. This is separate from ChatGPT plan sign-in.
+Open **Settings › Models and agents** and choose **Add a key** beside **An API key**. Then choose **Add API key** beside **OpenAI or compatible endpoint** (or beside an already configured endpoint). Leave the base URL as `https://api.openai.com/v1` for OpenAI, or enter your provider’s API base URL. This is separate from ChatGPT plan sign-in.
 
 Enter the key in the password field and choose **Check key**. This sends it to that endpoint’s `/models` route; it does not send a chat. Select a model that supports streamed Chat Completions and tools, opt in to storing the key in your private local config (not encrypted), then choose **Save & connect**. New endpoints do not replace an existing primary provider. Choose the model in the model picker. **Remove saved key** removes the local copy, not the key issued by the provider.
 

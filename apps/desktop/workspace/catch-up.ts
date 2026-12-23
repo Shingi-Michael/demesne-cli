@@ -2,6 +2,7 @@
 /// were elsewhere, one line before the first turn you didn't see says what
 /// happened, from the turns themselves (no model call): how many finished,
 /// the files they changed, how their checks went, and what waits for you.
+import { lastChecks } from "@demesne/workbench/turn-activity.ts";
 import type { WorkspaceRun } from "./session-model.ts";
 
 /// When each chat was last on screen, in this window.
@@ -19,7 +20,7 @@ export function catchUp(runs: readonly WorkspaceRun[], since: number | null, wai
   if (!unseen.length) return null;
   const tools = unseen.flatMap((run) => run.entries.flatMap((entry) => entry.type === "tool" ? [entry] : []));
   const files = new Set(tools.filter((tool) => tool.phase === "change" && tool.state === "done").flatMap((tool) => tool.changes?.map((change) => change.path) ?? [String(tool.input.path ?? tool.detail ?? "")]).filter(Boolean));
-  const checks = tools.filter((tool) => tool.phase === "verify" && tool.name === "run_command" && tool.input.background !== true);
+  const checks = lastChecks(tools);
   const failedTurns = unseen.filter((run) => run.status === "failed").length;
   const done = [
     unseen.length === 1 ? (failedTurns ? "it stopped with an error" : "it finished a turn") : `it finished ${count(unseen.length, "turn")}${failedTurns ? ` (${failedTurns} with an error)` : ""}`,

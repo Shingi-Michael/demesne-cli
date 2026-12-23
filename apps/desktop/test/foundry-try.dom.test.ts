@@ -22,7 +22,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("foundry_try in the page"
     page = await browser.newPage({ viewport: { width: 390, height: 700 } });
     await page.setContent(PAGE);
     expect(await page.evaluate(TRY_RUNTIME)).toBe(true);
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
 
   type Found = { found: boolean; names?: string[]; x: number; y: number; many: number; what: string; covered: string | null; disabled: boolean };

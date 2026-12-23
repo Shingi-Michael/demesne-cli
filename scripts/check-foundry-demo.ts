@@ -109,7 +109,15 @@ try {
   // Resting on a part shows its tag (pass 233 A); nothing else is there to press.
   assert.equal(await page.locator("#page").locator("button:not(.fd-link):not(.fn-plus):not(.fd-bar-back):not(.fd-ver-pill):not(.fd-chat-go):not(.fd-bar-exit):not(.fd-util):not(.fg-back):not(.fg-pin):visible, form:visible, input:visible").count(), 0, "nothing to press on Foundry");
   console.log("PASS: a mockup sits on its surface and plays its demo under it; moving in stops it.");
+  // Pressing something in it makes it yours: what you did is still there long after you leave.
+  await frame().evaluate(() => { (window as unknown as { kept: boolean }).kept = true; });
+  await frame().getByRole("button", { name: "Pin Fix sidebar" }).hover();
+  await frame().getByRole("button", { name: "Pin Fix sidebar" }).click();
   await page.mouse.move(5, 5);
+  await step(90, async () => /It stays as you left it/.test((await line.textContent()) ?? ""));
+  await page.waitForTimeout(2500);
+  assert.ok(await frame().evaluate(() => (window as unknown as { kept?: boolean }).kept === true && !!document.querySelector(".pins .r")), "the page you used is not started over");
+  console.log("PASS: a mockup you used stays as you left it.");
 
   // Options (pass 263 A): tabs over one stage, the pick first with a dot, nothing drawn inside.
   // Pass 277 B: an opened mockup folds the sidebar; unfold it to reach a chat.

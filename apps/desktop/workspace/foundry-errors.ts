@@ -3,6 +3,7 @@
 /// says so on one quiet line under it, with one press to send the error to
 /// the chat that made it. The page's frame tells us (foundry-kit/errors.js);
 /// nothing is drawn inside the mockup. Each load of a frame starts clean.
+import { frameSrc } from "./foundry-near.ts";
 
 const h = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
@@ -53,7 +54,7 @@ export function errorMessage(mockup: { id: string; title: string; version: numbe
 export function watchFoundryErrors(root: HTMLElement, store: Map<string, FoundryErrorState>, send: (key: string) => void) {
   const frames = () => [...root.querySelectorAll<HTMLIFrameElement>("iframe.fd-frame")];
   const sectionOf = (key: string) => {
-    for (const frame of frames()) if (frameKey(frame.getAttribute("src") ?? "") === key) return frame.closest<HTMLElement>(".fd-item");
+    for (const frame of frames()) if (frameKey(frameSrc(frame)) === key) return frame.closest<HTMLElement>(".fd-item");
     return null;
   };
   function paint(key: string) {
@@ -75,7 +76,7 @@ export function watchFoundryErrors(root: HTMLElement, store: Map<string, Foundry
     const told = readError(event.data);
     if (!told) return;
     const frame = frames().find((item) => item.contentWindow === event.source);
-    const key = frame ? frameKey(frame.getAttribute("src") ?? "") : null;
+    const key = frame ? frameKey(frameSrc(frame)) : null;
     if (!key) return;
     // A fresh load forgets what an earlier one said, unless it was just sent.
     if (told === "fresh") { const was = store.get(key); if (was && !was.sending && !was.sent) store.delete(key); paint(key); return; }

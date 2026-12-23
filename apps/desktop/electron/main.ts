@@ -6,6 +6,7 @@ import { homedir, release } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Backend } from "./backend.ts";
+import { recordCrash, startCrashLog } from "./crashes.ts";
 import { lookJobPath, runFoundryLook } from "./foundry-look.ts";
 import { isReadyKind } from "./foundry-kinds.ts";
 import { codeExtension } from "./foundry-more-kinds.ts";
@@ -41,6 +42,8 @@ if (userData && isAbsolute(userData)) app.setPath("userData", userData);
 /// app.exit, not quit: the before-quit cleanup would remove the first app's desktop.pid.
 const secondLaunch = takesInstanceLock(process.argv) && !app.requestSingleInstanceLock();
 if (secondLaunch) app.exit(0);
+/// ~/.demesne/crashes.log: what went wrong when something stops on its own (crashes.ts).
+else startCrashLog(message => log(message));
 /// Stops the capture keys (capture-keys.ts) when the app quits.
 let stopCaptureKeys: (() => void) | undefined;
 /// How long each step of a launch took, from the process starting (ms), for
@@ -152,6 +155,7 @@ if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
     executable: join(runtime, `demesne-host${suffix}`), args,
     env: { ...process.env, DEMESNE_DAEMON_BIN: join(runtime, `demesned${suffix}`), DEMESNE_NATIVE_RUNTIME_DIR: runtime },
     emit, log,
+    crashed: (what, recent) => recordCrash("desktop", what, recent ? `The backend's last lines:\n${recent}` : undefined),
     async native(method, args) {
       if (method === "copy") {
         if (typeof args.text !== "string" || Buffer.byteLength(args.text) > 1_100_000) throw new Error("Invalid clipboard text");

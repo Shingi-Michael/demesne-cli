@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { homedir } from "node:os";
+import { homedir, release } from "node:os";
 import { join } from "node:path";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -16,6 +16,7 @@ import {
 import { ProviderTurnProcessor } from "./provider-processor.ts";
 import { acquireDataDirectoryLock } from "./data-directory-lock.ts";
 import { BUILD, VERSION } from "./version.ts";
+import { CRASH_LOG_NAME, describeError, writeCrash } from "../../../packages/protocol/src/crash-log.ts";
 
 
 // Configuration comes from environment variables and the user config file
@@ -40,6 +41,7 @@ if (runtimeProfileRequiresSingleInferenceSlot(configuredRuntimeProfile) && (conf
   throw new Error(`provider.runtime_profile=${configuredRuntimeProfile} requires inference_slots=1`);
 }
 const dataDirectory = prepareDataDirectory(config.dataDir);
+recordCrashes(join(dataDirectory, CRASH_LOG_NAME));
 const dataDirectoryLock = acquireDataDirectoryLock(dataDirectory);
 // The daemon binary's stat at startup; reload() compares it to detect when an
 // updater has replaced the binary with a new version.
@@ -136,6 +138,22 @@ async function shutdown(): Promise<void> {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+/// An error nothing caught ends the daemon as before, but first leaves an
+/// entry in the crash log the desktop app shares (crashes.log in the data
+/// folder; packages/protocol/src/crash-log.ts), since daemon.log is
+/// overwritten as it grows and the cause is easy to lose.
+function recordCrashes(file: string) {
+  const record = (what: string, error: unknown) => writeCrash(file, { part: "daemon", what, detail: describeError(error), version: BUILD ? `${VERSION} (${BUILD})` : VERSION, platform: process.platform, arch: process.arch, osRelease: release() });
+  process.on("uncaughtExceptionMonitor", error => { record("uncaught exception", error); });
+  // Bun's monitor doesn't see a rejection nobody handled, so it is caught
+  // here, written down, and still ends the daemon the way it did.
+  process.on("unhandledRejection", reason => {
+    record("unhandled promise rejection", reason);
+    console.error(describeError(reason));
+    process.exit(1);
+  });
+}
 
 function loadDaemonConfig(): ReturnType<typeof loadConfig> {
   try {

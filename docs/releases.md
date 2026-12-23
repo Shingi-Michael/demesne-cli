@@ -1,5 +1,7 @@
 # Releases
 
+Mac releases are signed with the project's certificate, and with Developer ID plus notarization once those secrets are set; see [macOS release signing](macos-release-signing.md).
+
 Every merge to `main` makes a release (`.github/workflows/release.yml`): it picks the next version, builds the apps, uploads them to a draft release and publishes it. Installed apps update themselves from the latest release.
 
 ## Versions

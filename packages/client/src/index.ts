@@ -1,4 +1,4 @@
-import type {ReviewScope, ReviewResponse, CommandsResponse, NearbyAgent, FilePreview, ChatSource} from "@demesne/protocol";
+import type {ReviewScope, ReviewResponse, CommandsResponse, NearbyAgent, FilePreview, ChatSource, MessageHit} from "@demesne/protocol";
 import type { ThemeLibrary } from "@demesne/brand";
 
 /// An agent tool Demesne runs itself (Claude Code, Codex, Gemini).
@@ -39,6 +39,11 @@ export interface SocialCheckup {
   notes: string[];
 }
 export interface SocialsView { posts: SocialPost[]; agents: Array<{ id: string; name: string; voice: string }>; reel?: SocialReel | null; stories?: SocialStory[]; moods?: Record<string, SocialMood>; runs?: Record<string, string> }
+/// Demesne's memory, both halves, with each half's last tidy (pass 291).
+export interface MemoryLineView { text: string; from: string; day: string }
+export interface MemoryTidyView { at: string; changes: { kind: "merged" | "dated" | "dropped"; before: string[]; after?: string; why?: string }[]; putBack?: string }
+export interface MemoryView { you: { lines: MemoryLineView[]; tidy: MemoryTidyView | null }; project: { name: string; root: string; lines: MemoryLineView[]; tidy: MemoryTidyView | null } | null }
+export type MemoryWhere = { session: string } | { root: string };
 export interface HousedAgent { id: string; name: string; model: string; sessionId: string | null; state: "ready" | "working"; address: string | null }
 import {
   type ImageArtifact,
@@ -342,6 +347,11 @@ export class DemesneClient {
     return (await this.request<{ sessions: Session[] }>(path)).sessions;
   }
 
+  /// What was said in any chat that isn't archived, the newest first.
+  async searchMessages(query: string): Promise<MessageHit[]> {
+    return (await this.request<{ hits: MessageHit[] }>(`/v1/search?query=${encodeURIComponent(query)}`)).hits;
+  }
+
   async createSession(request: CreateSessionRequest): Promise<CreateSessionResponse> {
     return this.request<CreateSessionResponse>("/v1/sessions", {
       method: "POST",
@@ -385,7 +395,12 @@ export class DemesneClient {
   async setAgentModel(agent: string, model: string | null, effort: string | null): Promise<{ runs: AgentRunsOn }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/model`, { method: "POST", body: JSON.stringify({ model, effort }) }); }
   async socialRemember(agent: string, text: string): Promise<{ remembers: SocialRemembered[] }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/remember`, { method: "POST", body: JSON.stringify({ text }) }); }
   /// Drops a line Demesne's memory just kept (the Undo on the memory pill).
-  async forgetMemory(session: string, scope: "you" | "project", text: string): Promise<{ forgotten: boolean; text?: string; left: string[] }> { return this.request("/v1/memory/forget", { method: "POST", body: JSON.stringify({ session, scope, text }) }); }
+  async forgetMemory(where: string | MemoryWhere, scope: "you" | "project", text: string): Promise<{ forgotten: boolean; text?: string; left: string[] }> { return this.request("/v1/memory/forget", { method: "POST", body: JSON.stringify({ ...(typeof where === "string" ? { session: where } : where), scope, text }) }); }
+  /// Both halves of memory for a chat or a project folder, each with its last tidy.
+  async memory(where: MemoryWhere): Promise<MemoryView> { return this.request(`/v1/memory?${new URLSearchParams(where as Record<string, string>)}`); }
+  async editMemory(where: MemoryWhere, scope: "you" | "project", text: string, to: string): Promise<{ edited: boolean; text?: string }> { return this.request("/v1/memory/edit", { method: "POST", body: JSON.stringify({ ...where, scope, text, to }) }); }
+  /// Puts back the half as it was before its last tidy.
+  async putBackMemory(where: MemoryWhere, scope: "you" | "project"): Promise<{ putBack: boolean }> { return this.request("/v1/memory/put-back", { method: "POST", body: JSON.stringify({ ...where, scope }) }); }
   async socialForget(agent: string, id: string): Promise<{ remembers: SocialRemembered[] }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/remember/${encodeURIComponent(id)}`, { method: "DELETE" }); }
   /// The weekly checkups, newest first.
   async socialCheckups(): Promise<{ checkups: SocialCheckup[] }> { return this.request("/v1/socials/checkups"); }
@@ -553,6 +568,10 @@ export class DemesneClient {
     });
   }
 
+  /// What a finished step gave back, for when it is opened in the chat.
+  async stepResult(turnId: string, toolCallId: string): Promise<{ text: string; cut: boolean }> {
+    return this.request(`/v1/turns/${encodeURIComponent(turnId)}/steps/${encodeURIComponent(toolCallId)}`);
+  }
   async cancelTurn(turnId: string): Promise<CancelTurnResponse> {
     return this.request<CancelTurnResponse>(`/v1/turns/${turnId}/cancel`, {
       method: "POST",

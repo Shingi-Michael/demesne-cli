@@ -2,7 +2,8 @@
 /// pill's silver glass (pass 255), and it arrives beside what it is about, so
 /// the place already says the subject:
 ///
-///   middle  this conversation: centred on the composer, 10px above it
+///   middle  this conversation: centred on the composer, 10px above it (on
+///           Home, the foot of the page: the greeting is above the composer)
 ///   left    the app (an update, the daemon): the foot of the sidebar, as
 ///           wide as its rows, above the release line
 ///   right   the project (your files, the branch): the foot of the cards, as
@@ -95,9 +96,13 @@ export function stageNow(anchor?: Element | null): Stage {
   const cards = box(document.getElementById("cards"));
   // The cards column pads its right edge; the seat is as wide as the cards themselves.
   const card = cards ? box(document.querySelector("#cards .card")) : null;
+  // On Home the greeting sits right on the composer, so a notice there would
+  // cover it: Home gives its pill the foot of the page.
+  const home = document.querySelector("#app.start") !== null;
   return {
     width: window.innerWidth, height: window.innerHeight,
-    composer: box(document.getElementById("composer")),
+    // On an opened mockup the line at its foot is where you type (foundry-line.ts): a notice sits over that one.
+    composer: home ? null : box(document.querySelector("#foundry-line:not([hidden]) .fl-in")) ?? box(document.getElementById("composer")),
     main: box(document.getElementById("main")),
     release: box(document.querySelector(".sidebar-release")),
     cards: cards ? { ...cards, width: card?.width ?? cards.width - 14 } : null,
@@ -118,6 +123,8 @@ export class Pills {
     // Folding the sidebar resizes the workspace over 200ms without a window resize.
     const workspace = document.getElementById("app");
     if (workspace) new ResizeObserver(() => this.settle()).observe(workspace);
+    // Home and a chat seat it differently, and opening one resizes nothing.
+    if (workspace) new MutationObserver(() => this.settle()).observe(workspace, { attributes: true, attributeFilter: ["class"] });
   }
 
   /// Dismiss just this notice, even if another has since taken its seat.

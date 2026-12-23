@@ -40,4 +40,9 @@ export function splitPastes(content: string): MessagePiece[] {
   return parts;
 }
 /// "Pinned notes · 2": the chip a message's notes on a mockup fold into. A change is numbered, a keep has a heart.
-export const partsLabel = (text: string) => { const n = text.split("\n").filter((line) => /^(\d+|♥)\. /.test(line)).length; return `Pinned note${n === 1 ? "" : "s"} · ${n}`; };
+/// Words sent from a mockup with no notes (foundry-change.ts) fold into what they were about: "Booking page · Week grid".
+export const partsLabel = (text: string) => {
+  const n = text.split("\n").filter((line) => /^(\d+|♥)\. /.test(line)).length;
+  const about = n ? null : /^Said on the Foundry mockup "(.+?)" \(id [\w-]+, v\d+\)(?:, looking at its variant "(.+?)")?\./.exec(text);
+  return about ? [about[1], about[2]].filter(Boolean).join(" · ") : `Pinned note${n === 1 ? "" : "s"} · ${n}`;
+};

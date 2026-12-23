@@ -70,7 +70,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   const chips = page.locator("#conversation .fd-chip");
@@ -97,7 +97,7 @@ try {
 
   // React: it runs, Tailwind styles it, the icons and the chart draw, a click adds an order.
   const app = await openIt("react");
-  assert.match((await app.locator(".fd-ln-r").first().textContent())!, /^App · /);
+  assert.match((await app.locator(".fd-utils-meta").textContent())!, /^App · /);
   await step(85, async () => frameOf("react")!.evaluate(() => !!document.querySelector("#add")).catch(() => false), 15000);
   const looks = await frameOf("react")!.evaluate(() => ({ button: getComputedStyle(document.querySelector("#add")!).backgroundColor, icons: document.querySelectorAll("svg.lucide").length, chart: document.querySelectorAll(".recharts-bar-rectangle").length }));
   assert.match(looks.button, /^oklch\(0\.216 /, "Tailwind's bg-stone-900");
@@ -109,10 +109,10 @@ try {
   await page.screenshot({ path: join(output, "foundry-kind-react.png") });
   // Save a copy: a page that runs on its own, then its .jsx.
   await app.getByRole("button", { name: "Save copy" }).click();
-  await step(97, async () => /Saved Counter app v1\.html to Downloads/.test((await app.locator(".fd-said").textContent()) ?? ""));
+  await step(97, async () => /Saved Counter app v1\.html to Downloads/.test((await page!.locator("#foundry-line .fl-say").textContent()) ?? ""));
   const copy = readFileSync(join(downloads, "Counter app v1.html"), "utf8");
   assert.ok(!copy.includes('src="foundry://kit/') && copy.includes("createRoot") && copy.length > 500_000, "the copy carries its libraries");
-  await app.getByRole("button", { name: "Also as the .jsx" }).click();
+  await page.locator("#foundry-line").getByRole("button", { name: "Also as the .jsx" }).click();
   await step(101, async () => existsSync(join(downloads, "Counter app v1.jsx")));
   assert.equal(readFileSync(join(downloads, "Counter app v1.jsx"), "utf8"), APP);
   console.log("PASS: a React component with Tailwind, lucide icons and a recharts chart runs from the kit; its copy stands on its own, or is its .jsx.");
@@ -120,7 +120,7 @@ try {
   // Mermaid: the diagram is drawn.
   const flow = await openIt("diagram");
   await step(107, async () => frameOf("diagram")!.evaluate(() => document.querySelectorAll(".mermaid svg .node").length === 4).catch(() => false), 15000);
-  assert.match((await flow.locator(".fd-ln-r").first().textContent())!, /^Diagram · /);
+  assert.match((await flow.locator(".fd-utils-meta").textContent())!, /^Diagram · /);
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(output, "foundry-kind-mermaid.png") });
   console.log("PASS: a Mermaid diagram is drawn on the Foundry page.");
@@ -128,7 +128,7 @@ try {
   // Code: highlighted, a row a line.
   const code = await openIt("code");
   await step(115, async () => frameOf("code")!.evaluate(() => document.querySelectorAll(".ln").length === 4 && !!document.querySelector(".hljs-keyword")).catch(() => false));
-  assert.match((await code.locator(".fd-ln-r").first().textContent())!, /^Code · /);
+  assert.match((await code.locator(".fd-utils-meta").textContent())!, /^Code · /);
   await page.screenshot({ path: join(output, "foundry-kind-code.png") });
   console.log("PASS: a code file is highlighted with a row per line.");
 

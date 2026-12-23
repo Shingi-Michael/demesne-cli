@@ -20,3 +20,6 @@ apps/desktop/src-tauri/icons/
 apps/desktop/build/
 apps/desktop/release/
 test-results/
+
+# The daemon writes this beside its database; an in-memory test database puts it here
+/browser-history.json

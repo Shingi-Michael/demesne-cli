@@ -1,0 +1,21 @@
+{
+  "groups": [
+    { "label": "The same evening", "x": 20, "y": 20, "w": 460, "h": 330 },
+    { "label": "Monday, at the roastery", "x": 520, "y": 20, "w": 460, "h": 330 },
+    { "label": "By Wednesday", "x": 1020, "y": 20, "w": 240, "h": 330 }
+  ],
+  "notes": [
+    { "id": "pick", "text": "Picks a plan", "x": 50, "y": 70, "tone": "sky" },
+    { "id": "pay", "text": "Pays once, gets a receipt", "x": 270, "y": 70, "tone": "sky" },
+    { "id": "gift", "text": "Adds a gift note", "x": 50, "y": 210, "tone": "mint" },
+    { "id": "roast", "text": "We roast what was ordered", "x": 550, "y": 70, "tone": "sand" },
+    { "id": "pack", "text": "Bag, note and slip go in the box", "x": 770, "y": 70, "tone": "sand" },
+    { "id": "quiet", "text": "Two days with no news from us", "x": 550, "y": 210, "tone": "rose" },
+    { "id": "door", "text": "Through the letterbox", "x": 1050, "y": 70, "tone": "sky" },
+    { "id": "idea", "text": "Idea: a message when the beans go in", "x": 770, "y": 210, "tone": "mint" }
+  ],
+  "arrows": [
+    { "from": "pick", "to": "pay" }, { "from": "gift", "to": "pay" }, { "from": "pay", "to": "roast", "label": "Monday" },
+    { "from": "roast", "to": "pack" }, { "from": "pack", "to": "door" }, { "from": "quiet", "to": "idea" }
+  ]
+}

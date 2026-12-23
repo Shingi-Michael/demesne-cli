@@ -11,12 +11,15 @@ import { useSkillTool } from "./skills.ts";
 import { assertPublic, webFetchTool, webSearchTool } from "./web.ts";
 import { fileText, linkTitle, MAX_COPY_BYTES, SourceError, SourceStore } from "./sources.ts";
 import { rememberTool } from "./remember.ts";
-import { forgetMemory, memoryFile, scopeFor } from "./memory.ts";
+import { editMemory, forgetMemory, memoryFile, readMemory, scopeFor } from "./memory.ts";
+import { lastTidy, MemoryTidy, putBackTidy } from "./dream.ts";
 import { routineTool } from "./routine-tool.ts";
 import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
 import { githubTools } from "./github.ts";
 import { shipTool } from "./ship.ts";
+import { databaseTool } from "./database.ts";
+import { productionTool } from "./production.ts";
 import { foundryEditTool, foundryReadTool, searchFoundry, foundrySaveTool, foundryTryTool } from "./foundry.ts";
 import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
@@ -26,7 +29,7 @@ import { browserAddress, BrowserHandovers, browserProfile, BrowserReplays, brows
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
-import { COMPUTER, computerTool, macComputer, type ComputerDriver } from "./computer.ts";
+import { COMPUTER, computerTool, macComputer, windowsComputer, type ComputerDriver } from "./computer.ts";
 import { ComputerBridge } from "./computer-bridge.ts";
 import { AskLimits, askOnce } from "./foundry-ask.ts";
 import {
@@ -102,6 +105,9 @@ import { personalFilesTool } from "./personal-files.ts";
 import { PersonalIndex, searchPersonalFilesTool } from "./personal-index.ts";
 import { notifyPhoneTool, routineMessage, type Phone } from "./notify-phone.ts";
 import { MESSAGE_THREAD_TOOL, START_THREADS_TOOL, messageThreadTool, startThreadsTool } from "./threads.ts";
+/// The most of one step's result the chat asks for: past any tool's own limit
+/// but a server's (MCP) or a sub-agent's longest.
+const STEP_RESULT_CHARS = 400_000;
 /// What a thread never sees: Heartbeat, and starting threads of its own.
 const THREAD_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["heartbeat", START_THREADS_TOOL, MESSAGE_THREAD_TOOL]);
 import { modelScoreboard } from "./model-scoreboard.ts";
@@ -254,6 +260,10 @@ export function createDaemonApp(options: {
   plainChatsHome?: string;
   /// Agent socials: the agents post about the day (the daemon on; tests off).
   socials?: boolean;
+  /// The nightly tidy of Demesne's memory (dream.ts; the daemon on, tests off).
+  tidyMemory?: boolean;
+  /// Where the "About you" half of memory lives (its .demesne/memory): your home folder unless a test says.
+  memoryHome?: string;
   agent?: AgentConfig;
   /// Persists the sub-agent default chosen at runtime (null clears it).
   saveSubagentModel?: (model: string | null) => void;
@@ -395,13 +405,17 @@ export function createDaemonApp(options: {
   // Search the web and read pages: in every chat, projectless ones too.
   if (options.web !== false) { tools.register(webSearchTool()); tools.register(webFetchTool()); }
   // "Always …": a standing rule, saved to the project's DEMESNE.md.
-  tools.register(rememberTool((id) => { const found = store.getFoundryArtifact(id); return found ? { title: found.title, source: found.source } : null; }));
+  tools.register(rememberTool((id) => { const found = store.getFoundryArtifact(id); return found ? { title: found.title, source: found.source } : null; }, options.memoryHome, (id) => store.getSession(id)?.title ?? null));
   // "Every morning, check my PRs": a routine made from the chat, in its project.
   let routinesRef: Routines | undefined;
   tools.register(routineTool(() => routinesRef, (context) => {
     const root = context.sessionId ? store.getSession(context.sessionId)?.workspace?.root : undefined;
     try { return root && workspaceTrust.isTrusted(canonicalWorkspace(root)) ? canonicalWorkspace(root) : null; } catch { return null; }
   }));
+  // The project's own database, read-only; a change tried and undone (database.ts).
+  tools.register(databaseTool());
+  // What real people hit in production: Sentry issues and Vercel logs, through their own set-up (production.ts).
+  tools.register(productionTool());
   // Run some tests, get back only the failures.
   tools.register(runTestsTool());
   // The plan checklist the chat shows as a ribbon on a turn of several steps.
@@ -454,8 +468,9 @@ export function createDaemonApp(options: {
   if (browser && browser.frame && outsideSignins) browser.onOutside = (chat, site) => outsideSignins.start(chat, site, browserProfile(store.getSession(chat)?.workspace?.root));
   // Open it behind Demesne, and show it on the right (pass 210 A).
   if (options.openShow !== false) { tools.register(openTool()); tools.register(showTool(pageLook)); }
-  // Using an app on the Mac (pass 283): asked per app, Esc stops the turn.
-  const computer = options.computer === false ? null : options.computer ?? (process.platform === "darwin" && options.openShow !== false ? macComputer() : null);
+  // Using an app on the Mac or a Windows PC (pass 283): asked per app, Esc stops the turn.
+  const computer = options.computer === false ? null : options.computer ?? (options.openShow === false ? null
+    : process.platform === "darwin" ? macComputer() : process.platform === "win32" ? windowsComputer() : null);
   if (computer) tools.register(computerTool(computer, {
     turnActive: (turnId) => activeControllers.has(turnId),
     stopTurn: (turnId) => {
@@ -728,6 +743,20 @@ export function createDaemonApp(options: {
   // folders Settings lists.
   const worktrees = options.worktreeRoot ?? join(dirname(dirname(options.databasePath)), ".demesne-worktrees");
   const inWorktree = (root: string) => root === worktrees || root.startsWith(`${worktrees}/`) || root.split(/[\\/]/).includes(".demesne-worktrees");
+  // The nightly tidy of memory (dream.ts): the "you" half and each project
+  // used in the last three days, when it changed since its last tidy. One
+  // short call each, on the default model with thinking off.
+  const memoryTidy = options.tidyMemory ? new MemoryTidy({
+    ...(options.memoryHome ? { home: options.memoryHome } : {}),
+    roots: () => store.listSessions(200).filter((session) => session.workspace && Date.now() - Date.parse(session.updatedAt) < 3 * 86_400_000 && !inWorktree(session.workspace.root)).map((session) => session.workspace!.root),
+    call: async (messages) => {
+      const inference = snapshotTurnInference(processor, false, { light: true });
+      const lease = await scheduler.for(inference.providerId).acquire(`memory-tidy:${randomUUID()}`, new AbortController().signal);
+      try { return await writeOnce((items, signal) => inference.stream(items, [], signal), messages, 90_000, 8000); } finally { lease.release(); }
+    },
+  }) : null;
+  const tidyTimer = memoryTidy ? setInterval(() => { void memoryTidy.tick().catch(() => {}); }, 5 * 60_000) : undefined;
+  tidyTimer?.unref?.();
   // The folders you said you trust, as Settings lists them: real projects
   // only. Worktrees, folders that are gone, and throwaway temp folders stay
   // trusted but unlisted. A daemon whose own data lives in temp (a test copy)
@@ -779,7 +808,7 @@ export function createDaemonApp(options: {
     // A Claude Code or Antigravity model from the picker (pass 281) runs that tool.
     const harness = agentCli.harnessInference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
     if (harness) {
-      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Agents, or pick another model.`);
+      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, session?.workspace?.root)) throw new Error(`${harness.providerId} is off in this project. Turn it on in Settings › Models and agents, or pick another model.`);
       return harness;
     }
     // One of OpenCode's models runs OpenCode.
@@ -1258,6 +1287,9 @@ export function createDaemonApp(options: {
         return json(store.permissionAsks(url.searchParams.get("workspace") ?? "") satisfies PermissionAsksResponse);
       }
       // Your plan's usage windows (ChatGPT), for the word under the composer.
+      if (request.method === "GET" && url.pathname === "/v1/search") {
+        return json({ hits: store.searchMessages((url.searchParams.get("query") ?? "").slice(0, 200)) });
+      }
       if (request.method === "GET" && url.pathname === "/v1/limits") {
         return json({ limits: processor.planLimits?.() ?? [] } satisfies PlanLimitsResponse);
       }
@@ -1334,13 +1366,32 @@ export function createDaemonApp(options: {
         catch (error) { return apiError("bad_request", error instanceof Error ? error.message : "Can't pick that model", 400); }
         return json({ runs: agentCli.runsOn(agent, await codexPlan(agent)) });
       }
+      // Settings › Memory and the morning pill (pass 291): both halves, each
+      // with its last tidy; a line's words changed; the night before put back.
+      if (url.pathname === "/v1/memory" && request.method === "GET") {
+        const root = store.getSession(url.searchParams.get("session") ?? "")?.workspace?.root ?? url.searchParams.get("root") ?? undefined;
+        const youPath = memoryFile("you", root, options.memoryHome), inProject = scopeFor("project", root, options.memoryHome) === "project", projectPath = inProject ? memoryFile("project", root, options.memoryHome) : null;
+        return json({
+          you: { lines: readMemory(youPath), tidy: lastTidy(youPath) },
+          project: inProject && root ? { name: root.split(/[\\/]/).filter(Boolean).at(-1) ?? root, root, lines: readMemory(projectPath), tidy: lastTidy(projectPath) } : null,
+        });
+      }
+      if ((url.pathname === "/v1/memory/edit" || url.pathname === "/v1/memory/put-back") && request.method === "POST") {
+        const body = await readJson(request) as { session?: unknown; root?: unknown; scope?: unknown; text?: unknown; to?: unknown };
+        if (body.scope !== "you" && body.scope !== "project") return apiError("bad_request", "Say which half", 400);
+        const root = (typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined) ?? (typeof body.root === "string" && body.root ? body.root : undefined);
+        const scope = scopeFor(body.scope, root, options.memoryHome);
+        if (url.pathname.endsWith("/put-back")) return json({ putBack: putBackTidy(memoryFile(scope, root, options.memoryHome)) });
+        if (typeof body.text !== "string" || typeof body.to !== "string" || !body.to.trim()) return apiError("bad_request", "Say which line and its new words", 400);
+        return json(editMemory(memoryFile(scope, root, options.memoryHome), scope, body.text, body.to));
+      }
       // Undo on the memory pill (pass 254): drop a line the model just kept.
       if (url.pathname === "/v1/memory/forget" && request.method === "POST") {
-        const body = await readJson(request) as { session?: unknown; scope?: unknown; text?: unknown };
+        const body = await readJson(request) as { session?: unknown; root?: unknown; scope?: unknown; text?: unknown };
         if ((body.scope !== "you" && body.scope !== "project") || typeof body.text !== "string" || !body.text.trim()) return apiError("bad_request", "Say which line to forget", 400);
-        const root = typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined;
-        const scope = scopeFor(body.scope, root);
-        return json(forgetMemory(memoryFile(scope, root), scope, body.text));
+        const root = (typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined) ?? (typeof body.root === "string" && body.root ? body.root : undefined);
+        const scope = scopeFor(body.scope, root, options.memoryHome);
+        return json(forgetMemory(memoryFile(scope, root, options.memoryHome), scope, body.text));
       }
       // What an agent remembers about you: add a line, or forget one (pass 142 B).
       const rememberMatch = url.pathname.match(/^\/v1\/socials\/agents\/([^/]+)\/remember(?:\/([^/]+))?$/);
@@ -1421,7 +1472,7 @@ export function createDaemonApp(options: {
         let root: string;
         try { root = canonicalWorkspace(body.workspacePath); } catch (error) { return apiError("invalid_workspace", error instanceof Error ? error.message : "Invalid workspace", 400); }
         if (!workspaceTrust.isTrusted(root)) return apiError("workspace_untrusted", `Do you trust the files in ${root}?`, 403);
-        if (!agentChoice.allows(agent.id, root)) return apiError("agent_off", `${agent.name} is off in this project. Turn it on in Settings › Agents`, 403);
+        if (!agentChoice.allows(agent.id, root)) return apiError("agent_off", `${agent.name} is off in this project. Turn it on in Settings › Models and agents`, 403);
         let session = store.listSessions(500).find((item) => item.workspace?.root === root && item.preferredModel === agent.model) ?? null;
         if (!session) {
           session = store.createSession(agent.name, root).session;
@@ -1553,7 +1604,7 @@ export function createDaemonApp(options: {
         // A Claude Code or Antigravity model runs in its chat (inferenceIn): the
         // providers' own selection stays as it is.
         if (harnessOf(modelName)) {
-          if (!(await agentCli.harnessModelsSoon()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
+          if (!await agentCli.runsHarnessModel(modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
           return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (opencodeOf(modelName)) {
@@ -2270,6 +2321,12 @@ export function createDaemonApp(options: {
         return json({ permissionId: path[2], decision: body.decision }, 202);
       }
 
+      // What a finished step gave back, when it is opened in the chat (pass 297 A).
+      if (request.method === "GET" && path.length === 5 && path[0] === "v1" && path[1] === "turns" && path[3] === "steps") {
+        const text = store.toolCallResult(path[2]!, path[4]!);
+        return json({ text: text.slice(0, STEP_RESULT_CHARS), cut: text.length > STEP_RESULT_CHARS });
+      }
+
       if (
         request.method === "POST" &&
         path.length === 4 &&
@@ -2416,6 +2473,7 @@ export function createDaemonApp(options: {
       for (const timer of awayTimers.values()) clearTimeout(timer);
       clearInterval(routinesTimer);
       clearInterval(socialsTimer);
+      clearInterval(tidyTimer);
       clearInterval(personalIndexTimer);
       personalIndexing.abort();
       for (const close of [...activeStreamClosers]) close();

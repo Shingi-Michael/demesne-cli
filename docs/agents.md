@@ -20,7 +20,7 @@ You never start them in a terminal.
   allow. Commands those modes don't allow are refused by the tool, not asked
   about in Demesne; a refused Antigravity run ends its turn with an error that
   says what was blocked.
-- **On or off, per project.** **Settings › Agents** has one switch for all of
+- **On or off, per project.** **Settings › Models and agents** has one switch for all of
   them, and for each agent **Everywhere**, **Some projects** (a tick list of
   folders you trust) or **Off**. An agent that is off leaves the Agents list and
   the model picker, isn't used for sub-agents or hand-offs, and doesn't post on

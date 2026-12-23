@@ -1225,8 +1225,16 @@ application.run()
 export interface HandsBounds { x: number; y: number; width: number; height: number }
 export type HandsReply = Record<string, unknown> & { error?: string };
 
-/// The running helper: one command at a time, in order.
-export class MacHands {
+/// How a helper is started, and what to say when it can't be.
+export interface HandsLauncher { start(options: ScreenOptions): Promise<{ command: string; prefix: string[] }>; cannot: string }
+const MAC_LAUNCHER: HandsLauncher = {
+  start: (options) => swiftHelper(MAC_HANDS, "demesne-hands", options),
+  cannot: "Demesne's hands couldn't start. Computer use needs the Swift command-line tools (xcode-select --install).",
+};
+
+/// The running helper: one command at a time, in order. The Mac's and
+/// Windows' helpers speak the same JSON lines.
+export class Hands {
   private child: ChildProcessWithoutNullStreams | null = null;
   private starting: Promise<ChildProcessWithoutNullStreams> | null = null;
   private waiting = new Map<number, (reply: HandsReply) => void>();
@@ -1234,7 +1242,7 @@ export class MacHands {
   private queue: Promise<unknown> = Promise.resolve();
   private stopped = new Set<(by: string) => void>();
 
-  constructor(private readonly options: ScreenOptions = {}) {}
+  constructor(protected readonly options: ScreenOptions = {}, private readonly launcher: HandsLauncher = MAC_LAUNCHER) {}
 
   /// Esc or a click on the menu bar sign.
   onStop(listener: (by: string) => void) { this.stopped.add(listener); return () => { this.stopped.delete(listener); }; }
@@ -1242,8 +1250,8 @@ export class MacHands {
   private async start(): Promise<ChildProcessWithoutNullStreams> {
     if (this.child) return this.child;
     this.starting ??= (async () => {
-      const helper = await swiftHelper(MAC_HANDS, "demesne-hands", this.options);
-      const child = spawn(helper.command, helper.prefix, { stdio: ["pipe", "pipe", "pipe"] });
+      const helper = await this.launcher.start(this.options);
+      const child = spawn(helper.command, helper.prefix, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let buffer = "";
       let ready!: () => void;
       const up = new Promise<void>((done) => { ready = done; });
@@ -1273,7 +1281,7 @@ export class MacHands {
       child.on("exit", gone);
       child.on("error", gone);
       await Promise.race([up, new Promise((done) => setTimeout(done, 20_000))]);
-      if (child.exitCode !== null || child.killed) throw new Error("Demesne's hands couldn't start. Computer use needs the Swift command-line tools (xcode-select --install).");
+      if (child.exitCode !== null || child.killed) throw new Error(this.launcher.cannot);
       this.child = child;
       return child;
     })();
@@ -1300,6 +1308,11 @@ export class MacHands {
   }
 
   close() { this.child?.stdin.end(); this.child?.kill(); this.child = null; }
+}
+
+/// The Mac's helper (Swift, compiled once).
+export class MacHands extends Hands {
+  constructor(options: ScreenOptions = {}) { super(options, MAC_LAUNCHER); }
 }
 
 type Picture = { png: Uint8Array; width: number; height: number; scale: number };

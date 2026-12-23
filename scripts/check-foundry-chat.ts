@@ -96,7 +96,7 @@ try {
     const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host;
     return host?.session === id && !host.busy;
   }, plain.id);
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   await editor.fill("/foundry make me a small interactive mockup");
   await editor.press("Enter");
   const chips = page.locator("#conversation .fd-chip");
@@ -132,7 +132,7 @@ try {
   assert.equal(await page.locator("#pane").count(), 0, "no pane beside the chat");
   // Pass 280 B: the card's picture is the only frame in the chat: inert, no demo, no notes (not stack mode).
   assert.equal(await page.locator("#conversation iframe:not(.fd-chip-frame)").count(), 0, "Nothing live runs in the conversation");
-  for (const src of await page.locator("#conversation iframe.fd-chip-frame").evaluateAll((frames) => frames.map((frame) => (frame as HTMLIFrameElement).inert ? frame.getAttribute("src") : "not inert"))) assert.match(src ?? "", /^foundry:\/\/artifact\/[^?]+\?v=\d+$/, "the card's picture is a still, inert copy");
+  for (const src of await page.locator("#conversation iframe.fd-chip-frame").evaluateAll((frames) => frames.map((frame) => (frame as HTMLIFrameElement).inert ? frame.getAttribute("src") : "not inert"))) assert.match(src ?? "", /^foundry:\/\/artifact\/[^?]+\?thumb=1&v=\d+$/, "the card's picture is a still, inert copy");
   const item = (id: string, version: number) => foundry.locator(`[data-fd="${id}:${version}"]`);
   const frameOf = (id: string, version: number) => page!.frameLocator(`#page [data-fd="${id}:${version}"] iframe.fd-frame`);
   await chips.first().click();

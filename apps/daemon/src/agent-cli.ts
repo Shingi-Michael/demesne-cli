@@ -54,8 +54,8 @@ export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 /// December 2026). Claude Code has no command that lists them.
 export const CLAUDE_CODE_MODELS: readonly { id: string; name: string; effort: string }[] = [
   { id: "claude-fable-5-2", name: "Claude Fable 5.2", effort: "high" },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", effort: "medium" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", effort: "high" },
+  { id: "claude-opus-5-6", name: "Claude Opus 5.6", effort: "medium" },
+  { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", effort: "medium" },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", effort: "medium" },
 ];
 
@@ -617,6 +617,13 @@ export class AgentCli {
         ...(group.levels.length ? { reasoningLevels: group.levels, defaultReasoningLevel: group.levels.includes("high") ? "high" : group.levels.at(-1)! } : {}) });
     }
     return rows;
+  }
+
+  /// Whether a picker model can run here. A chat keeps the Claude model it was
+  /// started on after a newer one takes its row: Claude Code still runs it.
+  async runsHarnessModel(model: string): Promise<boolean> {
+    const rows = await this.harnessModelsSoon();
+    return rows.some((row) => row.id === model) || harnessOf(model)?.id === "claude" && rows.some((row) => row.provider === HARNESS_NAME.claude);
   }
 
   /// The picker rows, once Antigravity has named its models (in the

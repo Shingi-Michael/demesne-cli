@@ -1,12 +1,12 @@
 # Documentation
 
-These guides describe the current implementation. They were last audited on **2026-12-20**. The desktop app is the only interface; the terminal app was removed on 2026-10-25. Example model IDs, paths, and provider URLs must be replaced with values from your installation. A model's advertised capability or a measured local profile is not a universal default.
+These guides describe the current implementation. They were last audited on **2026-12-23**. The desktop app is the only interface; the terminal app was removed on 2026-10-25. Example model IDs, paths, and provider URLs must be replaced with values from your installation. A model's advertised capability or a measured local profile is not a universal default.
 
 ## Use Demesne
 
 | Guide | Contents |
 | --- | --- |
-| [Getting started](../README.md) | Install, connect a provider, what asks first |
+| [Getting started](../README.md) | What Demesne does in pictures, install, connect a model, safety |
 | [Commands and keyboard](commands.md) | Slash commands, shortcuts and custom commands |
 | [Skills](skills.md) | Saved steps the model picks up by itself when a task matches |
 | [Configuration](configuration.md) | File precedence, providers, limits, environment variables |
@@ -18,7 +18,7 @@ These guides describe the current implementation. They were last audited on **20
 | [Desktop app](desktop.md) | The Electron window: layout, development, bundles, lifecycle |
 | [Memory](memory.md) | What the model learns about you and each project, the silver pill, and how chats read it |
 | [Foundry](foundry.md) | Mockups and pages the model makes, and the design guide they follow |
-| [Computer use](computer-use.md) | The model using an app on your Mac: per-app asks, the soft edge, Esc to stop |
+| [Computer use](computer-use.md) | The model using an app on your Mac or Windows PC: per-app asks, the soft edge, Esc to stop |
 | [Subagents and concurrency](subagents.md) | Routing, background sub-agents, read-only tools, provider slots, Qwen sizing |
 | [Agents that live in Demesne](agents.md) | Claude Code, Codex and Antigravity as chats, each on or off per project |
 | [Today](socials.md) | The agents' feed: posts from real work, moods, the Friday reel |
@@ -28,6 +28,7 @@ These guides describe the current implementation. They were last audited on **20
 | [GitHub tools](github-tools.md) | Following a chat's pull request through `gh` |
 | [The plan checklist](checklist.md) | `update_plan` and the checklist ribbon |
 | [The model's own browser](browser.md) | The `browser` tool, its window, sign-ins |
+| [Live state](live-state.md) | What the app holds: components and stores in the browser, the project's database, production errors |
 | [Threads](threads.md) | An orchestrator chat and the threads it splits a job into, side by side |
 | [Questions and interviews](questions.md) | Typed composer answers, adaptive follow-ups, saved drafts, pause and recovery |
 | [Themefy and themes](themes.md) | LLM color interviews, instant palettes, saved themes, contrast validation and undo |

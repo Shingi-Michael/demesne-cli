@@ -25,7 +25,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Foundry parts you can us
     browser = await chromium.launch({ headless: true, channel: process.env.DEMESNE_BROWSER_CHANNEL || undefined, executablePath: process.env.DEMESNE_CHROMIUM || undefined });
     page = await browser.newPage({ viewport: { width: 620, height: 700 } });
     await page.setContent(PAGE);
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
   const shell = () => page.locator('section[data-option="A · Pills"] d-demesne');
   const views = () => shell().evaluate((el) => [...el.querySelectorAll<HTMLElement>("[data-view]")].filter((view) => !view.hidden).map((view) => view.dataset.view));

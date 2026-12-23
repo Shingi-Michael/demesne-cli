@@ -26,10 +26,25 @@ A rule you say in words ("always…", "never…", "from now on…") still goes t
 
 Both halves are read once, when a chat's first request goes out, and the chat keeps that copy until it ends. Something learned mid-chat is already known to the chat that learned it, and the next chat starts with it. Reading once keeps the start of a running chat the same on every request, so its prompt cache keeps holding ([caching](caching.md)).
 
-## Still to come
+## The nightly tidy
 
-- **A nightly dream:** once a night, one short model call per project you used tidies both halves. It merges repeats, turns "tomorrow" into a date, and drops what the code now contradicts, keeping last night's version so a bad night can be put back. It will reuse the shape of the social agents' sleep (`sleep.ts`).
-- **Settings › Memory:** both halves on one page, each line saying where it came from.
+Once a day, each half that changed since its last tidy gets one short call to the default model, thinking off ([dream.ts](../apps/daemon/src/dream.ts)). It runs between 2 and 6 am, or, on a computer that sleeps at night, once nothing has been learned for six hours. It covers About you and every project you used in the last three days.
+
+The model sees the lines, numbered, each with the day it was learned, and for a project a few facts from its files (top-level names, `package.json` scripts and dependencies). It answers with what to change, never with a new file:
+
+- **merge** two or more lines that say the same thing, as one line;
+- **date** a line with "tomorrow" or "until Friday" in it, from the day it was learned ("Roast day moves to Thursday from tomorrow", learned on 18 Dec, becomes "…from 19 Dec 2026");
+- **drop** a line a newer one repeats or contradicts, one about a day already past, or one the project's files show is no longer true, with a few words on why.
+
+Demesne makes those changes itself, so a line the model didn't name stays word for word. A reply that names a line twice, a line that isn't there, or drops more than a third of the half keeps nothing. If you learn something while it's thinking, the tidy waits for another day.
+
+Before it writes, the half as it was goes to `MEMORY.before-tidy.md` next to it, and what changed to `tidy.json`. **Put back** copies the old file back.
+
+The first chat you open after a tidy shows the silver pill once: **Demesne tidied its memory overnight**. Click it for what was merged, dated and dropped, and **Put back**. A night that changed nothing shows nothing.
+
+## Settings › Memory
+
+Both halves on one page, for the project open now. At the top, one row for the last tidy: when it ran and what it did, **What changed** unfolds the changes in place, **Put back** restores the night before. Then About you and This project, newest line first, each with the chat it was learned in and the day. **Change** (on hover) rewrites a line's words, **×** forgets it.
 
 ## Read more
 
@@ -37,7 +52,9 @@ Both halves are read once, when a chat's first request goes out, and the chat ke
 - [Components of agent memory](https://www.anthropic.com/research/components-of-agent-memory): Anthropic on the layers of agent memory, why the part every session sees stays small, and dreaming.
 - [Dreams, Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/dreams): what a dream reads and writes.
 - [Bringing memory to Claude](https://claude.com/blog/memory): project-scoped memory with a summary you can edit.
+- [Memory consolidation](https://en.wikipedia.org/wiki/Memory_consolidation): the sleep idea the nightly tidy borrows, turning many fresh notes into fewer lasting ones.
+- [Generative Agents](https://arxiv.org/abs/2304.03442) (Park et al., 2023): agents that periodically "reflect" over their memory stream, the research root of tidying memory with a model.
 - [Progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/): why the pill says *that* it remembered, and shows *what* only when you click.
 - [Timing adjustable, WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html): why a pop-up that leaves by itself stops while you rest on it.
 
-Code: [memory.ts](../apps/daemon/src/memory.ts) · [remember.ts](../apps/daemon/src/remember.ts) · [memory-pill.ts](../apps/desktop/workspace/memory-pill.ts) · tests: [memory](../apps/daemon/test/memory.test.ts), [pill](../apps/desktop/workspace/test/memory-pill.test.ts)
+Code: [memory.ts](../apps/daemon/src/memory.ts) · [dream.ts](../apps/daemon/src/dream.ts) · [remember.ts](../apps/daemon/src/remember.ts) · [memory-pill.ts](../apps/desktop/workspace/memory-pill.ts) · [settings-page.ts](../apps/desktop/workspace/settings-page.ts) · tests: [memory](../apps/daemon/test/memory.test.ts), [tidy](../apps/daemon/test/dream.test.ts), [pill](../apps/desktop/workspace/test/memory-pill.test.ts) · in the app: `bun scripts/check-memory-page.ts`

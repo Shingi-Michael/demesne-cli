@@ -29,7 +29,7 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Foundry measures a mocku
     tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await tab.setContent(PAGE);
     spec = await tab.evaluate(specMeasure([{ name: "Book button", at: ".book" }, { name: "Slots", at: ".slots" }, { name: "Gone", at: ".nowhere" }, { name: "Bad", at: "[[" }])) as SpecMeasure;
-  });
+  }, 20_000);
   afterAll(async () => { await browser?.close(); });
 
   test("the page, its colours by use, its type with a sample", () => {

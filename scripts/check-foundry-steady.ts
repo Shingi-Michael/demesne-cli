@@ -47,7 +47,7 @@ try {
     document.addEventListener("animationend", (e) => { if (e.animationName === "md-in") { w.faded++; (e.target as any).__faded = true; } }, true);
     document.addEventListener("animationstart", (e) => { if (e.animationName === "md-in" && (e.target as any).__faded) w.again++; }, true);
   });
-  await page.locator("textarea").fill(prompt); await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").fill(prompt); await page.locator("#composer textarea").press("Enter");
   await page.locator("#conversation .fd-chip").waitFor();
   await page.locator("#conversation .turn:last-of-type").getByText("Open it from the link below.").waitFor();
   await page.waitForTimeout(800);

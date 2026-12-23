@@ -49,6 +49,9 @@ describe("big pastes fold up", () => {
     expect(partsLabel("Notes on one part.\n1. Save button: green")).toBe("Pinned note · 1");
     // A keep counts too (pass 242 A).
     expect(partsLabel("Notes pinned.\n1. change, Save button: green\n♥. keep, Tag: warm")).toBe("Pinned notes · 2");
+    // Words sent from a mockup with no notes on it (pass 298 A) fold into what they were about.
+    expect(partsLabel('Said on the Foundry mockup "Booking page" (id a1, v3), looking at its variant "Week grid". The person\'s words come first.')).toBe("Booking page · Week grid");
+    expect(partsLabel('Said on the Foundry mockup "Orders (new)" (id a1, v3). For a change: foundry_read it.')).toBe("Orders (new)");
     // Markup that holds a fence gets a longer one.
     const fence = "1. Code: fix\n   selector `pre`\n   <pre>```</pre>";
     expect(fenced(fence, "parts").startsWith("````parts\n")).toBe(true);

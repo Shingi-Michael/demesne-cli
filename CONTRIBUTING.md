@@ -56,7 +56,7 @@ Keep the authenticated daemon client and credentials in the backend. Native dial
 | `packages/codex-auth/` | Codex plan sign-in, token storage and refresh |
 | `packages/storage/` | SQLite sessions, journal, checkpoints, artifacts and command records |
 | `packages/brand/` | Themes and slash-command grammar |
-| `packages/screen/` | Window capture on macOS, Windows and Linux, and the macOS helper for computer use |
+| `packages/screen/` | Window capture on macOS, Windows and Linux, and the macOS and Windows helpers for computer use |
 | `scripts/` | Build, desktop launch and checks, and deterministic provider utilities |
 
 ## Implementation conventions
@@ -87,3 +87,5 @@ Desktop check commands and output locations are documented in the [desktop imple
 ## Pull requests
 
 Keep changes scoped. Lead the description with the concrete problem and resulting behavior, then list the checks actually run and any relevant limits. Do not claim a source-only check validated the installed build. Preserve unrelated local work, and do not stop a user’s active daemon just to run an isolated fixture.
+
+A change people can see or use adds a line to `CHANGELOG.md` and an entry to [What's new](docs/releases.md#how-the-changelog-is-kept).

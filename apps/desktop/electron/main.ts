@@ -20,7 +20,7 @@ import { deckPPTX, docDOCX, sheetXLSX } from "./foundry-files.ts";
 import { copyFormats, otherFormats, type CopyFormat } from "@demesne/protocol";
 import { startCaptureKeys } from "./capture-keys.ts";
 import { githubToken, installFor, Updater } from "./updater.ts";
-import { APP_URL, allowAppReload, assetPath, desktopBlurs, desktopGlass, FOUNDRY_CSP, FOUNDRY_DEMO_KINDS, FOUNDRY_KIT, foundryKitFile, foundryPageCall, type PageCall, foundryId, foundryShotURL, takesInstanceLock, withShots, withPictures, type ShotPlace, liquidGlass, usesRemember, withRemember, exportedSource, copyName, macVibrancy, windowPlace, foundryDocument, foundryURL, localAppURL, nextZoom, openTarget, placeRect, previewURL, validateRequest, ZOOM_LEVELS, ZOOM_VERSION } from "./policy.ts";
+import { APP_URL, allowAppReload, assetPath, desktopBlurs, desktopGlass, FOUNDRY_CSP, FOUNDRY_DEMO_KINDS, FOUNDRY_KIT, foundryKitFile, foundryPageCall, type PageCall, foundryId, foundryShotURL, takesInstanceLock, withShots, withPictures, type ShotPlace, liquidGlass, usesRemember, stillPage, withRemember, exportedSource, copyName, macVibrancy, windowPlace, foundryDocument, foundryURL, localAppURL, nextZoom, openTarget, placeRect, previewURL, validateRequest, ZOOM_LEVELS, ZOOM_VERSION } from "./policy.ts";
 import { withFoundryFiles } from "../../../packages/protocol/src/foundry-stage.ts";
 import { readPins, readShares, sharePage, unsharePage, type GitHubCall, type Shared, type Shares } from "./foundry-share.ts";
 protocol.registerSchemesAsPrivileged([{ scheme: "demesne", privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: "foundry", privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } }]);
@@ -357,7 +357,8 @@ if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
       // marks.js (pass 263 A) numbers the parts its walkthrough names.
       // knobs.js (piece 5 of pass 274) reads the values the page named as knobs, for the sliders over an opened mockup.
       // edit.js (step 3) instead, while you edit a deck, doc or dashboard's text on the Foundry page: no demo, no notes.
-      if (url.searchParams.get("stack") === "1" && url.searchParams.get("edit") === "1" && isReadyKind(found.kind)) page = withRemember(page, `${kitFile("errors.js").toString("utf8")}\n;${kitFile("edit.js").toString("utf8")}`);
+      if (url.searchParams.get("thumb") === "1") page = stillPage(page, found.kind);
+      else if (url.searchParams.get("stack") === "1" && url.searchParams.get("edit") === "1" && isReadyKind(found.kind)) page = withRemember(page, `${kitFile("errors.js").toString("utf8")}\n;${kitFile("edit.js").toString("utf8")}`);
       else if (url.searchParams.get("stack") === "1" && FOUNDRY_DEMO_KINDS.has(found.kind)) page = withRemember(page, `${kitFile("errors.js").toString("utf8")}\n;${TRY_RUNTIME};\n${kitFile("demo.js").toString("utf8")}\n;${kitFile("note.js").toString("utf8")}\n;${kitFile("marks.js").toString("utf8")}\n;${kitFile("knobs.js").toString("utf8")}`);
       return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": FOUNDRY_CSP, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" } });
     } catch (error) { return new Response(`Unavailable: ${String(error)}`, { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
@@ -374,6 +375,8 @@ if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
     if (on !== fullscreen) { fullscreen = on; emit("demesne:desktop-action", { action: "fullscreen", on }); }
   };
   window.on("enter-full-screen", fullscreenChanged).on("leave-full-screen", fullscreenChanged);
+  // A page that reloads (another project, Try again) starts without knowing, so it is told again.
+  contents.on("did-finish-load", () => { fullscreen = false; fullscreenChanged(); });
   // The window's own size, kept from your last move or resize, to go back to
   // after full screen.
   let normalBounds = window.getBounds();

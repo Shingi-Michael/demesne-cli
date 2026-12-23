@@ -48,6 +48,7 @@ import {
   type TurnVersions,
   derivePersistedRule,
   openedPullRequest,
+  type MessageHit,
 } from "@demesne/protocol";
 import { QuestionRepository } from "./questions.ts";
 export { QuestionStateError } from "./questions.ts";
@@ -239,6 +240,14 @@ const foundryShot = (image: ImageArtifact): FoundryShot => {
 const foundryArtifact = (row: FoundryRow): FoundryArtifact => ({ id: row.id, title: row.title, kind: row.kind, workspace: row.workspace,
   sessionId: row.session_id, createdAt: row.created_at, updatedAt: row.updated_at, version: row.version, description: row.description ?? "",
   basedOn: row.based_on && row.based_on_version ? { id: row.based_on, version: row.based_on_version } : null, ...(row.built ? { built: true as const } : {}) });
+
+/// The words around the first match, marked as FTS5's snippet() marks them.
+function around(content: string, word: string): string {
+  const at = content.toLowerCase().indexOf(word.toLowerCase());
+  if (at < 0) return content.slice(0, 140);
+  const from = Math.max(0, at - 60), to = Math.min(content.length, at + word.length + 80);
+  return `${from ? "…" : ""}${content.slice(from, at)}\u0002${content.slice(at, at + word.length)}\u0003${content.slice(at + word.length, to)}${to < content.length ? "…" : ""}`;
+}
 
 export class NotFoundError extends Error {}
 export class InvalidStateError extends Error {}
@@ -460,7 +469,7 @@ export class DemesneStore {
     if (!turnId) return "";
     const row = this.database.query("SELECT content FROM turns WHERE id = ?").get(turnId) as { content: string } | null;
     // What the app folded under the message (pasted text, the marked parts of a mockup) is not what the person said.
-    const said = row?.content.replace(/(^|\n)```(?:paste|parts)\n[\s\S]*$/, "") ?? "";
+    const said = row?.content.replace(/(^|\n)`{3,}(?:paste|parts)\n[\s\S]*$/, "") ?? "";
     const text = (said.trim() ? said : row?.content ?? "").replace(/\s+/g, " ").trim();
     return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
   }
@@ -506,7 +515,7 @@ export class DemesneStore {
       .all(`%(id ${id.replace(/[\\%_]/g, (char) => `\\${char}`)}, v%`) as { content: string }[];
     const liked: string[] = [];
     for (const row of rows) {
-      const said = row.content.replace(/(^|\n)```parts\n[\s\S]*$/, "");
+      const said = row.content.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "");
       for (const line of said.split("\n")) {
         const keep = /^♥ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
         if (!keep) continue;
@@ -619,7 +628,7 @@ export class DemesneStore {
       for (const part of row.content.split(/(?=^On “[^\n]*”:$)/m)) {
         const from = /\(id ([\w-]+), v\d+\)/.exec(part)?.[1], on = /^On “([^\n]*)”:$/m.exec(part)?.[1];
         if (!from || !on || !others.has(from)) continue;
-        for (const line of part.replace(/(^|\n)```parts\n[\s\S]*$/, "").split("\n")) {
+        for (const line of part.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "").split("\n")) {
           const note = /^\d+ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
           if (note && !found.some((one) => one.on === on && one.note === note)) found.push({ on: on.slice(0, 120), note });
           if (found.length >= limit) return found;
@@ -752,6 +761,40 @@ export class DemesneStore {
       const session = this.getSession(row.id);
       return session ? [session] : [];
     });
+  }
+
+  /// What was said, wherever the words are: the newest messages first, each
+  /// with the words around the match, the match itself between \u0002 and
+  /// \u0003. Archived chats and tool output stay out, as in searchSessions.
+  /// The last word matches as you type it ("flick" finds "flicker").
+  /// Read more: https://sqlite.org/fts5.html#the_snippet_function
+  searchMessages(query: string, limit = 60): MessageHit[] {
+    const words = (query.match(/[\p{L}\p{N}_]+/gu) ?? []).slice(0, 12);
+    if (!words.length) return [];
+    const bounded = Math.max(1, Math.min(limit, 200));
+    const rows = this.ftsEnabled
+      ? this.database.query(`
+          SELECT model_messages.session_id AS sessionId, sessions.title AS title, workspaces.root AS workspace,
+                 model_messages.turn_id AS turnId, model_messages.role AS role, model_messages.created_at AS at,
+                 snippet(message_search, 0, char(2), char(3), '…', 18) AS snippet
+          FROM message_search
+          JOIN model_messages ON model_messages.id = message_search.rowid
+          JOIN sessions ON sessions.id = model_messages.session_id
+          LEFT JOIN workspaces ON workspaces.id = sessions.workspace_id
+          WHERE message_search MATCH ? AND sessions.archived_at IS NULL
+          ORDER BY model_messages.id DESC LIMIT ?
+        `).all(words.map((word, at) => `"${word}"${at === words.length - 1 ? "*" : ""}`).join(" "), bounded) as MessageHit[]
+      : (this.database.query(`
+          SELECT model_messages.session_id AS sessionId, sessions.title AS title, workspaces.root AS workspace,
+                 model_messages.turn_id AS turnId, model_messages.role AS role, model_messages.created_at AS at,
+                 model_messages.content AS snippet
+          FROM model_messages JOIN sessions ON sessions.id = model_messages.session_id
+          LEFT JOIN workspaces ON workspaces.id = sessions.workspace_id
+          WHERE sessions.archived_at IS NULL AND model_messages.role IN ('user', 'assistant')
+            AND ${words.map(() => "model_messages.content LIKE ? ESCAPE '\\'").join(" AND ")}
+          ORDER BY model_messages.id DESC LIMIT ?
+        `).all(...words.map((word) => `%${word.replace(/_/g, "\\_")}%`), bounded) as MessageHit[]).map((hit) => ({ ...hit, snippet: around(hit.snippet, words[0]!) }));
+    return rows.map((hit) => ({ ...hit, snippet: hit.snippet.replace(/\s+/g, " ").trim() }));
   }
 
   renameSession(id: string, title: string): { session: Session; event: EventEnvelope } {
@@ -1182,6 +1225,7 @@ export class DemesneStore {
       message.role === "assistant" && message.responses ? JSON.stringify(message.responses) : null,
       message.role === "user" && message.notes?.length ? JSON.stringify(message.notes) : null,
     );
+    if (message.role === "assistant" && message.content) this.proseEnded.add(turnId);
     return { id: Number(result.lastInsertRowid), turnId, message };
   }
 
@@ -1703,6 +1747,10 @@ export class DemesneStore {
     return event;
   }
 
+  /// Turns whose last message is whole: what the model says next is a new
+  /// message, and starts its own paragraph in the turn's text.
+  private readonly proseEnded = new Set<string>();
+
   appendMessageDelta(turnId: string, delta: string): EventEnvelope {
     const event = this.database.transaction(() => {
       const turn = this.getTurnOrThrow(turnId);
@@ -1710,7 +1758,7 @@ export class DemesneStore {
       const now = new Date().toISOString();
       this.database
         .query("UPDATE turns SET response_text = response_text || ? WHERE id = ?")
-        .run(delta, turnId);
+        .run(this.proseEnded.delete(turnId) && turn.responseText ? `\n\n${delta}` : delta, turnId);
       return this.insertEvent("message.delta", turn.sessionId, turnId, { delta }, now);
     })();
     this.eventSink?.(event);
@@ -1978,7 +2026,8 @@ export class DemesneStore {
   /// Why Auto gave a sub-agent to the agent tool it runs on (`why`).
   /// A commit or merge step's tree (`repo`): git before and after it.
   /// A hand-off's change card, once its agent is done (`handoff`).
-  appendToolProgress(turnId: string, toolCallId: string, update: { text?: string; report?: string; why?: string; repo?: import("@demesne/protocol").RepoFlow; handoff?: import("@demesne/protocol").HandoffCard; research?: import("@demesne/protocol").ResearchState; asked?: string; crew?: "working" | "reported" | "stopped" }): void {
+  /// A race's card, each time it changes (`race`).
+  appendToolProgress(turnId: string, toolCallId: string, update: { text?: string; report?: string; why?: string; repo?: import("@demesne/protocol").RepoFlow; handoff?: import("@demesne/protocol").HandoffCard; race?: import("@demesne/protocol").RaceCard; research?: import("@demesne/protocol").ResearchState; asked?: string; crew?: "working" | "reported" | "stopped" }): void {
     const turn = this.getTurnOrThrow(turnId);
     if (turn.status !== "running") return;
     const event = this.insertEvent("tool.call_progress", turn.sessionId, turnId, { toolCallId,
@@ -1987,6 +2036,7 @@ export class DemesneStore {
       ...(update.why ? { why: update.why.slice(0, 300) } : {}),
       ...(update.repo ? { repo: update.repo } : {}),
       ...(update.handoff ? { handoff: update.handoff } : {}),
+      ...(update.race ? { race: update.race } : {}),
       ...(update.research ? { research: update.research } : {}),
       ...(update.asked ? { asked: update.asked.slice(0, 1000) } : {}),
       ...(update.crew ? { crew: update.crew } : {}) }, new Date().toISOString());
@@ -2290,6 +2340,14 @@ export class DemesneStore {
       FROM tool_calls WHERE turn_id = ? AND status = 'completed'
       AND name IN ('read_file', 'read_files', 'personal_files') ORDER BY rowid LIMIT 256`)
       .all(turnId) as { id: string; name: string; argumentsJson: string; resultText: string | null }[];
+  }
+
+  /// What one finished tool call gave back, whole, for the step that opens in
+  /// the chat. The turn must be the call's own.
+  toolCallResult(turnId: string, toolCallId: string): string {
+    const row = this.database.query("SELECT result_text AS text FROM tool_calls WHERE id = ? AND turn_id = ?").get(toolCallId, turnId) as { text: string | null } | null;
+    if (!row) throw new NotFoundError("Tool call not found in turn");
+    return row.text ?? "";
   }
 
   eventsAfter(sessionId: string, afterEventId: number, limit = 100): EventEnvelope[] {
@@ -3053,6 +3111,21 @@ function toolResultMetadata(name: string, resultText: string): Record<string, un
     return { message: JSON.stringify({ command: typeof value.command === "string" ? value.command.slice(0, 200) : "", status: value.status, afterMs: typeof value.afterMs === "number" ? value.afterMs : 0,
       line: typeof value.line === "string" ? value.line.slice(0, 300) : null, exitCode: typeof value.exitCode === "number" ? value.exitCode : null,
       tail: typeof value.tail === "string" ? value.tail.slice(-1_200) : "" }) };
+  }
+  // A test run ended as its tests did: the step says how many failed, and
+  // which ones in the lines after it.
+  if (name === "run_tests" && typeof value.ok === "boolean") {
+    const count = (n: unknown, word: string) => typeof n === "number" && n > 0 ? `${n} ${word}` : "";
+    const said = [value.timedOut === true ? "timed out" : "", count(value.failed, "failed"), count(value.passed, "passed"), count(value.skipped, "skipped")].filter(Boolean).join(", ");
+    const failures = (Array.isArray(value.failures) ? value.failures : []).flatMap((one) => typeof one === "object" && one !== null ? [one as Record<string, unknown>] : [])
+      // Without the lines of source a runner prints around the error: what the
+      // test wanted and what it got come after them, and must not be cut off.
+      .map((one) => [String(one.name ?? "").slice(0, 200), String(one.message ?? "").split("\n").filter((line) => !/^\s*(>\s*)?(\d+ \||\|\s|\^+$)/.test(line)).join("\n").trim().slice(0, 600)].filter(Boolean).join("\n"));
+    return {
+      ...(typeof value.exitCode === "number" ? { exitCode: value.exitCode } : {}),
+      ...(value.timedOut === true ? { timedOut: true } : {}),
+      message: [said || (value.ok ? "passed" : "failed"), ...failures, typeof value.tail === "string" ? value.tail.slice(-1_200) : ""].filter(Boolean).join("\n\n").slice(0, 8_000),
+    };
   }
   if (name === "run_command") {
     const limit = 16_000;

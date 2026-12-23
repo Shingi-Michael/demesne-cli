@@ -60,6 +60,9 @@ The [engine](../apps/daemon/src/engine.ts) executes tools only after validating 
 | [OpenAI-compatible](../packages/providers/src/index.ts) | `/v1/models`, streamed Chat Completions | Optional provider API key |
 | [ChatGPT](../packages/providers/src/chatgpt.ts) | Public `/v1/models` catalog and streamed `/v1/responses` (credits) | [Demesne's OAuth store](../packages/chatgpt-auth/src/index.ts) |
 | [Codex](../packages/providers/src/chatgpt.ts) | Codex backend `models` catalog and streamed `responses` (the Codex plan); same adapter, Codex route | [Codex sign-in](../packages/codex-auth/src/index.ts) |
+| [Anthropic](../packages/providers/src/anthropic.ts) | Anthropic Models API and streamed Messages | Anthropic API key ([guide](anthropic.md)) |
+| [Agent tools](../apps/daemon/src/agent-cli.ts) | Claude Code, Codex and Antigravity run headless in the chat's folder ([guide](plan-models.md)) | The tool's own sign-in; Demesne never reads it |
+| [OpenCode](../apps/daemon/src/opencode-cli.ts) | The `opencode` command ([guide](opencode.md)) | OpenCode's own sign-ins |
 
 The Responses adapter retains completed output items, including encrypted reasoning, for stateless continuation. An empty terminal `response.output` does not discard previously completed stream items. Incomplete/conflicting calls remain errors. A provider change does not send another provider's opaque continuation state to it.
 
@@ -108,20 +111,20 @@ All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whos
 | --- | --- |
 | Health and capacity | `GET /healthz`, `GET /v1/status`, `GET /v1/runtime` ([runtime profiles](configuration.md#runtime-profiles)), `GET /v1/limits` (plan usage windows), `GET /v1/connectors`, `POST /v1/daemon/reload` |
 | Models and providers | `GET /v1/models`, `GET /v1/models/scoreboard?days=&workspace=`, `POST /v1/model`, `GET/POST /v1/subagent-model` (model, or `often`), `POST /v1/providers/reload` |
-| Sessions | `GET/POST /v1/sessions` (`?query=` searches, `?archived=1` lists archived chats), `GET /v1/sessions/cleanup`, `POST /v1/sessions/delete`, `GET /v1/sessions/prs`, `GET/PATCH/DELETE /v1/sessions/:id`, `POST /v1/sessions/:id/restore`, `GET /v1/sessions/:id/export`, `GET /v1/sessions/:id/cache`, `POST /v1/sessions/:id/keep` |
+| Sessions | `GET/POST /v1/sessions` (`?query=` searches, `?archived=1` lists archived chats), `GET /v1/search?query=` (the messages that hold the words, with the words around them), `GET /v1/sessions/cleanup`, `POST /v1/sessions/delete`, `GET /v1/sessions/prs`, `GET/PATCH/DELETE /v1/sessions/:id`, `POST /v1/sessions/:id/restore`, `GET /v1/sessions/:id/export`, `GET /v1/sessions/:id/cache`, `POST /v1/sessions/:id/keep` |
 | Files and sources | `GET /v1/sessions/:id/files`, `/file?path=`, `/preview?path=`; `GET/POST /v1/sessions/:id/sources`, `DELETE /v1/sessions/:id/sources/:sourceId`, `GET /v1/sessions/:id/turns/:turnId/sources[/:docId/content]` |
-| Turns and history | `POST /v1/sessions/:id/turns`, `/compact`, `/themefy`, `/undo`, `/steer`, `/again`, `/versions`, `/rewind`, `/rewind/redo`; `POST /v1/turns/:turnId/cancel`; `GET /v1/sessions/:id/changes`, `/review`, `/replay` |
+| Turns and history | `POST /v1/sessions/:id/turns`, `/compact`, `/themefy`, `/undo`, `/steer`, `/again`, `/versions`, `/rewind`, `/rewind/redo`; `POST /v1/turns/:turnId/cancel`, `GET /v1/turns/:turnId/steps/:toolCallId` (what one finished step found); `GET /v1/sessions/:id/changes`, `/review`, `/replay` |
 | Commands and sub-agents | `GET /v1/sessions/:id/commands`, `POST /v1/sessions/:id/commands/:commandId/stop` and `/rerun`, `POST /v1/sessions/:id/agents/stop` (a [background sub-agent](subagents.md#in-the-background)) |
 | Live events | `GET /v1/events` with session and event cursor |
 | Questions, permissions and trust | `POST /v1/questions/:id` ([questions](questions.md)), `POST /v1/permissions/:id`, `GET /v1/permissions/asks?workspace=`, `GET /v1/trusted`, `POST /v1/trusted/forget` |
 | Images | `GET /v1/sessions/:id/input-capabilities`, `POST /v1/sessions/:id/attachments`, `GET /v1/sessions/:id/artifacts[/:artifactId[/content]]`, `POST /v1/sessions/:id/artifacts/import` ([images](images.md#http-contract)) |
 | Breakage alerts | `POST /v1/breakage/alerts` ([breakage signals](../apps/daemon/src/breakage-signals.ts)) |
 | Threads and hand-offs | `GET /v1/threads?from=`, `GET /v1/jobs/:id/changes`, `POST /v1/jobs/:id/apply`, `/pr`, `/discard`, `/start`, `/retry`, `GET/POST /v1/handoffs/:handoffId` |
-| Memory | `POST /v1/memory/forget` |
+| Memory | `GET /v1/memory`, `POST /v1/memory/edit`, `/forget` and `/put-back` ([memory](memory.md)) |
 | Routines and assistant | `GET/POST /v1/routines` (`{text, workspace, assistant}`: one sentence, when then what), `PATCH/DELETE /v1/routines/:routineId` (`{on}`), kept in `routines.json` in the data directory; `GET/POST /v1/assistant` |
 | Agents and Heartbeat | `GET/POST /v1/agent-choice`, `GET /v1/agents?workspace=`, `POST /v1/agents/open`, `GET /v1/heartbeat/agents` |
 | Today | `GET /v1/socials` and the routes under it ([socials](socials.md#where-it-lives)) |
-| Browser | `GET/POST /v1/browser/signins`, `POST /v1/browser/signins/remove`, `GET /v1/sessions/:id/browser/frame`, `POST /v1/sessions/:id/browser/take`, `/go`, `/input`, `/hand-back` |
+| Browser | `GET/POST /v1/browser/signins`, `POST /v1/browser/signins/remove`, `GET /v1/sessions/:id/browser/frame`, `POST /v1/sessions/:id/browser/take`, `/go`, `/input`, `/shield`, `/hand-back`, `GET /v1/sessions/:id/browser/history?q=` and `/replay?turn=` ([the model's browser](browser.md)) |
 | Foundry | `GET/POST /v1/foundry`, `GET/PATCH/DELETE /v1/foundry/:artifactId`, `POST /v1/foundry/:artifactId/copy`, `GET/POST /v1/foundry/:artifactId/data`, `PUT /v1/foundry/:artifactId/notes`, `GET /v1/foundry/:artifactId/shots/:hash`, `POST /v1/foundry/:artifactId/ask`, `GET /v1/foundry-notes`, `GET /v1/foundry-search?q=`, `GET /v1/project-look?workspace=` |
 | Themes | `GET/POST /v1/themes` |
 | Computer use | `POST/DELETE /v1/mcp/:token`: the per-chat MCP bridge an agent tool reaches Demesne's computer tool through ([computer use](computer-use.md)) |
@@ -143,6 +146,8 @@ The default data directory is `~/.demesne`, overridden by `data_dir` or `DEMESNE
 | Breakage alert vetoes | `breakage-vetoes.json` |
 | Trusted folders, agent on/off, agent tool sessions | `trusted-workspaces.json`, `agent-choice.json`, `agent-sessions.json` |
 | The Today feed | `socials.json` |
+| What the chats' browsers visited, for the address bar | `browser-history.json` |
+| What Demesne learned about you | `memory/MEMORY.md`; each project's half is `.demesne/memory/MEMORY.md` in the project |
 | Desktop project/session preferences | `desktop-ui.json` |
 
 The desktop host exits cleanly on EOF or quit and disposes its client streams without stopping the daemon. See the [desktop implementation](../apps/desktop/README.md#process-boundary) and [troubleshooting](troubleshooting.md).

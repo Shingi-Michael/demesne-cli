@@ -49,6 +49,10 @@ test("reads what an approval wants from its summary", () => {
   expect(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: 'run_command: {"argv":["/usr/bin/git","push"]}', rule: "run_command:git push", allowedBefore: 2 }]))
     .toEqual({ kind: "permission", id: "p", verb: "run", target: "git push", rule: "run_command:git push", allowedBefore: 2 });
   expect(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: 'edit_file: {"path":"hello.ts","edits":[{"oldText":"a", "newText":"b' }])).toMatchObject({ verb: "edit", target: "" });
+  // One too long for the row goes along whole; one the summary cut can't be allowed from Home.
+  const argv = ["sh", "-c", `echo ${"a".repeat(80)} && rm -rf out`];
+  expect(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: `run_command: ${JSON.stringify({ argv })}` }])).toMatchObject({ command: argv });
+  expect(waitingAsk([{ id: "p", turnId: "t", toolCallId: "c", summary: `run_command: ${JSON.stringify({ argv })}`.slice(0, 90) }])).toMatchObject({ verb: "run", target: "", cut: true });
   expect(waitingAsk([])).toBeNull();
 });
 

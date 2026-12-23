@@ -218,8 +218,11 @@ function applyFile(
   try {
     applyDocument(config, parseConfigFile(path), source, sources);
   } catch (error) {
-    if (error instanceof ConfigError && error.path) throw error;
-    throw new ConfigError(messageOf(error), path);
+    if (!(error instanceof ConfigError) || !error.path) throw new ConfigError(messageOf(error), path);
+    if (error.path === path) throw error;
+    // Say which file it is in, and the table: "~/.demesne/config.toml [mcp]".
+    const table = error.path.replace(/^(user|project) config\.?/, "");
+    throw new ConfigError(error.message.slice(error.path.length + 2), table ? `${path} [${table}]` : path);
   }
 }
 
@@ -470,7 +473,7 @@ function applyDocument(
 function assertCodexProvider(provider: ProviderConfig): void {
   if (provider.auth !== "codex") return;
   for (const key of ["url", "apiKey", "authProfile"] as const) {
-    if (provider[key] !== undefined) throw new ConfigError(`provider.${key} is not used by Codex; sign in under Settings › Providers`);
+    if (provider[key] !== undefined) throw new ConfigError(`provider.${key} is not used by Codex; sign in under Settings › Models and agents`);
   }
   const namespaced = (model: string) => /^codex\/[^\s]+$/.test(model);
   if (provider.model && !namespaced(provider.model)) throw new ConfigError("provider.model for Codex must start with codex/");

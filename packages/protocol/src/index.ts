@@ -7,6 +7,10 @@ export * from "./plan-limits.ts";
 export * from "./file-preview.ts";
 import { isPullRequestUrl } from "./pull-requests.ts";
 
+/// One message that holds the words you searched for (GET /v1/search): the
+/// words around the match, the match between \u0002 and \u0003.
+export interface MessageHit { sessionId: string; title: string; workspace: string | null; turnId: string; role: "user" | "assistant"; at: string; snippet: string }
+
 export type EventType =
   | "command.changed"
   | "artifact.created"
@@ -97,6 +101,17 @@ export interface ResearchState {
   pages: number; lanes: ResearchLane[]; checks: ResearchCheck[];
   agree?: number; disagree?: number; judge: "claude" | "codex" | "gemini" | null;
 }
+
+/// A race (race.ts, pass 290 A): the same change by every agent tool, each
+/// a hand-off of its own, the tests run on each, and the one kept.
+export interface RaceEntryCard {
+  agent: string; status: "working" | "ready" | "failed"; handoffId?: string;
+  /// What it's on right now, while it works.
+  now?: string;
+  tests?: { ran: boolean; ok: boolean; passed: number | null; failed: number | null; timedOut?: boolean };
+  added: number; removed: number; files: { path: string; added: number; removed: number }[]; ms: number; error?: string;
+}
+export interface RaceCard { id: string; phase: "racing" | "checking" | "judging" | "done"; entries: RaceEntryCard[]; command?: string; kept?: string; why?: string }
 
 export interface HandoffCard { id: string; agent: string; status: string; files: { path: string; added: number; removed: number }[]; checks: string[]; error?: string }
 
@@ -228,6 +243,8 @@ export interface ModelToolCall {
   extra?: unknown;
 }
 
+/// A file in the workspace. Status "D" is one that was there at the last
+/// commit and has been deleted since: it counts as a change, not as a file.
 export interface WorkspaceFileInfo { path: string; byteLength: number | null; status: string | null; additions?: number; deletions?: number }
 /// Lines changed since the last commit, for the file viewer's margin.
 /// Ranges are inclusive line numbers in the current text; `removed` are the

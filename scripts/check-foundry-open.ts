@@ -60,7 +60,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   await editor.fill("/foundry an orders board for the counter"); await editor.press("Enter");
@@ -80,7 +80,7 @@ try {
   await step(71, async () => (await open.getAttribute("class"))!.includes("fd-open"));
   assert.equal(await page.locator("#page .fd-open").count(), 1, "only one grows");
   assert.equal(await page.locator("#page .fd-bar").count(), 1, "one canvas bar, on it");
-  assert.equal(await open.locator(".fd-ver-pill").textContent(), "v2");
+  assert.equal(await open.locator(".fd-ver-pill").textContent(), "v2 of 2");
   // It takes the whole width the page has, edge to edge (pass 263 A), centred on it.
   const width = await open.evaluate((item) => { const host = document.getElementById("stage")!, css = getComputedStyle(host), room = host.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), box = item.getBoundingClientRect(), stage = document.getElementById("stage")!.getBoundingClientRect(); return { item: box.width, want: room, left: box.left - stage.left, right: stage.right - box.right }; });
   assert.ok(Math.abs(width.item - width.want) <= 1, `the whole width there is (${width.item} vs ${width.want})`);
@@ -93,21 +93,24 @@ try {
   const frameAt = (version: number) => page!.frames().find((found) => found.url().startsWith(`foundry://artifact/${mockup.id}?v=${version}`) && found.parentFrame() === page!.mainFrame() && found.url().includes("stack=1"));
   await step(86, async () => !!frameAt(2));
 
-  // v2 pill expands inline version pills and switches to v1 in place, with v1's own line.
-  await open.getByRole("button", { name: "Switch version" }).click();
-  await open.getByRole("button", { name: "Version 1" }).click();
-  await step(90, async () => (await open.locator(".fd-ver-pill").textContent()) === "v1");
-  assert.match((await open.locator("iframe.fd-frame").getAttribute("src"))!, new RegExp(`${mockup.id}\\?v=1&`));
-  assert.equal(await open.locator(".fd-ver b").first().textContent(), "v1 · First take");
-  await open.getByRole("button", { name: "Switch version" }).click();
-  await open.getByRole("button", { name: "Version 2" }).click();
-  await step(95, async () => (await open.locator(".fd-ver-pill").textContent()) === "v2");
+  // Its other versions stand under it: one comes up to the top by its name, with its own line, and nothing loads again.
+  const at = (version: number) => page!.locator(`#page [data-fd="${mockup.id}:${version}"]`), pill = page.locator("#page .fd-open .fd-ver-pill");
+  await frameAt(2)!.evaluate(() => { (window as unknown as { kept: boolean }).kept = true; });
+  await at(1).getByRole("button", { name: "v1 · First take" }).click();
+  await step(90, async () => (await pill.textContent()) === "v1 of 2");
+  assert.ok((await at(1).getAttribute("class"))!.includes("fd-open"));
+  assert.match((await at(1).locator("iframe.fd-frame").getAttribute("src"))!, new RegExp(`${mockup.id}\\?v=1&`));
+  assert.equal(await at(1).locator(".fd-ver b").first().textContent(), "v1 · First take");
+  await at(2).locator(".fd-gen-ln button").click();
+  await step(95, async () => (await pill.textContent()) === "v2 of 2");
+  assert.ok(await frameAt(2)!.evaluate(() => (window as unknown as { kept?: boolean }).kept === true), "the mockup was never loaded again");
 
   // View source: the page's own source, then Show design back to the page.
   await open.getByRole("button", { name: "View source" }).click();
   await step(99, async () => /#dfe8f5/.test((await open.locator(".fd-code").textContent()) ?? ""));
   await page.screenshot({ path: join(output, "foundry-open-code.png") });
-  await open.getByRole("button", { name: "Show design" }).click();
+  // Esc is one step back: the design again, still open.
+  await page.keyboard.press("Escape");
   await open.locator(".fd-stage").waitFor();
 
   // Compare (step 4): v1 lies over v2, cut by a line you drag; nothing plays; then back.
@@ -143,26 +146,26 @@ try {
   await step(106, async () => frameAt(2)!.evaluate(() => !!document.querySelector("#making .card")));
   // Save copy: into Downloads, the kit inlined, and a quiet line that says where.
   await open.getByRole("button", { name: "Save copy" }).click();
-  await step(106, async () => /Saved Orders board v2\.html to Downloads/.test((await open.locator(".fd-said").textContent()) ?? ""));
+  await step(106, async () => /Saved Orders board v2\.html to Downloads/.test((await page!.locator("#foundry-line .fl-say").textContent()) ?? ""));
   const file = join(downloads, "Orders board v2.html");
   assert.ok(existsSync(file), "the file is in Downloads");
   const written = readFileSync(file, "utf8");
   assert.ok(!written.includes(`href="foundry://kit/base.css"`) && written.includes("#dfe8f5"), `the copy stands on its own: ${written.slice(0, 400)}`);
   // The line offers Show, then the page's other format (piece 6 of pass 274: a picture).
-  assert.deepEqual(await open.locator(".fd-said .fd-said-b").allTextContents(), ["Show", "Also as a picture"]);
+  assert.deepEqual(await page!.locator("#foundry-line .fd-said-b").allTextContents(), ["Show", "Also as a picture"]);
   assert.ok(await frameAt(2)!.evaluate(() => !!document.querySelector("#making .card")), "saving leaves the page as you had it (no reload)");
   await page.screenshot({ path: join(output, "foundry-open-saved.png") });
 
-  // Esc closes it: back to the long page as it was, nothing to press.
+  // Esc goes back where you came from (pass 298 A): the chat whose link opened it.
   await page.mouse.click(720, 60);
   await page.keyboard.press("Escape");
-  await step(117, async () => await page!.locator("#page .fd-open").count() === 0);
-  assert.equal(await page.locator("#page").locator("button:not(.fd-link):not(.fn-plus):not(.fg-back):not(.fg-pin):visible, form:visible, input:visible").count(), 0, "look-only again");
-  // The name opens it again, here.
-  await old.locator(".fd-ln b .fd-link").click();
+  await step(117, async () => await page!.locator("#page").isHidden() && await chips.last().isVisible());
+  // From its link again, another version opens by its name, here.
+  await chips.last().click();
+  await at(1).getByRole("button", { name: "v1 · First take" }).click();
   await step(121, async () => (await old.getAttribute("class"))!.includes("fd-open"));
   assert.deepEqual(errors, []);
-  console.log("PASS: the mockup you open grows on the long page with ‹ vN ›, code, save a copy and close; the rest stays look-only.");
+  console.log("PASS: the mockup you open grows on the long page with its versions, code, save a copy and the way back to the chat; the rest stays look-only.");
 
   // Errors come back: a mockup that throws while you use it says so under it, and Send puts it in the chat.
   await page.keyboard.press("Escape");

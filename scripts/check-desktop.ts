@@ -950,29 +950,22 @@ try {
   // Settings is a page: the sidebar becomes its list, each row has its own control.
   await page.locator(".sidebar-settings").click();
   await page.locator('#page[data-kind="settings"]').waitFor();
-  // It opens on the Overview: one sentence, what's worth a look, and the plan.
-  await page.locator("#settings-nav .st-nav.on").filter({ hasText: "Overview" }).waitFor();
+  // It opens on General: six full pages in one plain list (pass 292 A).
+  await page.locator("#settings-nav .st-nav.on").filter({ hasText: "General" }).waitFor();
   assert(await page.locator("#sidebar-projects").isHidden(), "the sidebar holds Settings' list instead of the chats");
   assert.equal(await page.locator("#workspace-title").innerText(), "Settings", "the title bar says Settings");
-  assert.equal(await page.locator("#settings-nav .st-nav").count(), 13, "thirteen sections in four categories");
-  await page.locator("#page .ov-say").filter({ hasText: "Answers come from" }).waitFor();
-  assert.equal(await page.locator("#page .ov-tile").count(), 0, "the overview has no tiles");
-  await capture("02-settings-overview");
-  await page.locator("#page .ov-say .ov-link").last().click();
-  await page.locator("#settings-nav .st-nav.on").filter({ hasText: "Permissions" }).waitFor();
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "General" }).click();
-  await page.locator("#settings-nav .st-nav.on").filter({ hasText: "General" }).waitFor();
+  assert.equal(await page.locator("#settings-nav .st-nav").count(), 7, "seven pages");
+  assert.equal(await page.locator("#settings-nav .st-nav-group").count(), 0, "no group labels in the list");
   await capture("02-settings");
   assert(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#page .st-tx")].every(text => text.getBoundingClientRect().width >= 200)), "every settings row keeps its text readable");
   await page.locator("#page .st-row").filter({ hasText: "Open on" }).getByRole("button", { name: "Last chat" }).click();
   await until(() => page.evaluate("localStorage.getItem('demesne-open-on')").then(value => value === "last"), "Open on remembers Last chat");
   await page.locator("#page .st-row").filter({ hasText: "Open on" }).getByRole("button", { name: "Home" }).click();
   await until(() => page.evaluate("localStorage.getItem('demesne-open-on')").then(value => value === "home"), "Open on goes back to Home");
-  // Notifications have their own page; every control ends on one edge.
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Notifications" }).click();
+  // Notifications sit on General; every control ends on one edge.
   await page.getByRole("switch", { name: "A chat finishes" }).waitFor();
   const edges = await page.locator("#page .st-group .st-ctl").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().right)));
-  assert(new Set(edges).size === 1, `every control on Notifications ends on one edge: ${[...new Set(edges)].join(", ")}`);
+  assert(new Set(edges).size === 1, `every control on General ends on one edge: ${[...new Set(edges)].join(", ")}`);
   assert(await page.locator("#status").isHidden(), "the chat's status bar stays off Settings");
   // Every kind starts on (#302), so the first click turns this one off.
   await page.getByRole("switch", { name: "A chat finishes" }).click();
@@ -1032,7 +1025,7 @@ try {
   writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\n[permissions]\nallow = [${manyRules.map((rule) => JSON.stringify(rule)).join(", ")}]\n`);
   // Saving any setting makes the host read config.toml again; nudge a limit
   // up and back so the rules written above are seen.
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Data and daemon" }).click();
+  await page.locator("#settings-nav .st-nav").filter({ hasText: "Chats and data" }).click();
   await page.locator('#page input[data-key="agent.max_model_rounds"]').waitFor();
   await page.locator('#page button[aria-label="Model rounds: more"]').click();
   await until(() => page.locator('#page input[data-key="agent.max_model_rounds"]').inputValue().then(value => value === "65"), "a saved setting reloads config.toml");
@@ -1054,12 +1047,13 @@ try {
   const rowHeights = await page.locator("#page .pm-rule").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
   assert(rowHeights.every((height) => height <= 33), "each unfolded rule is one line, the full text on hover");
   await capture("02-permissions-rules");
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Usage" }).click();
+  await page.locator("#settings-nav .st-nav").filter({ hasText: "Chats and data" }).click();
   await page.locator("#page .st-head").filter({ hasText: "Turns by model" }).waitFor();
   await capture("02-usage");
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Keyboard shortcuts" }).click();
-  assert(await page.locator("#page .st-keys").count() > 10, "the shortcuts are listed");
-  await page.locator("#settings-nav .st-nav").filter({ hasText: "Accounts" }).click();
+  await page.locator("#settings-nav .st-nav").filter({ hasText: "General" }).click();
+  await page.locator("#page .st-row").filter({ hasText: "shortcuts" }).getByRole("button", { name: "Show" }).click();
+  assert(await page.locator("#page .st-keys").count() > 10, "the shortcuts unfold on General");
+  await page.locator("#settings-nav .st-nav").filter({ hasText: "Models and agents" }).click();
   await page.locator("#page .st-row").filter({ hasText: "OpenAI or compatible endpoint" }).waitFor();
   await capture("02-providers");
   await page.locator("#settings-nav .st-back").click();

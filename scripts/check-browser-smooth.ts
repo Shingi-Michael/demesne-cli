@@ -45,7 +45,10 @@ try {
   const split = win.locator("#browser-split");
   await split.waitFor();
   await win.locator("#conversation .turn").filter({ hasText: "Opened." }).waitFor();
-  await split.locator(".bs-take").click();
+  // Scrolling the page makes it yours (there is no button for it).
+  const page = (await split.locator(".bs-page").boundingBox())!;
+  await win.mouse.move(page.x + page.width / 2, page.y + page.height / 2);
+  await win.mouse.wheel(0, 1);
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
   const view = (await split.locator(".bs-view").boundingBox())!;
   await win.waitForTimeout(1500);

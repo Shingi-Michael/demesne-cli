@@ -1186,7 +1186,7 @@ describe("Demesne daemon", () => {
     const third = seen[2]!.filter((message) => message.role !== "system");
     expect(third.slice(-2).map((message) => [message.role, message.content])).toEqual([["assistant", "looks done"], ["user", expect.stringContaining("check parser.ts too")]]);
     const state = await jsonRequest<SessionStateResponse>(running.url, `/v1/sessions/${id}`);
-    expect(state.session.turns.at(-1)?.responseText).toBe("looks donefixed parser.ts");
+    expect(state.session.turns.at(-1)?.responseText).toBe("looks done\n\nfixed parser.ts");
 
     // Nothing running: the window sends the words as a message instead.
     expect((await steer({ id: "s3", text: "late" })).status).toBe(409);

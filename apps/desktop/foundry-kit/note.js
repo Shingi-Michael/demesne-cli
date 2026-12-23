@@ -23,6 +23,14 @@
   var FRAME = /^(HTML|BODY|MAIN|D-DEMESNE|D-APP|D-WINDOW|D-BROWSER|D-PHONE|D-COMPARE|D-REVIEW|D-CROP)$/;
   var PLAIN = /^(DIV|SPAN)$/;
 
+  /* A page that listens for keys of its own (a game, its own shortcuts) keeps every letter you press in it. */
+  var listens = false, listen = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, listener) {
+    var on = this || window;
+    if (/^key(down|press|up)$/.test(type) && (on === window || on === doc || on === doc.body || on === doc.documentElement) && !(listener && listener.demesne)) listens = true;
+    return listen.apply(on, arguments);
+  };
+
   function tell(message) { message.demesne = "note"; try { parent.postMessage(message, "*"); } catch (error) {} }
   function clean(text) { return String(text || "").replace(/\s+/g, " ").trim(); }
   function box(r) { return { x: r.left, y: r.top, w: r.width, h: r.height }; }
@@ -121,6 +129,10 @@
     soon();
   }, true);
   doc.documentElement.addEventListener("pointerleave", function (event) { if (event.isTrusted && point) { point = null; soon(); } });
+  // Pressing a control or typing makes the page yours: its demo doesn't start over on what you did.
+  function used(event) { if (event.isTrusted && control(event.target)) { doc.removeEventListener("pointerdown", used, true); doc.removeEventListener("input", used, true); tell({ state: "used" }); } }
+  doc.addEventListener("pointerdown", used, true);
+  doc.addEventListener("input", used, true);
   /* A click is a pin, exactly where it landed, held by the smallest piece under it. */
   doc.addEventListener("click", function (event) {
     if (!noting || !event.isTrusted || event.button !== 0 || control(event.target)) return;
@@ -160,6 +172,21 @@
     reader.onerror = function () { tell({ state: "drop", refused: (file.name || "That picture") + " couldn't be read" }); };
     reader.readAsDataURL(file);
   }, true);
+  /* Once you have clicked in the mockup the keyboard is here, where Foundry can't hear it: Esc, the send key and the
+     first letter of something you type, when the page did nothing with them (no dialog closed, nothing was sent, no
+     field to type in), go on to Foundry, as if pressed on it. */
+  function handOn(event) {
+    var esc = event.key === "Escape", sends = event.key === "Enter" && (event.metaKey || event.ctrlKey), el = event.target;
+    var letter = event.key.length === 1 && /\S/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (!event.isTrusted || event.isComposing || (!esc && !sends && !letter)) return;
+    if (!sends && el && el.closest && el.closest("input,textarea,select,[contenteditable]")) return;
+    if (letter && (listens || window.onkeydown || doc.onkeydown || (doc.body && doc.body.onkeydown))) return;
+    var did = false, watch = new MutationObserver(function () { did = true; });
+    watch.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+    setTimeout(function () { watch.disconnect(); if (!did && !event.defaultPrevented) tell({ state: "key", key: letter ? event.key : esc ? "Escape" : "Enter" }); }, 0);
+  }
+  handOn.demesne = true;
+  addEventListener("keydown", handOn, true);
   addEventListener("scroll", soon, true);
   addEventListener("resize", soon);
   // The page moves under a part (a tab switches, a list grows): keep the pins on it.

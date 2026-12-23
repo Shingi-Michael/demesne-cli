@@ -8,7 +8,7 @@ import { configureChatGPT, connectChatGPT } from "@demesne/setup/chatgpt-auth.ts
 import { CODEX_ACCOUNT_LABEL, configureCodex, connectCodex, type CodexAccountAuth } from "@demesne/setup/codex-auth.ts";
 import { beginOpenRouterLogin, configureOpenRouter, DEFAULT_OPENROUTER_MODEL, OPENROUTER_URL } from "@demesne/setup/openrouter-auth.ts";
 
-/// Settings › Providers: each provider with its sign-in state, and signing in
+/// Settings › Models and agents: each provider with its sign-in state, and signing in
 /// or out of the ones that have accounts (Codex, ChatGPT, OpenRouter). Signing out
 /// keeps the provider's configuration, so signing back in is one step; the
 /// daemon then reloads its providers without a restart.

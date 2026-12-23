@@ -12,6 +12,18 @@
 (function () {
   if (window.customElements.get("d-icon")) return;
   var doc = document;
+  /// How the page is shown: on Foundry's long page (?stack=1), one option of it (?option=N),
+  /// or as a small still picture on a card (?thumb=1), which shows its first pick and tells nobody anything.
+  var THUMB = /[?&]thumb=1(&|$)/.test(location.search);
+  var STACK = THUMB || /[?&]stack=1(&|$)/.test(location.search);
+  var ONE = /[?&]option=(\d+)(&|$)/.exec(location.search);
+  /// The option you were looking at when this version replaced the one before it (?want=Name): it opens on that one, not on the pick.
+  var WANT = (function () { try { return new URLSearchParams(location.search).get("want") || ""; } catch (error) { return ""; } })();
+  var first = function (names, best) {
+    if (ONE) return Math.min(Number(ONE[1]), names.length - 1);
+    var want = WANT ? names.findIndex(function (name) { return name.trim().toLowerCase() === WANT.trim().toLowerCase(); }) : -1;
+    return want >= 0 ? want : best < 0 ? 0 : best;
+  };
 
   var CSS = `
 :where(d-window,d-browser,d-phone,d-demesne,d-message,d-composer,d-card,d-row,d-toggle,d-seg,d-tabs,d-icon,d-avatar,d-chart,d-stat,d-compare,d-mark,d-sidebar,d-review,d-crop,d-shot,d-flow){box-sizing:border-box}
@@ -251,18 +263,28 @@ d-seg button.on,d-tabs button.on{background:var(--dm-raised,var(--paper));color:
     var name = function (screen) { return screen.getAttribute("data-view"); };
     var current = function () { return Array.prototype.find.call(screens, function (screen) { return !screen.hidden; }) || screens[0]; };
     var draw = function () {
-      var now = current(), exits = [], seen = {};
+      var now = current(), exits = [], told = [], seen = {};
       Array.prototype.forEach.call(now.querySelectorAll("[data-go]"), function (link) {
         var to = Array.prototype.find.call(screens, function (screen) { return same(name(screen), link.getAttribute("data-go")); });
         var label = (link.getAttribute("aria-label") || link.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40);
         if (!to || to === now || seen[label + ">" + name(to)]) return;
-        seen[label + ">" + name(to)] = true; exits.push((label ? "<b>" + esc(label) + "</b> → " : "→ ") + esc(name(to)));
+        seen[label + ">" + name(to)] = true; told.push({ says: label, to: name(to) }); exits.push((label ? "<b>" + esc(label) + "</b> → " : "→ ") + esc(name(to)));
       });
+      // On the Foundry page the map is drawn over the stage, not on the mockup: only what it says is told.
+      if (STACK && window.parent !== window) {
+        try { parent.postMessage({ demesne: "flow", screens: screens.map(name), now: screens.indexOf(now), exits: told.slice(0, 4) }, "*"); } catch (error) {}
+        return;
+      }
       nav.innerHTML = screens.map(function (screen, at) {
         return (at ? '<span class="dp-arrow" aria-hidden="true">→</span>' : "") + '<button type="button" data-flow="' + at + '"' + (screen === now ? ' class="on" aria-current="step"' : "") + ">" + esc(name(screen)) + "</button>";
       }).join("") + '<span class="dp-exits">Screen ' + (screens.indexOf(now) + 1) + " of " + screens.length + (exits.length ? " · from here: " + exits.slice(0, 4).join(" · ") : " · the end of this flow") + "</span>";
     };
-    el.insertBefore(nav, el.firstChild);
+    if (THUMB) return;
+    if (!STACK || window.parent === window) el.insertBefore(nav, el.firstChild);
+    else window.addEventListener("message", function (event) {
+      var data = event.data;
+      if (event.source === parent && data && data.demesne === "flow" && screens[data.to]) { go(el, name(screens[data.to])); draw(); }
+    });
     nav.addEventListener("click", function (event) {
       var step = event.target.closest && event.target.closest("[data-flow]");
       if (step) { go(el, name(screens[Number(step.getAttribute("data-flow"))])); draw(); }
@@ -308,8 +330,6 @@ d-seg button.on,d-tabs button.on{background:var(--dm-raised,var(--paper));color:
   /// (pass 221 A): the page shows one option (?option=N, else the
   /// recommended one) with nothing drawn on it, and tells the Foundry page
   /// the names, which it writes on the line above each stage.
-  var STACK = /[?&]stack=1(&|$)/.test(location.search);
-  var ONE = /[?&]option=(\d+)(&|$)/.exec(location.search);
   define("d-compare", function (el) {
     var rec = el.getAttribute("recommended");
     // Inside a review the options are small parts on one sheet: <d-review> draws them.
@@ -361,7 +381,7 @@ d-seg button.on,d-tabs button.on{background:var(--dm-raised,var(--paper));color:
     var rec = (el.getAttribute("recommended") || "").toLowerCase();
     var names = styles.map(function (style) { return style.getAttribute("name"); });
     var best = rec ? names.findIndex(function (name) { return name.toLowerCase().indexOf(rec) === 0; }) : -1;
-    var shown = ONE ? Math.min(Number(ONE[1]), styles.length - 1) : best < 0 ? 0 : best;
+    var shown = first(names, best);
     var all = styles.map(function (style) { return styleVars(style.getAttribute("vars")); });
     var root = doc.documentElement, has = {};
     all[shown].forEach(function (pair) { root.style.setProperty(pair[0], pair[1]); has[pair[0]] = pair[1]; });
@@ -375,7 +395,7 @@ d-seg button.on,d-tabs button.on{background:var(--dm-raised,var(--paper));color:
       var first = ["--paper", "--ink", "--accent"].map(value), rest = vars.filter(function (pair) { return ["--paper", "--ink", "--accent"].indexOf(pair[0]) < 0; }).map(function (pair) { return pair[1]; });
       return first.concat(rest).filter(function (colour, i, list) { return COLOUR.test(colour) && list.indexOf(colour) === i; }).slice(0, 5);
     };
-    if (STACK && !ONE) try { parent.postMessage({ demesne: "options", styles: true, shown: shown, rec: best, options: names.map(function (name, i) { return { name: name, note: styles[i].getAttribute("made") || "", colors: colours(all[i]) }; }) }, "*"); } catch (error) {}
+    if (STACK && !ONE && !THUMB) try { parent.postMessage({ demesne: "options", styles: true, shown: shown, rec: best, options: names.map(function (name, i) { return { name: name, note: styles[i].getAttribute("made") || "", colors: colours(all[i]) }; }) }, "*"); } catch (error) {}
   });
 
   function stage(el, rec) {
@@ -383,10 +403,10 @@ d-seg button.on,d-tabs button.on{background:var(--dm-raised,var(--paper));color:
     if (!options.length) return;
     var names = options.map(function (option) { var name = option.getAttribute("data-option") || option.getAttribute("title"); option.setAttribute("data-option", name); option.removeAttribute("title"); return name; });
     var best = rec ? names.findIndex(function (name) { return name.indexOf(rec) === 0; }) : -1;
-    var shown = ONE ? Math.min(Number(ONE[1]), options.length - 1) : best < 0 ? 0 : best;
+    var shown = first(names, best);
     el.classList.add("dp-one");
     options.forEach(function (option, i) { option.hidden = i !== shown; });
-    if (!ONE) try { parent.postMessage({ demesne: "options", shown: shown, rec: best, options: names.map(function (name, i) { return { name: name, note: options[i].getAttribute("note") || "" }; }) }, "*"); } catch (error) {}
+    if (!ONE && !THUMB) try { parent.postMessage({ demesne: "options", shown: shown, rec: best, options: names.map(function (name, i) { return { name: name, note: options[i].getAttribute("note") || "" }; }) }, "*"); } catch (error) {}
   }
 
   /// Options as a strip on top: one at a time at full size. You choose in the

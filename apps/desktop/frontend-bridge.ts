@@ -5,6 +5,14 @@ export type DesktopInvoke = <T = unknown>(
   args?: Record<string, unknown>,
 ) => Promise<T>;
 
+/** Electron wraps what the host threw: "Error invoking remote method
+ * 'demesne:request': Error: The words". A person only needs the words. */
+export function requestError(error: unknown): Error {
+  const said = error instanceof Error ? error.message : String(error);
+  const words = said.replace(/^Error invoking remote method '[^']*': /, "").replace(/^(?:[A-Z]\w*)?Error: /, "");
+  return Object.assign(new Error(words || said), { cause: error });
+}
+
 /** Install once per webview. Subscriptions precede host bootstrap, so packets
  * arriving while the shared UI module loads are retained until it subscribes. */
 export function createDesktopBridge(
@@ -15,7 +23,7 @@ export function createDesktopBridge(
   const pendingUpdates: StateUpdate[] = [];
   let ready = false, drainingUpdates = false, disposed = false;
   const request = <T = unknown>(method: string, args: Record<string, unknown> = {}) =>
-    invoke<T>("desktop_request", { method, args });
+    invoke<T>("desktop_request", { method, args }).catch((error: unknown) => { throw requestError(error); });
   const send = <T>(listeners: Set<(value: T) => void>, value: T) => {
     for (const listener of listeners) {
       try { listener(value); } catch (error) { onError(error); }

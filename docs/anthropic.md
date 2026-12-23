@@ -1,6 +1,6 @@
 # Direct Anthropic API access
 
-In the desktop app, open **Settings → Accounts → Anthropic → Add key**. Paste the key, choose **Check key**, select a Claude model to start with, agree to save the key locally, then choose **Save & connect**. Every Claude model the key can use then shows in the chat model picker (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5 and the older ones still served), read live from Anthropic's [Models API](https://platform.claude.com/docs/en/api/models/list) with each model's own name, context window, longest answer and thinking levels. New models appear without an update. Use **Manage** to replace the key and **Remove saved key** to forget it locally without revoking it at Anthropic.
+In the desktop app, open **Settings › Models and agents › Add a key › Anthropic**. Paste the key, choose **Check key**, select a Claude model to start with, agree to save the key locally, then choose **Save & connect**. Every Claude model the key can use then shows in the chat model picker (Claude Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5 and the older ones still served), read live from Anthropic's [Models API](https://platform.claude.com/docs/en/api/models/list) with each model's own name, context window, longest answer and thinking levels. New models appear without an update. Use **Manage** to replace the key and **Remove saved key** to forget it locally without revoking it at Anthropic.
 
 ### Optional manual setup
 
@@ -10,7 +10,7 @@ Set `ANTHROPIC_API_KEY` in the environment of the Demesne daemon, then add this 
 [additional_providers.anthropic]
 id = "Anthropic"
 url = "https://api.anthropic.com/v1"
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 context_window = 200000
 max_output_tokens = 8192
 ```

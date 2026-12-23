@@ -4,6 +4,11 @@ import type { DesktopOutput } from "../host-protocol.ts";
 import { validateRequest } from "./policy.ts";
 import { RecentLines } from "../../../packages/protocol/src/crash-log.ts";
 
+/// Why the backend stopped, for the person: its own last words, or that it stopped and where to look.
+export function stoppedWords(said: string, how: number | string | null): string {
+  const why = said.match(/(?:^|[\s\S]*\n)Demesne desktop: ([\s\S]*\S)/)?.[1];
+  return why ? (/[.!?]$/.test(why) ? why : `${why}.`) : `The part of Demesne that runs your chats stopped (${how ?? "no reason given"}). desktop.log in Demesne’s logs folder says more.`;
+}
 /** The daemon remains independent; this process owns only the existing UI host. */
 type HostChild = ChildProcessWithoutNullStreams & EventEmitter;
 export class Backend {
@@ -24,7 +29,7 @@ export class Backend {
     if (this.child) return;
     const child = spawn(this.options.executable, this.options.args, { env: this.options.env, stdio: "pipe", windowsHide: true }) as HostChild;
     this.child = child;
-    let buffer = Buffer.alloc(0);
+    let buffer = Buffer.alloc(0), said = "";
     const recent = new RecentLines(40);
     const fail = (message: string) => {
       if (this.child !== child) return;
@@ -36,12 +41,25 @@ export class Backend {
       if (!this.closing) this.options.emit("demesne:desktop-error", { message });
     };
     child.on("error", (error: Error) => fail(`Desktop backend could not start: ${error.message}`));
+    // When it stopped by itself it said why on the way out: that is what the window shows.
+    // The words can arrive just after "exit", so it waits for the pipe, though never for long.
+    // A stop that wasn't a quit also goes in the crash log, with its last lines.
     child.on("exit", (code: number | null, signal: string | null) => {
-      if (this.child === child && !this.closing && code !== 0) this.options.crashed?.(`backend exited (${code ?? signal})`, recent.text());
-      fail(`Desktop backend exited (${code ?? signal})`);
+      this.options.log(`Desktop backend exited (${code ?? signal})`);
+      const crashed = this.child === child && !this.closing && code !== 0;
+      let done = false;
+      const stopped = () => {
+        if (done) return;
+        done = true;
+        if (crashed) this.options.crashed?.(`backend exited (${code ?? signal})`, recent.text());
+        fail(stoppedWords(said, code ?? signal));
+      };
+      if (this.closing || child.stderr.readableEnded) { stopped(); return; }
+      const wait = setTimeout(stopped, 250);
+      child.stderr.once("end", () => { clearTimeout(wait); stopped(); });
     });
     child.stdin.on("error", error => fail(`Desktop backend disconnected: ${error.message}`));
-    child.stderr.on("data", bytes => { recent.add(String(bytes)); this.options.log(String(bytes)); });
+    child.stderr.on("data", bytes => { said = (said + String(bytes)).slice(-4096); recent.add(String(bytes)); this.options.log(String(bytes)); });
     child.stdout.on("data", (bytes: Buffer) => {
       buffer = Buffer.concat([buffer, bytes]);
       try {

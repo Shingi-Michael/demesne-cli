@@ -108,6 +108,16 @@ export function forgetMemory(path: string | null, scope: MemoryScope, words: str
   return { forgotten: true, text: gone!.text, left: lines.map((line) => line.text) };
 }
 
+/// Changes the words of one line (Settings › Memory), keeping where it came from and its day.
+export function editMemory(path: string | null, scope: MemoryScope, from: string, to: string): { edited: boolean; text?: string } {
+  const text = to.replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "").replace(/[()]/g, "").slice(0, MEMORY_LINE_MAX);
+  const lines = readMemory(path), at = lines.findIndex((line) => key(line.text) === key(from));
+  if (!path || at < 0 || !text) return { edited: false };
+  lines[at] = { ...lines[at]!, text };
+  writeFileSync(path, withLines(readFileSync(path, "utf8"), lines, scope), "utf8");
+  return { edited: true, text };
+}
+
 /// What a chat is told about you and the project when it starts, or null when
 /// nothing is remembered yet. Newest lines win when it is over its size.
 export function memoryBlock(workspaceRoot: string | undefined, home = homedir()): string | null {

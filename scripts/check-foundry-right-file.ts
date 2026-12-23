@@ -48,7 +48,7 @@ try {
   const errors: string[] = [];
   app.on("pageerror", (error) => errors.push(error.message));
   await app.locator("#composer-model").waitFor();
-  const editor = app.locator("textarea");
+  const editor = app.locator("#composer textarea");
   const ready = () => app.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await app.waitForTimeout(200);
   const chips = app.locator("#conversation .fd-chip");
@@ -68,7 +68,7 @@ try {
     const item = app.locator(`#page [data-fd="${idOf(key)}:1"]`);
     await step(60, async () => (await item.getAttribute("class").catch(() => ""))!.includes("fd-open"));
   };
-  const said = () => app.locator(".fd-said").textContent().then((text) => text ?? "");
+  const said = () => app.locator("#foundry-line .fl-say").textContent().then((text) => text ?? "");
   const save = async (name: string) => {
     await app.getByRole("button", { name: "Save copy" }).click();
     await step(65, async () => (await said()).includes(`Saved ${name} to Downloads`) && existsSync(join(downloads, name)));
@@ -85,7 +85,7 @@ try {
 
   await openIt("deck");
   assert.ok(office(await save("Booking review v1.pptx")), "a deck saves as a PowerPoint file");
-  assert.deepEqual(await app.locator(".fd-said .fd-said-b").allInnerTexts(), ["Show", "Also as PDF", "Also as a web page"]);
+  assert.deepEqual(await app.locator("#foundry-line .fd-said-b").allInnerTexts(), ["Show", "Also as PDF", "Also as a web page"]);
   if (can) assert.equal(python(`from pptx import Presentation\np = Presentation("Booking review v1.pptx")\nprint(len(p.slides), "|", p.slides[0].notes_slide.notes_text_frame.text, "|", p.slides[0].has_notes_slide and not p.slides[1].has_notes_slide)`), "3 | Open with the phone queue. | True");
   await also("PDF", "Booking review v1.pdf");
   assert.equal(readFileSync(join(downloads, "Booking review v1.pdf")).subarray(0, 4).toString(), "%PDF");
@@ -117,7 +117,7 @@ try {
 
   await openIt("doc");
   assert.ok(office(await save("Booking report v1.docx")), "a doc saves as a Word file");
-  assert.deepEqual(await app.locator(".fd-said .fd-said-b").allInnerTexts(), ["Show", "Also as PDF", "Also as a web page"]);
+  assert.deepEqual(await app.locator("#foundry-line .fd-said-b").allInnerTexts(), ["Show", "Also as PDF", "Also as a web page"]);
   if (can) assert.equal(python(`from docx import Document\nd = Document("Booking report v1.docx")\nprint([p.style.name for p in d.paragraphs][:3], len(d.tables), d.tables[0].cell(2, 1).text)`), "['Title', 'Byline', 'Heading 2'] 1 210");
   console.log(`PASS: a doc saves as Word, with real headings and tables${can ? " (read back with python-docx)" : ""}.`);
 

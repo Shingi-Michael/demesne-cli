@@ -13,7 +13,8 @@ import { splitNextPrompt } from "../../../packages/protocol/src/next-prompt.ts";
 import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { clockWords } from "./clock.ts";
+import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -804,7 +805,7 @@ export function nextWords(next: string | null | undefined, now = new Date()) {
   if (!next) return "";
   const at = new Date(next);
   if (Number.isNaN(at.getTime())) return "";
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?([AP])M$/i, (_, half: string) => ` ${half.toLowerCase()}m`);
+  const time = clockWords(at);
   const day = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
   return day <= 0 ? `next ${time}` : day === 1 ? `tomorrow ${time}` : `next ${at.toLocaleDateString([], { weekday: "short" })}`;
 }
@@ -1668,7 +1669,8 @@ function renderBrowserSplit() {
   const working = run && last && last.state === "running" && !ask ? `${verb(last as unknown as ToolEntry)} ${stepTarget(last as unknown as ToolEntry)}`.trim() : null;
   // A page you hand back stops being a new tab: the model carries on where it was.
   if (split.home && !split.held) split.home = false;
-  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took);
+  // Nobody waits once the turn is over: the page is then simply open, with no words and no amber edge.
+  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took && Boolean(run));
   const yours = splitYours();
   aside.classList.toggle("yours", yours && !split.home);
   aside.classList.toggle("done", !run);
@@ -1718,13 +1720,13 @@ function renderSplitReplay(aside: HTMLElement) {
   const want = frames.map((one, index) => `<button type="button" data-replay="${index}" class="${index === at ? "on" : ""}" aria-label="Step ${index + 1}: ${h(one.label)}" title="${h(one.label)}"></button>`).join("");
   if (dots.innerHTML !== want) dots.innerHTML = want;
   const url = aside.querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = frame.url;
+  if (url && document.activeElement !== url) url.value = shownAddress(frame.url);
 }
 function endSplitReplay() {
   if (!splitReplay) return;
   splitReplay = null;
   const url = el("browser-split").querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = split.frame?.url ?? "";
+  if (url && document.activeElement !== url) url.value = shownAddress(split.frame?.url);
   renderBrowserSplit();
 }
 /// "Replay browser" under a finished turn: the pictures the daemon kept of each step that did something.
@@ -1747,8 +1749,8 @@ function placeSplitView() {
   let rect: { x: number; y: number; width: number; height: number } | null = null;
   if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.home && document.visibilityState === "visible") {
     const box = view.getBoundingClientRect();
-    // While the page is yours its amber edge stays in sight around it.
-    const edge = aside.classList.contains("yours") ? 2 : 0;
+    // While the page is yours and the model waits, its amber edge stays in sight around it.
+    const edge = aside.classList.contains("yours") && !aside.classList.contains("done") ? 2 : 0;
     // Anything of ours over the area (a notice, a card) would be under the real page: it steps aside instead.
     const clear = [0.06, 0.5, 0.94].every((kx) => [0.06, 0.5, 0.94].every((ky) => { const top = document.elementFromPoint(box.left + box.width * kx, box.top + box.height * ky); return Boolean(top && view.contains(top)); }));
     if (clear && box.width >= 160 && box.height >= 160) rect = { x: box.left + edge, y: box.top + edge, width: box.width - edge * 2, height: box.height - edge * 2 };
@@ -1771,13 +1773,13 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   url.readOnly = !page;
   url.tabIndex = page ? 0 : -1;
   url.placeholder = split.home ? "Type an address" : "";
-  const shown = split.home ? "" : split.frame?.url ?? "";
-  if (document.activeElement !== url) url.value = shown.replace(/^https?:\/\//, "").replace(/^about:blank$/, "");
+  if (document.activeElement !== url) url.value = split.home ? "" : shownAddress(split.frame?.url);
   url.title = split.frame?.title ?? "";
   const words = aside.querySelector<HTMLElement>(".bs-doing")!;
   const html = doing ? `<i></i><span>${h(doing.words)}</span>` : "";
   if (words.dataset.html !== html) { words.innerHTML = html; words.dataset.html = html; }
   words.className = `bs-doing ${doing?.tone ?? ""}`;
+  words.title = doing?.words ?? "";
   words.hidden = !doing || split.home;
   aside.querySelector<HTMLElement>(".bs-load")!.hidden = !(split.frame?.loading && !split.home);
   // Pointing works on the page itself (the real view in the window), and doesn't take it from the model.
@@ -1799,7 +1801,7 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   if (shield.dataset.html !== shieldHtml) { shield.innerHTML = shieldHtml; shield.dataset.html = shieldHtml; }
   shield.hidden = !guard;
   shield.classList.toggle("off", guard?.on === false);
-  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked} ad${guard.blocked === 1 ? "" : "s"} and trackers kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
+  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked === 1 ? "1 ad or tracker" : `${guard.blocked} ads and trackers`} kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
   shield.setAttribute("aria-label", shield.title);
   const zoom = aside.querySelector<HTMLButtonElement>(".bs-zoom")!, zoomed = split.home ? "" : zoomWords(split.frame?.zoom);
   if (zoom.textContent !== zoomed) zoom.textContent = zoomed;

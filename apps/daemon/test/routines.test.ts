@@ -20,6 +20,44 @@ test("reads when, then what, from one sentence", () => {
   expect(parseRoutine("Every day at 25, nothing")).toHaveProperty("error");
 });
 
+test("reads the when people say: several days, a part of the day, a time without “at”", () => {
+  const said = (text: string) => { const read = parseRoutine(text); return "error" in read ? read.error : `${whenWords(read)} | ${read.prompt}`; };
+  // Days with commas between them are one when, not a task that starts with "Wednesday".
+  expect(said("Every Monday, Wednesday and Friday at 9, list the PRs")).toBe("Mon, Wed, Fri · 9:00 | List the PRs");
+  expect(said("Mon, Wed, Fri 9am: list the PRs")).toBe("Mon, Wed, Fri · 9:00 | List the PRs");
+  expect(said("Monday to Friday at 8, do it")).toBe("Weekdays · 8:00 | Do it");
+  expect(said("Every week on Monday at 9, tidy up")).toBe("Mondays · 9:00 | Tidy up");
+  // The part of the day is not left in the task, and says which half of the day a bare hour is in.
+  expect(said("Every weekday morning, summarize what changed")).toBe("Weekdays · 9:00 | Summarize what changed");
+  expect(said("Every Monday evening at 7, summarize the day")).toBe("Mondays · 19:00 | Summarize the day");
+  expect(said("Every morning at 5, wake the build")).toBe("Every day · 5:00 | Wake the build");
+  expect(said("Every weekday at 6 in the morning, wake the build")).toBe("Weekdays · 6:00 | Wake the build");
+  expect(said("Every night at 11, back up")).toBe("Every day · 23:00 | Back up");
+  expect(said("Every day 17:30, close up")).toBe("Every day · 17:30 | Close up");
+  expect(said("Every day at 05:30, close up")).toBe("Every day · 5:30 | Close up");
+  expect(said("Every weekday at 12am, start over")).toBe("Weekdays · 0:00 | Start over");
+  // When can come last.
+  expect(said("Check the site, every day at 9")).toBe("Every day · 9:00 | Check the site");
+  expect(said("Summarize the week on Fridays at 5")).toBe("Fridays · 17:00 | Summarize the week");
+  expect(said("At 9 list the PRs every Monday")).toBe("Mondays · 9:00 | List the PRs");
+  // The task keeps its own days, times and words.
+  expect(said("Every Monday, morning standup notes")).toBe("Mondays · 9:00 | Morning standup notes");
+  expect(said("At noon, Monday review prep")).toBe("Every day · 12:00 | Monday review prep");
+  expect(said("Every Monday, list what's due at 9")).toBe("Mondays · 9:00 | List what's due at 9");
+  expect(said("Monitor the site every day at 9")).toBe("Every day · 9:00 | Monitor the site");
+  expect(said("Every day at 9 read 5 articles and send them")).toBe("Every day · 9:00 | Read 5 articles and send them");
+});
+
+test("says plainly what a routine can't do, instead of running at another time", () => {
+  const error = (text: string) => { const read = parseRoutine(text); return "error" in read ? read.error : `read as ${read.at}`; };
+  for (const text of ["Every hour, check CI", "every 30 minutes check CI", "Hourly, check CI"]) expect(error(text)).toContain("once a day at most");
+  for (const text of ["Every other Monday at 9, tidy up", "On the 1st of each month, send the invoice", "Monthly, send the invoice"]) expect(error(text)).toContain("repeats every week");
+  expect(error("Weekly, tidy up")).toContain("which day");
+  expect(error("Tomorrow at 9, call them")).toContain("can't run just once");
+  expect(error("Every weekday at 9 and 17:00, check the queue")).toContain("one time of day");
+  expect(error("Every day at 9:75, nothing")).toContain("doesn't exist");
+});
+
 test("says when in a few words", () => {
   expect(whenWords({ days: [1, 2, 3, 4, 5], at: "08:30" })).toBe("Weekdays · 8:30");
   expect(whenWords({ days: [0, 1, 2, 3, 4, 5, 6], at: "09:00" })).toBe("Every day · 9:00");

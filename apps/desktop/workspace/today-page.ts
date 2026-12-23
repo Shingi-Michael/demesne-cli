@@ -6,6 +6,7 @@
 /// A face opens that agent's profile.
 import type { AgentRunsOn, SocialCloseness, SocialMood, SocialPost, SocialProfile, SocialReel, SocialRemembered, SocialsView, SocialStory, SocialWeek } from "@demesne/client";
 import { agentFace, type FaceMood } from "@demesne/brand";
+import { clockWords } from "./clock.ts";
 
 const h = (value: unknown) =>
   String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -90,7 +91,6 @@ const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", g
 export const whoName = (by: string, view?: SocialsView | null) => view?.agents.find((agent) => agent.id === by)?.name ?? NAMES[by] ?? by;
 const isAgent = (by: string) => by !== "you" && by !== "demesne";
 
-const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 /// "Today", "Yesterday" or the weekday and date: a heading for each day.
 export function dayHeading(at: string, now = Date.now()): string {
@@ -154,7 +154,7 @@ function postHtml(post: SocialPost, view: SocialsView, ui: TodayUi): string {
   const day = kind === "morning" ? "Good morning" : kind === "night" ? "Good night" : "";
   const name = `<b>${h(moment ? "You and Demesne" : whoName(post.by, view))}</b>`;
   const nameLink = isAgent(post.by) ? btn("today-profile", name, { agent: post.by }, "td-name-link") : name;
-  const small = `${h(clock(post.at))}${kind === "mail" ? " · answered mail" : ""}${day ? ` · ${day}` : ""}${shared ? " · shared" : ""}`;
+  const small = `${h(clockWords(post.at))}${kind === "mail" ? " · answered mail" : ""}${day ? ` · ${day}` : ""}${shared ? " · shared" : ""}`;
   const head = `<div class="td-head">${faceLink(moment ? "you" : post.by, "post", view, postMood(post))}<div>${nameLink}<small>${small}</small></div></div>`;
   const body = moment ? `<p class="td-text td-moment">Worked on <b>${h(post.text)}</b></p>`
     : milestone ? `<p class="td-text td-big">${h(post.text)}</p>`
@@ -316,7 +316,7 @@ export function weekHtml(week: SocialWeek, view: SocialsView, ui: TodayUi): stri
 
 export function todayPage(view: SocialsView | null, ui: TodayUi, now = Date.now()): string {
   if (view && ui.profile) return `<div class="td-solo">${profileHtml(ui.profile, view, ui)}</div>`;
-  const title = `<header class="td-top"><h2>Today</h2><p>Your day in Demesne, told by the agents you work with.</p></header>`;
+  const title = `<header><h1 class="cp-title">Today</h1><p class="cp-lede">Your day in Demesne, told by the agents you work with.</p></header>`;
   if (!view) return `<div class="td-solo">${title}<p class="td-empty">Loading…</p></div>`;
   const error = ui.error ? `<p class="td-error" role="alert">${h(ui.error)}</p>` : "";
   // The share box stays at the bottom of the page, like the chat composer.
@@ -359,7 +359,7 @@ export function sideHtml(view: SocialsView, ui: TodayUi, now = Date.now()): stri
   const mine = [...forYou(view).entries()].map(([id, item]) => ({ ...item, at: item.post.comments.find((comment) => comment.id === id)?.at ?? item.post.at }))
     .sort((a, b) => (b.at > a.at ? 1 : -1)).slice(0, 4);
   const replies = mine.length ? card("For you", mine.map((item) =>
-    btn("today-jump", `${face(item.by, "comment")}<span><b>${h(whoName(item.by, view))}</b> ${h(item.text.length > 60 ? `${item.text.slice(0, 59)}…` : item.text)}<small>${h(clock(item.at))}</small></span>`, { to: `[data-post="${item.post.id}"]` }, "td-card-reply")).join("")) : "";
+    btn("today-jump", `${face(item.by, "comment")}<span><b>${h(whoName(item.by, view))}</b> ${h(item.text.length > 60 ? `${item.text.slice(0, 59)}…` : item.text)}<small>${h(clockWords(item.at))}</small></span>`, { to: `[data-post="${item.post.id}"]` }, "td-card-reply")).join("")) : "";
   const cards = thisWeek + agents + replies;
   return cards ? `<aside class="td-side" aria-label="Today at a glance">${cards}</aside>` : "";
 }

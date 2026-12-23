@@ -2,6 +2,8 @@
 /// each routine's when and what, as the chat last left it. The Scheduled page
 /// is where they're changed by hand; the card links there.
 
+import { whenInClock } from "./clock.ts";
+
 export const ROUTINE_TOOL = "routine";
 export const ROUTINES_CARD = "routines";
 
@@ -24,7 +26,7 @@ function resultOf(step: RoutineStep): Record<string, unknown> | null {
 /// A step's target: the routine's when and what.
 export function routineTarget(step: RoutineStep): string {
   const result = resultOf(step);
-  if (result && typeof result.when === "string") return `${result.when}, ${String(result.prompt ?? "")}`;
+  if (result && typeof result.when === "string") return `${whenInClock(result.when)}, ${String(result.prompt ?? "")}`;
   return step.input.action === "add" && typeof step.input.text === "string" ? step.input.text : "";
 }
 
@@ -47,9 +49,9 @@ const ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx
 export function routinesCardHTML(routines: readonly ChatRoutine[], open: boolean): string {
   if (!routines.length) return "";
   const one = routines.length === 1 ? routines[0]! : null;
-  const line = one ? `Routine · ${h(one.when)}` : `${routines.length} routines`;
+  const line = one ? `Routine · ${h(whenInClock(one.when))}` : `${routines.length} routines`;
   const sum = routines.some((routine) => !routine.on) ? `<span class="card-right">${routines.every((routine) => !routine.on) ? "paused" : `${routines.filter((routine) => !routine.on).length} paused`}</span>` : "";
-  const rows = routines.map((routine) => `<div class="card-row rt-row${routine.on ? "" : " off"}" title="${h(routine.prompt)}"><span class="card-label">${one ? "" : `<em>${h(routine.when)} · </em>`}${h(routine.prompt)}</span>${routine.on ? "" : '<span class="card-right">paused</span>'}</div>`).join("");
+  const rows = routines.map((routine) => `<div class="card-row rt-row${routine.on ? "" : " off"}" title="${h(routine.prompt)}"><span class="card-label">${one ? "" : `<em>${h(whenInClock(routine.when))} · </em>`}${h(routine.prompt)}</span>${routine.on ? "" : '<span class="card-right">paused</span>'}</div>`).join("");
   const foot = `<div class="card-foot"><span>Runs in a new chat</span><button type="button" class="link" data-action="page-open" data-args='{"page":"scheduled"}'>Scheduled</button></div>`;
   return `<section class="card${open ? " open" : ""}" data-card="${ROUTINES_CARD}"><button type="button" class="card-head" data-action="card-fold" data-args='{"name":"${ROUTINES_CARD}"}' aria-expanded="${open}">${ICON}<span class="card-line">${line}</span><span class="card-sum">${sum}</span></button><div class="card-body">${rows}${foot}</div></section>`;
 }

@@ -164,7 +164,7 @@ try {
   // Up, at the top: it does not move the page, but it is still you using it.
   await act("/admin", [{ type: "mouseWheel", x: 200, y: 300, deltaX: 0, deltaY: 200 }]);
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"), undefined, { timeout: 5000 });
-  assert.match(await split.locator(".bs-doing").innerText(), /Yours · the model waits/);
+  assert.equal(await split.locator(".bs-doing").isVisible(), false, "the turn is over, so nobody waits: no words in the bar");
   await act("/admin", click(56 + 60, 232));
   await until("your click counts once you took the page", () => real("/admin"), (page) => /\(3\)/.test(page?.said ?? ""));
   await split.locator(".bs-url").fill("localhost:" + site.port + "/cart");

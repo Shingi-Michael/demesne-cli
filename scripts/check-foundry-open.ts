@@ -60,7 +60,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   await editor.fill("/foundry an orders board for the counter"); await editor.press("Enter");
@@ -146,26 +146,26 @@ try {
   await step(106, async () => frameAt(2)!.evaluate(() => !!document.querySelector("#making .card")));
   // Save copy: into Downloads, the kit inlined, and a quiet line that says where.
   await open.getByRole("button", { name: "Save copy" }).click();
-  await step(106, async () => /Saved Orders board v2\.html to Downloads/.test((await open.locator(".fd-said").textContent()) ?? ""));
+  await step(106, async () => /Saved Orders board v2\.html to Downloads/.test((await page!.locator("#foundry-line .fl-say").textContent()) ?? ""));
   const file = join(downloads, "Orders board v2.html");
   assert.ok(existsSync(file), "the file is in Downloads");
   const written = readFileSync(file, "utf8");
   assert.ok(!written.includes(`href="foundry://kit/base.css"`) && written.includes("#dfe8f5"), `the copy stands on its own: ${written.slice(0, 400)}`);
   // The line offers Show, then the page's other format (piece 6 of pass 274: a picture).
-  assert.deepEqual(await open.locator(".fd-said .fd-said-b").allTextContents(), ["Show", "Also as a picture"]);
+  assert.deepEqual(await page!.locator("#foundry-line .fd-said-b").allTextContents(), ["Show", "Also as a picture"]);
   assert.ok(await frameAt(2)!.evaluate(() => !!document.querySelector("#making .card")), "saving leaves the page as you had it (no reload)");
   await page.screenshot({ path: join(output, "foundry-open-saved.png") });
 
-  // Esc closes it: back to the long page as it was, nothing to press.
+  // Esc goes back where you came from (pass 298 A): the chat whose link opened it.
   await page.mouse.click(720, 60);
   await page.keyboard.press("Escape");
-  await step(117, async () => await page!.locator("#page .fd-open").count() === 0);
-  assert.equal(await page.locator("#page").locator("button:not(.fd-link):not(.fn-plus):not(.fg-back):not(.fg-pin):visible, form:visible, input:visible").count(), 0, "look-only again");
-  // The name opens it again, here.
-  await old.locator(".fd-ln b .fd-link").click();
+  await step(117, async () => await page!.locator("#page").isHidden() && await chips.last().isVisible());
+  // From its link again, another version opens by its name, here.
+  await chips.last().click();
+  await at(1).getByRole("button", { name: "v1 · First take" }).click();
   await step(121, async () => (await old.getAttribute("class"))!.includes("fd-open"));
   assert.deepEqual(errors, []);
-  console.log("PASS: the mockup you open grows on the long page with ‹ vN ›, code, save a copy and close; the rest stays look-only.");
+  console.log("PASS: the mockup you open grows on the long page with its versions, code, save a copy and the way back to the chat; the rest stays look-only.");
 
   // Errors come back: a mockup that throws while you use it says so under it, and Send puts it in the chat.
   await page.keyboard.press("Escape");

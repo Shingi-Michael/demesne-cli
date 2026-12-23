@@ -460,7 +460,7 @@ export class DemesneStore {
     if (!turnId) return "";
     const row = this.database.query("SELECT content FROM turns WHERE id = ?").get(turnId) as { content: string } | null;
     // What the app folded under the message (pasted text, the marked parts of a mockup) is not what the person said.
-    const said = row?.content.replace(/(^|\n)```(?:paste|parts)\n[\s\S]*$/, "") ?? "";
+    const said = row?.content.replace(/(^|\n)`{3,}(?:paste|parts)\n[\s\S]*$/, "") ?? "";
     const text = (said.trim() ? said : row?.content ?? "").replace(/\s+/g, " ").trim();
     return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
   }
@@ -506,7 +506,7 @@ export class DemesneStore {
       .all(`%(id ${id.replace(/[\\%_]/g, (char) => `\\${char}`)}, v%`) as { content: string }[];
     const liked: string[] = [];
     for (const row of rows) {
-      const said = row.content.replace(/(^|\n)```parts\n[\s\S]*$/, "");
+      const said = row.content.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "");
       for (const line of said.split("\n")) {
         const keep = /^♥ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
         if (!keep) continue;
@@ -619,7 +619,7 @@ export class DemesneStore {
       for (const part of row.content.split(/(?=^On “[^\n]*”:$)/m)) {
         const from = /\(id ([\w-]+), v\d+\)/.exec(part)?.[1], on = /^On “([^\n]*)”:$/m.exec(part)?.[1];
         if (!from || !on || !others.has(from)) continue;
-        for (const line of part.replace(/(^|\n)```parts\n[\s\S]*$/, "").split("\n")) {
+        for (const line of part.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "").split("\n")) {
           const note = /^\d+ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
           if (note && !found.some((one) => one.on === on && one.note === note)) found.push({ on: on.slice(0, 120), note });
           if (found.length >= limit) return found;

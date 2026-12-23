@@ -31,8 +31,10 @@ export interface NoteDraft { key: string; part: NotePart; name: string; text: st
 /// Where sent notes went: the chat's name, and whether they wait behind a turn still running there.
 export interface NotesSentTo { session: string; chat: string; queued: boolean }
 /// Notes by mockup version ("id:version"): waiting to be sent, being worked on (and where), and a quiet word when sending failed.
-/// `changed` is told whenever the waiting notes change, so they are kept outside the window.
-export interface NoteStore { waiting: Map<string, FoundryNote[]>; working: Map<string, number>; to: Map<string, NotesSentTo>; said: Map<string, string>; draft: NoteDraft | null; changed?: () => void }
+/// `changed` is told whenever the waiting notes change, so they are kept outside the window; `painted` when what is said
+/// about them may have: an opened mockup says it in the line at its foot (foundry-line.ts), not under it. `refused`: a
+/// dropped file the opened one couldn't take, and why.
+export interface NoteStore { waiting: Map<string, FoundryNote[]>; working: Map<string, number>; to: Map<string, NotesSentTo>; said: Map<string, string>; draft: NoteDraft | null; changed?: () => void; painted?: () => void; refused?: (why: string) => void }
 export const newNoteStore = (): NoteStore => ({ waiting: new Map(), working: new Map(), to: new Map(), said: new Map(), draft: null });
 
 const h = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -86,13 +88,16 @@ const percent = (n: number) => `${Math.round(Math.min(1, Math.max(0, n)) * 100)}
 /// under them is for the model: which mockup, and each pin's part, place on the
 /// part and markup, so it changes those parts, keeps the liked ones, and
 /// leaves everything else alone.
-export function notesMessage(mockup: { id: string; title: string; version: number }, notes: readonly FoundryNote[], pictured: readonly number[] = []): string {
+/// `also` (pass 298 A): what the person wrote for the whole design in the same send, and what the model should know with it.
+export function notesMessage(mockup: { id: string; title: string; version: number }, notes: readonly FoundryNote[], pictured: readonly number[] = [], also?: { said: string; does: string; detail: string }): string {
   if (!notes.length) return "";
   let changes = 0;
   const marks = notes.map((note) => note.keep ? KEEP_MARK : String(++changes));
   const said = notes.map((note, index) => `${marks[index]} · ${where(note)}: ${note.text}`).join("\n");
   const kept = notes.length - changes, many = changes > 1;
-  const asked = changes
+  const asked = also
+    ? `${also.does}${changes ? ` Change ${many ? "the parts with numbered notes, each" : "the part with the numbered note,"} as its note says.` : ""}${kept ? ` The ${KEEP_MARK} ${kept > 1 ? "notes are" : "note is"} what the person likes: keep ${kept > 1 ? "those" : "that"} exactly as ${kept > 1 ? "they are" : "it is"}.` : ""}`
+    : changes
     ? `Change only ${many ? "the parts with numbered notes, each" : "the part with the numbered note,"} as its note says${kept ? `; the ${KEEP_MARK} ${kept > 1 ? "notes are" : "note is"} what the person likes, so keep ${kept > 1 ? "those" : "that"} exactly as ${kept > 1 ? "they are" : "it is"}` : ""}, and leave everything else exactly as it is: foundry_read it, then one foundry_edit.`
     : `Nothing to change: the person marked what they like. Keep ${kept > 1 ? "these" : "this"} as ${kept > 1 ? "they are" : "it is"} in every later version, make no new version now, and say so in one line.`;
   // Pass 245 A: what they like is taste that carries over to later mockups of the project.
@@ -108,7 +113,7 @@ export function notesMessage(mockup: { id: string; title: string; version: numbe
         : note.around && pictured.includes(index) ? `\n   in its picture the pin is ${Math.round(note.around.x)}% across and ${Math.round(note.around.y)}% down` : "";
       return `${marks[index]}. ${note.keep ? "keep" : "change"}, ${where(note)}: ${note.text}\n   selector \`${note.part.selector}\`${spot}${around}${note.part.html ? `\n   ${note.part.html}` : ""}`;
     })].join("\n");
-  return `On “${mockup.title}”:\n${said}\n\n${fenced(detail, "parts")}`;
+  return `${also?.said ? `${also.said}\n\n` : ""}On “${mockup.title}”:\n${said}\n\n${fenced(also?.detail ? `${detail}\n${also.detail}` : detail, "parts")}`;
 }
 
 /// The file a note's picture goes to the chat as: the place around pin N as
@@ -155,15 +160,16 @@ export const DROPPED_SAYS = "Use this picture here";
 const HEART = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 10.2 1.9 6.3a2.3 2.3 0 0 1 3.3-3.2L6 3.9l.8-.8a2.3 2.3 0 0 1 3.3 3.2z"/></svg>';
 
 /// The quiet line under a mockup: what waits (changes and keeps) and the key
-/// that sends it, or that notes are being worked on. Empty when there is nothing to say.
-export function notesLine(waiting: number, working: number, said = "", kept = 0, to?: NotesSentTo): string {
+/// that sends it, or that notes are being worked on (0: only words you sent are). Empty when there is nothing to say.
+export function notesLine(waiting: number, working: number | undefined, said = "", kept = 0, to?: NotesSentTo): string {
   const changes = waiting - kept;
   const what = [changes > 0 ? `${changes} to change` : "", kept > 0 ? `${kept} to keep` : ""].filter(Boolean).join(", ");
   const send = waiting ? `<button type="button" class="fd-notes-send" data-notes-send>${what} · send <kbd>${SEND_KEY}</kbd></button>` : "";
   // Where they went, and whether they wait in line behind a turn that is running there.
-  if (working && to?.queued) return `<i class="fd-notes-work" aria-hidden="true"></i><span>${count(working)} in line in “${h(cut(to.chat, 40))}”, behind the turn running there</span>${send}`;
-  if (working) return `<i class="fd-notes-work" aria-hidden="true"></i><span>Working on ${count(working)}${to ? ` in “${h(cut(to.chat, 40))}”` : ""}…</span>${send}`;
-  return send || (said ? `<span class="fd-quiet">${h(said)}</span>` : "");
+  const sent = working ? count(working) : "Your change";
+  if (working !== undefined && to?.queued) return `<i class="fd-notes-work" aria-hidden="true"></i><span>${sent} in line in “${h(cut(to.chat, 40))}”, behind the turn running there</span>${send}`;
+  if (working !== undefined) return `<i class="fd-notes-work" aria-hidden="true"></i><span>Working on ${working ? sent : "your change"}${to ? ` in “${h(cut(to.chat, 40))}”` : ""}…</span>${send}`;
+  return `${said ? `<span class="fd-quiet">${h(said)}</span>` : ""}${send}`;
 }
 
 const text = (value: unknown, most: number) => typeof value === "string" ? value.slice(0, most) : "";
@@ -249,7 +255,9 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
     hidePlus();
     rest = { stage, timer: window.setTimeout(() => {
       const point = seen.get(stage)?.point, section = sectionOf(stage), at = point && placePoint(stage, point);
-      if (open || !section || !at || !stage.isConnected) return;
+      // A place the frame told just before the pointer left it is no longer under the pointer. (The frame itself
+      // never counts as hovered here: its own process has the pointer. What is around it does.)
+      if (open || !section || !at || !stage.isConnected || !stage.matches(":hover")) return;
       const plus = layerOf(section).querySelector<HTMLElement>(".fn-plus")!;
       put(plus, { left: at.left + 12, top: at.top - 26 });
       plus.hidden = false;
@@ -309,8 +317,9 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
   }
   function paintSection(section: HTMLElement) {
     const key = keyOf(section), line = section.querySelector<HTMLElement>(":scope > .fd-notes"), waiting = store.waiting.get(key) ?? [];
-    if (line) { const html = notesLine(waiting.length, store.working.get(key) ?? 0, store.said.get(key), waiting.filter((note) => note.keep).length, store.to.get(key)); if (line.innerHTML !== html) line.innerHTML = html; line.hidden = !html; }
+    if (line) { const html = notesLine(waiting.length, store.working.get(key), store.said.get(key), waiting.filter((note) => note.keep).length, store.to.get(key)); if (line.innerHTML !== html) line.innerHTML = html; line.hidden = !html; }
     placePins(section);
+    if (section.matches(".fd-open")) store.painted?.();
   }
 
   const keeps = (form: HTMLFormElement, flip: boolean | null) => flip ?? likes(form.querySelector("input")!.value);
@@ -412,11 +421,11 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
   const heard = (event: MessageEvent) => {
     const data = event.data as Record<string, unknown> | null;
     if (!data || typeof data !== "object" || data.demesne !== "note") return;
-    // Esc or the send key pressed with the keyboard in a mockup that had no use for it: as if pressed on the page around it.
+    // Esc, the send key or a letter pressed with the keyboard in a mockup that had no use for it: as if pressed on the page around it.
     if (data.state === "key") {
       const frame = [...root.querySelectorAll("iframe")].find((item) => item.contentWindow === event.source);
       if (data.key === "Escape" && open) closeBox();
-      else if (frame && (data.key === "Escape" || data.key === "Enter")) frame.parentElement!.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, ctrlKey: data.key === "Enter", bubbles: true, cancelable: true }));
+      else if (frame && !open && typeof data.key === "string" && (data.key === "Escape" || data.key === "Enter" || /^\S$/u.test(data.key))) frame.parentElement!.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, ctrlKey: data.key === "Enter", bubbles: true, cancelable: true }));
       return;
     }
     const stage = stageFor(event.source), section = stage && sectionOf(stage);
@@ -435,7 +444,13 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
     if (data.state === "drop") {
       // Step 6: a picture dropped on the mockup is a pin there that carries it.
       const key = keyOf(section);
-      if (typeof data.refused === "string") { store.said.set(key, cut(data.refused, 120)); paintSection(section); return; }
+      if (typeof data.refused === "string") {
+        const why = cut(data.refused, 120);
+        // Under the opened one the line says it for a moment; under any other it stays until its next note.
+        if (section.matches(".fd-open") && store.refused) store.refused(why);
+        else { store.said.set(key, why); paintSection(section); }
+        return;
+      }
       const part = readPart(data.part), point = pointOf(data.point), dropped = typeof data.data === "string" && /^data:image\/[\w.+-]+;base64,/.test(data.data) ? data.data : null;
       if (!part || !point || !dropped || !fit) return;
       const before = seen.get(stage);
@@ -502,7 +517,8 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
       else if (event.key === "Tab" && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); open.flip = !keeps(open.form, open.flip); showKind(); }
       return;
     }
-    if (!sendKey || open) return;
+    // The line at an opened mockup's foot sends by itself (foundry-line.ts).
+    if (!sendKey || open || (event.target instanceof Element && event.target.closest("#foundry-line"))) return;
     // The send key with no note open: the mockup under the pointer, or the only one with notes waiting.
     const waiting = sections().filter((section) => store.waiting.get(keyOf(section))?.length);
     const section = waiting.find((item) => item.matches(":hover")) ?? (waiting.length === 1 ? waiting[0] : undefined);
@@ -523,6 +539,8 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
       try { frame.contentWindow?.postMessage({ demesne: "note", action: "away" }, "*"); } catch { /* the frame is gone */ }
     }
   };
+  /// Out of the window from the + itself: nothing else on the page hears the pointer go.
+  const gone = () => { if (rest && !rest.stage.matches(":hover")) hidePlus(); };
   let settle = 0;
   const replace = () => { sections().forEach(placePins); placeOpen(); };
   // The page moves under its frames (the sidebar folds, the window resizes): place the pins now, and again once the frames have settled.
@@ -535,6 +553,7 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
   root.addEventListener("input", input);
   document.addEventListener("keydown", typed, true);
   document.addEventListener("pointerover", elsewhere, true);
+  document.documentElement.addEventListener("pointerleave", gone);
   resized.observe(root);
   sections().forEach(paintSection);
   /// A note being typed survives the redraw: it is put by, and comes back when its mockup says where its pin is.
@@ -557,6 +576,7 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
       root.removeEventListener("input", input);
       document.removeEventListener("keydown", typed, true);
       document.removeEventListener("pointerover", elsewhere, true);
+      document.documentElement.removeEventListener("pointerleave", gone);
       resized.disconnect(); clearTimeout(settle);
     },
     paint() { sections().forEach((section) => { stagesOf(section).forEach(watch); paintSection(section); }); },

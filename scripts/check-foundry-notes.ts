@@ -76,7 +76,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   await page.waitForFunction(() => { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; });
   await page.waitForTimeout(200);
   await editor.fill("/foundry the plans page"); await editor.press("Enter");
@@ -88,7 +88,7 @@ try {
   const item = (version: number) => page!.locator(`#page [data-fd="${mockup.id}:${version}"]`);
   /// The frame of a version on the Foundry page (never a preview of it elsewhere in the window).
   const frame = async (version: number): Promise<Frame | null> => (await (await item(version).locator("iframe.fd-frame").first().elementHandle({ timeout: 5000 }).catch(() => null))?.contentFrame()) ?? null;
-  const stage = item(1).locator(".fd-stage"), line = item(1).locator(".fd-notes"), plus = item(1).locator(".fn-plus"), box = item(1).locator(".fn-box"), pins = item(1).locator(".fn-pin[data-n]");
+  const stage = item(1).locator(".fd-stage"), line = page.locator("#foundry-line"), says = line.locator(".fl-say"), notes = line.locator(".fl-notes"), plus = item(1).locator(".fn-plus"), box = item(1).locator(".fn-box"), pins = item(1).locator(".fn-pin[data-n]");
   await stage.waitFor();
   await step(80, async () => !!(await frame(1)) && await (await frame(1))!.evaluate(() => !!(window as { __demesneNote?: boolean }).__demesneNote).catch(() => false));
 
@@ -96,7 +96,7 @@ try {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(400);
   assert.equal(await page.locator("#page").locator("button:not(.fd-link):not(.fd-bar-back):not(.fd-ver-pill):not(.fd-chat-go):not(.fd-bar-exit):not(.fd-util):not(.fg-back):not(.fg-pin):visible, form:visible, input:visible").count(), 0, "nothing to press on Foundry at rest");
-  assert.equal(await line.isHidden(), true, "no notes line at rest");
+  assert.deepEqual([await notes.isVisible(), await line.locator("textarea").getAttribute("placeholder")], [false, "Change Plans page…"], "at rest the line only offers a change");
   assert.equal(await page.locator("#page .fn-layer").count(), 0, "nothing is added to the page at rest");
   assert.doesNotMatch(await stage.evaluate((el) => getComputedStyle(el).boxShadow), /242, 182, 200|228, 138, 166/, "no pink frame around the mockup");
 
@@ -125,7 +125,7 @@ try {
   await item(1).screenshot({ path: join(output, "foundry-pin-box.png") });
   await page.keyboard.press("Enter");
   await step(116, async () => await pins.count() === 1 && await box.count() === 0 && (await pins.first().textContent()) === "1");
-  await step(117, async () => /^1 to change · send (⌘↵|Ctrl ↵)$/.test((await line.textContent()) ?? ""));
+  await step(117, async () => (await notes.textContent()) === "1 note");
 
   // A keep: read from the words, with a heart on its pin.
   const tag = await spot(".tag", 0.7, 0.5);
@@ -135,7 +135,7 @@ try {
   await step(123, async () => (await box.locator(".fn-kind").textContent()) === "Keep");
   await page.keyboard.press("Enter");
   await step(125, async () => await pins.count() === 2 && await item(1).locator(".fn-pin.fn-keep svg").count() === 1);
-  await step(126, async () => /^1 to change, 1 to keep · send/.test((await line.textContent()) ?? ""));
+  await step(126, async () => (await notes.textContent()) === "2 notes" && /Yearly 2 months free: Say save €40 instead\n“Most chosen”: Keep this tag/.test((await notes.getAttribute("title")) ?? ""));
 
   // A control in the mockup still works when clicked, and no note opens.
   const choose = await spot(".choose", 0.6, 0.5);
@@ -186,7 +186,7 @@ try {
   await step(152, async () => await page!.locator("#page").isHidden());
   await chips.first().click();
   await stage.waitFor();
-  await step(155, async () => /^1 to change, 1 to keep/.test((await line.textContent()) ?? "") && await pins.count() === 2);
+  await step(155, async () => (await notes.textContent()) === "2 notes" && await pins.count() === 2);
   await step(164, async () => !!(await frame(1)) && await (await frame(1))!.evaluate(() => !!document.querySelector(".sw i")).catch(() => false));
   // Pass 277 B: the sidebar folds again as the mockup opens; the pins follow once the page settles.
   await page.waitForTimeout(800);
@@ -197,16 +197,15 @@ try {
   await item(1).hover({ position: { x: 4, y: 4 } });
   await page.keyboard.press("Control+Enter");
   await step(162, async () => asked.length === 1, 15000);
-  // The line says where they went.
-  const chatTitle = (await f.client.getSessionState(mockup.sessionId!)).session.title;
-  await step(163, async () => (await line.textContent()) === `Working on 2 notes in “${chatTitle}”…` && await pins.count() === 0);
+  // The line says the next version is being drawn, and from what.
+  await step(163, async () => (await says.textContent()) === "Drawing v2 2 notes" && await line.evaluate((el) => el.classList.contains("lit")) && await pins.count() === 0);
   // A note written while the first two are with the model waits, and moves to the version they make.
   const office = await spot(".plan:last-child h4");
   await page.mouse.click(office.x, office.y);
   await step(177, async () => await box.locator("input").isVisible());
   await page.keyboard.type("Shorter name");
   await page.keyboard.press("Enter");
-  await step(170, async () => /^Working on 2 notes in “.+”…1 to change/.test((await line.textContent()) ?? "") && await pins.count() === 1);
+  await step(170, async () => (await notes.textContent()) === "1 note" && await notes.isVisible() && await pins.count() === 1);
   await page.mouse.move(5, 5);
   letGo();
   assert.match(asked[0]!.text, /On “Plans page”:\n1 · Yearly 2 months free: Say save €40 instead\n♥ · “Most chosen”: Keep this tag, it reads warm\n\n```parts\n/, "the message leads with what the person said, a keep with a heart");
@@ -219,7 +218,7 @@ try {
   await step(181, async () => !!(await frame(2)) && await (await frame(2))!.evaluate(() => document.querySelector(".sw i")?.textContent === "save €40").catch(() => false));
   assert.deepEqual(liked, ["“Most chosen”: Keep this tag, it reads warm"], "a later read of the mockup hands back what was liked");
   assert.equal(await item(1).locator(".fd-notes").count(), 0, "notes are for the newest version");
-  await step(184, async () => /^1 to change/.test((await item(2).locator(".fd-notes").textContent()) ?? "") && await item(2).locator(".fn-pin[data-n]").count() === 1);
+  await step(184, async () => (await notes.textContent()) === "1 note" && await notes.isVisible() && await item(2).locator(".fn-pin[data-n]").count() === 1);
   await step(185, async () => { const at = await item(2).boundingBox(); return !!at && at.y < 400 && at.y > -50; });
   await item(2).screenshot({ path: join(output, "foundry-pin-back.png") });
   // In the chat the message is the notes, with the model's detail folded away.
@@ -245,13 +244,13 @@ try {
   await page.locator("#mention-chips").screenshot({ path: join(output, "foundry-pin-chip.png") });
   // The chip opens Foundry at the mockup, where the note is back on its pin.
   await chip.click();
-  await step(236, async () => /^1 to change/.test((await item(2).locator(".fd-notes").textContent()) ?? "") && await item(2).locator(".fn-pin[data-n]").count() === 1, 20000);
+  await step(236, async () => (await notes.textContent()) === "1 note" && await notes.isVisible() && await item(2).locator(".fn-pin[data-n]").count() === 1, 20000);
   // Pass 277 B: an opened mockup folds the sidebar; unfold it to reach a chat.
   await page.evaluate(() => { if (document.getElementById("desktop-shell")?.classList.contains("sidebar-collapsed")) document.getElementById("desktop-toggle-sidebar")?.click(); });
   await page.locator("#sidebar-chats [data-action=select-session], #sidebar-sessions .sidebar-session").first().click();
   await step(238, async () => await page!.locator("#page").isHidden());
-  await page.locator("textarea").fill("apply my comment please");
-  await page.locator("textarea").press("Enter");
+  await page.locator("#composer textarea").fill("apply my comment please");
+  await page.locator("#composer textarea").press("Enter");
   await step(241, async () => asked.length === 2, 15000);
   assert.ok(asked[1]!.text.startsWith(`apply my comment please\n\nOn “Plans page”:\n1 · Office heading: Shorter name\n\n${"`".repeat(3)}parts\nNotes pinned on the Foundry mockup "Plans page" (id ${mockup.id}, v2)`), `the waiting note goes after your words: ${asked[1]!.text.slice(0, 300)}`);
   await step(243, async () => (await chip.count()) === 0, 5000);
@@ -289,8 +288,8 @@ try {
   await step(220, async () => asked.length === 3, 15000);
   assert.match(asked[2]!.text, /On “Plans page, two ways”:\n1 · Daily heading in B · Monthly first: Bigger price\n\n```parts\nNotes pinned on the Foundry mockup "Plans page, two ways"/, "the note says which option");
   assert.equal(asked[2]!.pictures, 1);
-  // The model answered in words: the line under the mockup says so instead of working on.
-  await step(224, async () => /^No new version came back\. The chat has the answer\.$/.test((await both.locator(".fd-notes").textContent()) ?? ""), 20000);
+  // The model answered in words: the line at the mockup's foot says them instead of working on.
+  await step(224, async () => /^Which one do you want\?Open chat/.test((await says.textContent()) ?? ""), 20000);
   assert.deepEqual(errors, []);
   console.log("PASS: on a mockup with options the note says which option; an answer in words is said under the mockup.");
 } finally {

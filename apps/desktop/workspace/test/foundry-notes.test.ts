@@ -73,15 +73,20 @@ describe("notes on a mockup (pass 233 A, pinned where you point in pass 242 A)",
   });
 
   test("the line under a mockup says what waits and how to send it, or that notes are being worked on", () => {
-    expect(notesLine(0, 0)).toBe("");
-    expect(notesLine(1, 0)).toMatch(/^<button type="button" class="fd-notes-send" data-notes-send>1 to change · send <kbd>(⌘↵|Ctrl ↵)<\/kbd><\/button>$/);
-    expect(notesLine(3, 0, "", 1)).toContain("2 to change, 1 to keep · send");
-    expect(notesLine(2, 0, "", 2)).toContain(">2 to keep · send");
+    const none = undefined;
+    expect(notesLine(0, none)).toBe("");
+    expect(notesLine(1, none)).toMatch(/^<button type="button" class="fd-notes-send" data-notes-send>1 to change · send <kbd>(⌘↵|Ctrl ↵)<\/kbd><\/button>$/);
+    expect(notesLine(3, none, "", 1)).toContain("2 to change, 1 to keep · send");
+    expect(notesLine(2, none, "", 2)).toContain(">2 to keep · send");
     expect(notesLine(0, 2)).toBe('<i class="fd-notes-work" aria-hidden="true"></i><span>Working on 2 notes…</span>');
     // More notes written while the first ones are with the model.
     expect(notesLine(1, 2)).toContain("Working on 2 notes…</span><button");
-    expect(notesLine(0, 0, "No new version came back. <b>")).toBe('<span class="fd-quiet">No new version came back. &lt;b&gt;</span>');
-    expect(notesLine(2, 0, "Not sent")).not.toContain("Not sent");
+    expect(notesLine(0, none, "No new version came back. <b>")).toBe('<span class="fd-quiet">No new version came back. &lt;b&gt;</span>');
+    // Notes that didn't go say why, and can be sent again.
+    expect(notesLine(2, none, "Not sent: the chat is gone")).toMatch(/^<span class="fd-quiet">Not sent: the chat is gone<\/span><button.*2 to change · send/);
+    // Words sent from the line at a mockup's foot, with no notes among them.
+    expect(notesLine(0, 0, "", 0, { session: "s1", chat: "Plans", queued: false })).toContain("<span>Working on your change in “Plans”…</span>");
+    expect(notesLine(0, 0, "", 0, { session: "s1", chat: "Plans", queued: true })).toContain("<span>Your change in line in “Plans”, behind the turn running there</span>");
     // Where they went, and whether they wait behind a turn running there.
     expect(notesLine(0, 2, "", 0, { session: "s1", chat: "Plans <page>", queued: false })).toContain("<span>Working on 2 notes in “Plans &lt;page&gt;”…</span>");
     expect(notesLine(0, 1, "", 0, { session: "s1", chat: "Plans", queued: true })).toContain("<span>1 note in line in “Plans”, behind the turn running there</span>");

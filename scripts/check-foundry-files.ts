@@ -37,7 +37,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   await editor.fill("/foundry an orders page"); await editor.press("Enter");
@@ -68,7 +68,7 @@ try {
   await step(68, async () => (await f.client.foundryList()).artifacts.some((one) => one.title === "Orders 2"));
   const made = (await f.client.foundryList()).artifacts.find((one) => one.title === "Orders 2")!;
   const opened = page.locator(`#page [data-fd="${made.id}:1"]`);
-  await step(71, async () => /Started “Orders 2” from v1/.test((await opened.locator(".fd-said").textContent().catch(() => "")) ?? ""));
+  await step(71, async () => /Started “Orders 2” from v1/.test((await page!.locator("#foundry-line .fl-say").textContent().catch(() => "")) ?? ""));
   const second = () => page!.frames().find((found) => found.url().startsWith(`foundry://artifact/${made.id}?v=1`) && found.url().includes("stack=1")) as Frame | undefined;
   await step(73, async () => !!second() && await second()!.evaluate(() => document.querySelectorAll("#list li").length === 2).catch(() => false));
   assert.deepEqual((await f.client.foundryGet(made.id)).basedOn, { id, version: 1 });

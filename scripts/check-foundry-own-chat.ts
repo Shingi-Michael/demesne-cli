@@ -52,7 +52,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea"), chips = page.locator("#conversation .fd-chip");
+  const editor = page.locator("#composer textarea"), chips = page.locator("#conversation .fd-chip");
   const host = () => page.evaluate(() => (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host ?? {});
   const idle = () => step(58, async () => { const now = await host(); return !!now.session && !now.busy; });
   const ask = async (text: string) => { await editor.fill(text); await editor.press("Enter"); };
@@ -82,7 +82,7 @@ try {
   const item = (id: string, version: number) => page.locator(`#page [data-fd="${id}:${version}"]`);
   const frameOf = async (id: string, version: number): Promise<Frame> => (await (await item(id, version).locator("iframe.fd-frame").first().elementHandle())!.contentFrame())!;
   await step(86, async () => (await item(orders.id, 2).getAttribute("class"))!.includes("fd-open"));
-  assert.match((await item(orders.id, 2).locator(".fd-chat-go").textContent())!, /Reply in chat/, "a version you saved yourself still has its chat");
+  assert.match((await item(orders.id, 2).locator(".fd-chat-go").textContent())!, /Open chat/, "a version you saved yourself still has its chat");
   await step(88, async () => (await frameOf(menu.id, 1)).evaluate(() => { (window as unknown as { kept: boolean }).kept = true; return !!(window as { __demesneNote?: boolean }).__demesneNote; }).catch(() => false));
   await step(89, async () => (await frameOf(orders.id, 2)).evaluate(() => !!(window as { __demesneNote?: boolean }).__demesneNote).catch(() => false));
 
@@ -97,8 +97,9 @@ try {
   hold();
   await f.client.submitTurn(maker, { content: "Something else first", permissionMode: "ask" });
   await pin(2, "Bigger title");
-  const line = (version: number) => item(orders.id, version).locator(".fd-notes");
-  await step(103, async () => /1 note in line in “.+”, behind the turn running there/.test((await line(2).textContent()) ?? ""));
+  // The line at the mockup's foot says it waits, and for which chat (pass 298 A).
+  const says = page.locator("#foundry-line .fl-say");
+  await step(103, async () => /^Waiting for “.+” to be free 1 note$/.test((await says.textContent()) ?? ""));
   assert.equal(heard.length, 0, "never in the middle of a turn");
   assert.equal((await host()).session, other, "the chat you have open stays open");
   letGo();

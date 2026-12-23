@@ -2,6 +2,7 @@ import { createDesktopBridge, type DesktopInvoke } from "./frontend-bridge.ts";
 performance.mark("demesne-script");
 import type { WorkspaceSnapshot, StateUpdate } from "./workspace/state-wire.ts";
 import { checkResult, releaseLine, type AppUpdate } from "./workspace/release-line.ts";
+import { newsSeen, newsWaits } from "./workspace/whats-new.ts";
 import { pills } from "./workspace/pill.ts";
 
 interface DesktopBootstrap {
@@ -199,6 +200,7 @@ async function start() {
 /// hears it too. Clicking it checks now (pass 193 A); what an asked-for
 /// check found stays on the line for a few seconds.
 const releaseEl = document.querySelector<HTMLElement>(".sidebar-release");
+const newsHere = () => newsWaits(newsSeen(localStorage));
 let lastUpdate: AppUpdate | null = null, updateAsked = false, updateSaid: ReturnType<typeof checkResult> = null;
 let saidTimer: ReturnType<typeof setTimeout> | undefined;
 // The sidebar owns Restart. Only while folded, lend the composer a brief status
@@ -225,8 +227,11 @@ function showAppUpdate(update: AppUpdate) {
   }
   if (update.state !== "idle") updateSaid = null;
   document.dispatchEvent(new CustomEvent("demesne:app-update", { detail: update }));
+  drawReleaseLine();
+}
+function drawReleaseLine() {
   if (!releaseEl) return;
-  const line = releaseLine(update, updateSaid);
+  const line = releaseLine(lastUpdate, updateSaid, newsHere());
   if (releaseEl.dataset.html !== line.html) { releaseEl.innerHTML = line.html; releaseEl.dataset.html = line.html; }
   releaseEl.title = line.title;
   releaseEl.dataset.state = line.state;
@@ -236,10 +241,13 @@ function checkForUpdate() {
   updateAsked = true; updateSaid = null; clearTimeout(saidTimer);
   void request<AppUpdate>("desktop-update", { action: "check" }).then(showAppUpdate, (error) => { updateAsked = false; showActionError(error); });
 }
+drawReleaseLine();
+document.addEventListener("demesne:news", drawReleaseLine);
 document.addEventListener("demesne:check-update", checkForUpdate);
 document.addEventListener("demesne:restart-update", restartIntoUpdate);
 releaseEl?.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest("[data-whats-new]")) { document.dispatchEvent(new CustomEvent("demesne:whats-new")); return; }
   if (target.closest("[data-update-check]")) { checkForUpdate(); return; }
   if (!target.closest("[data-update-restart]")) return;
   restartIntoUpdate();

@@ -4,6 +4,10 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ## [Unreleased]
 
+### Added
+
+- **What's new**: after an update the line above your name says so, and opens a page of every change you can see, newest first. **Open** goes to it, **Try it** starts a chat with the words ready, and **Read ↗** opens an article on the idea. A dot marks what you haven't opened yet. It is also in **Settings › General › Updates**.
+
 ### Changed
 
 - **All chats** lists chats by day, with one line on what each one waits for, does, or was last asked. Its new search looks through what was said in every chat, not only the titles, and a result opens the chat at that message with the words marked.

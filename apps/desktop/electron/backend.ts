@@ -3,6 +3,10 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { DesktopOutput } from "../host-protocol.ts";
 import { validateRequest } from "./policy.ts";
 
+/// What the UI host said before it stopped: "Demesne desktop: <why>" on stderr.
+export function stopReason(said: string): string | null {
+  return said.match(/^Demesne desktop: ([\s\S]*\S)\s*$/m)?.[1] ?? null;
+}
 /** The daemon remains independent; this process owns only the existing UI host. */
 type HostChild = ChildProcessWithoutNullStreams & EventEmitter;
 export class Backend {
@@ -21,7 +25,7 @@ export class Backend {
     if (this.child) return;
     const child = spawn(this.options.executable, this.options.args, { env: this.options.env, stdio: "pipe", windowsHide: true }) as HostChild;
     this.child = child;
-    let buffer = Buffer.alloc(0);
+    let buffer = Buffer.alloc(0), said = "";
     const fail = (message: string) => {
       if (this.child !== child) return;
       this.child = undefined;
@@ -32,9 +36,16 @@ export class Backend {
       if (!this.closing) this.options.emit("demesne:desktop-error", { message });
     };
     child.on("error", (error: Error) => fail(`Desktop backend could not start: ${error.message}`));
-    child.on("exit", (code: number | null, signal: string | null) => fail(`Desktop backend exited (${code ?? signal})`));
+    // Its last words (host.ts writes them) are why it stopped, so they are what the window says.
+    // They can arrive just after "exit", so it waits for the pipe, though never for long.
+    child.on("exit", (code: number | null, signal: string | null) => {
+      const stopped = () => fail(stopReason(said) ?? `The desktop backend exited (${code ?? signal})`);
+      if (this.closing || child.stderr.readableEnded) { stopped(); return; }
+      const wait = setTimeout(stopped, 250);
+      child.stderr.once("end", () => { clearTimeout(wait); stopped(); });
+    });
     child.stdin.on("error", error => fail(`Desktop backend disconnected: ${error.message}`));
-    child.stderr.on("data", bytes => this.options.log(String(bytes)));
+    child.stderr.on("data", bytes => { said = (said + String(bytes)).slice(-4096); this.options.log(String(bytes)); });
     child.stdout.on("data", (bytes: Buffer) => {
       buffer = Buffer.concat([buffer, bytes]);
       try {

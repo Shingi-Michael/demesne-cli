@@ -55,7 +55,7 @@ export function customizePage(view: CustomizeView | null, ui: CustomizeUi, conne
   out.push(head("Commands", `${view.root ? ".demesne/commands" : "~/.demesne/commands"} · ${view.commands.length}`));
   out.push(`<div class="cp-list">${view.commands.map((file) => fileRow(file, `${file.description || "No description"}${mine(file)}`)).join("")}${newRow("command")}</div>`);
   const servers = connectors.servers.map((server) => `<div class="sp-row"><span class="cz-name">${h(server.name)}</span><span class="sp-what"><span class="cz-about">${server.tools} ${server.tools === 1 ? "tool" : "tools"}</span></span><span class="cz-state ${server.state}">${server.state === "ready" ? "On" : server.state === "starting" ? "Starting" : "Failed"}</span></div>`);
-  out.push(head("Connectors", String(connectors.servers.length + 1)));
-  out.push(`<div class="cp-list"><div class="sp-row"><span class="cz-name">Heartbeat</span><span class="sp-what"><span class="cz-about">Agents on this computer and paired ones</span></span><span class="cz-state${connectors.heartbeat ? " ready" : ""}">${connectors.heartbeat ? "On" : "Off"}</span></div>${servers.join("")}</div><p class="sp-hint">Add a connector as <code>[mcp.servers.name]</code> in <code>~/.demesne/config.toml</code>.</p>`);
+  out.push(head("Connections", btn("settings-section", "Settings ›", { id: "connectors" }, "sp-open")));
+  out.push(`<div class="cp-list"><div class="sp-row"><span class="cz-name">Heartbeat</span><span class="sp-what"><span class="cz-about">Agents on this computer and paired ones</span></span><span class="cz-state${connectors.heartbeat ? " ready" : ""}">${connectors.heartbeat ? "On" : "Off"}</span></div>${servers.join("")}</div>`);
   return out.join("");
 }

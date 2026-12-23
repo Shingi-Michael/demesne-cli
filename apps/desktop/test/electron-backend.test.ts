@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Backend } from "../electron/backend.ts";
+import { Backend, stopReason } from "../electron/backend.ts";
 function backend(script: string, native = async (_method: string, _args: Record<string, unknown>) => {}) {
   return new Backend({ executable: process.execPath, args: ["-e", script], env: process.env, emit() {}, native, log() {} });
 }
@@ -17,4 +17,11 @@ test("host failure rejects pending requests and EOF closes only the UI host", as
   const pending = graceful.request("desktop-bootstrap").catch(error => String(error));
   await graceful.close();
   expect(await pending).toContain("exited");
+});
+test("a host that can't start says why, not only that it exited", async () => {
+  const bridge = backend("process.stdin.on('data',()=>{process.stderr.write('Demesne desktop: ~/.demesne/config.toml: unknown key \"them\"\\n');process.exit(1)});");
+  try { await expect(bridge.request("desktop-bootstrap")).rejects.toThrow('~/.demesne/config.toml: unknown key "them"'); }
+  finally { await bridge.close(); }
+  expect(stopReason("warning: slow disk\nDemesne desktop: the port is taken\n")).toBe("the port is taken");
+  expect(stopReason("some other noise\n")).toBeNull();
 });

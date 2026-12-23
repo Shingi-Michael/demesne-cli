@@ -37,17 +37,14 @@ const request = <T>(method: string, args: Record<string, unknown> = {}) =>
   invoke<T>("desktop_request", { method, args });
 const listeners: (() => void)[] = [];
 const mac = /Mac/i.test(navigator.platform);
-// The Mac window has no title bar. The window is translucent under the shell
-// wherever the desktop blurs what shows through (the Mac, Hyprland).
-if (mac) document.documentElement.classList.add("mac-chrome");
-if (native?.glass) document.documentElement.classList.add("glass");
 let workspace: string | null = null, mounted = false, busy = true, fatal = false;
 let recentProjects: string[] = [];
 const bridge = createDesktopBridge(invoke, showError);
 window.demesne = bridge.bridge;
 const projectName = (path: string) => path.replace(/[\\/]$/, "").split(/[\\/]/).at(-1) || path;
 const errorMessage = (error: unknown): string => {
-  if (error instanceof Error) return error.message;
+  // Electron names its own channel in front of every refusal; people get the words after it.
+  if (error instanceof Error) return error.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "");
   if (error && typeof error === "object" && "message" in error) return String(error.message);
   return String(error || "The desktop backend stopped responding.");
 };
@@ -241,6 +238,7 @@ function checkForUpdate() {
   void request<AppUpdate>("desktop-update", { action: "check" }).then(showAppUpdate, (error) => { updateAsked = false; showActionError(error); });
 }
 document.addEventListener("demesne:check-update", checkForUpdate);
+document.addEventListener("demesne:restart-update", restartIntoUpdate);
 releaseEl?.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   if (target.closest("[data-update-check]")) { checkForUpdate(); return; }
@@ -264,8 +262,8 @@ function setSidebarCollapsed(collapsed: boolean) {
   try { localStorage.setItem("demesne-sidebar-collapsed", String(collapsed)); } catch {}
 }
 try { setSidebarCollapsed(localStorage.getItem("demesne-sidebar-collapsed") === "true"); } catch {}
-let foldedForFoundry = false;
-sidebarToggle.addEventListener("click", () => { foldedForFoundry = false; setSidebarCollapsed(!shell.classList.contains("sidebar-collapsed")); });
+let foldedForFoundry = false, unfoldedForSettings = false;
+sidebarToggle.addEventListener("click", () => { foldedForFoundry = unfoldedForSettings = false; setSidebarCollapsed(!shell.classList.contains("sidebar-collapsed")); });
 // Pass 277 B: a mockup open on Foundry's own page folds the sidebar for as
 // long as it shows, without saving it; leaving unfolds it again, unless you
 // moved the sidebar yourself meanwhile.
@@ -274,6 +272,14 @@ document.addEventListener("demesne:foundry-wide", (event) => {
   const folded = shell.classList.contains("sidebar-collapsed");
   if (wide && !folded) { foldedForFoundry = true; shell.classList.add("sidebar-collapsed"); sidebarToggle.setAttribute("aria-expanded", "false"); syncReadyNotice(); }
   else if (!wide && foldedForFoundry) { foldedForFoundry = false; setSidebarCollapsed(false); }
+});
+// Settings keeps its list of pages in the sidebar, so a folded one opens for as long as Settings does,
+// without saving it; leaving folds it again, unless you moved the sidebar yourself meanwhile.
+document.addEventListener("demesne:settings-open", (event) => {
+  const open = (event as CustomEvent<boolean>).detail;
+  if (open && foldedForFoundry) { foldedForFoundry = false; setSidebarCollapsed(false); }
+  else if (open && shell.classList.contains("sidebar-collapsed")) { unfoldedForSettings = true; shell.classList.remove("sidebar-collapsed"); sidebarToggle.setAttribute("aria-expanded", "true"); syncReadyNotice(); }
+  else if (!open && unfoldedForSettings) { unfoldedForSettings = false; setSidebarCollapsed(true); }
 });
 el("rail-search").addEventListener("click", () => { foldedForFoundry = false; setSidebarCollapsed(false); searchField.focus(); });
 // Search is always there; Escape clears it and gives the list back.

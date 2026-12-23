@@ -96,6 +96,8 @@ body.desktop {
   --blossom: #f2b6c8; --dusk: linear-gradient(135deg, var(--acc), var(--blossom)); --on-dusk: #14151a;
   --acc-soft: color-mix(in srgb, var(--acc) 12%, transparent); --ok-soft: color-mix(in srgb, var(--ok) 12%, transparent); --bad-soft: color-mix(in srgb, var(--bad) 12%, transparent); --warn-soft: color-mix(in srgb, var(--warn) 13%, transparent);
 }
+/* Pale pink can't be read on a light window. */
+html[data-appearance="light"] body.desktop { --blossom: #a8446a; }
 /* Demesne's own desktop appearance (Milky Way): the dark of space, starlight
    where you are and one blue for what you press. The terminal keeps the
    brand palette; the desktop maps the same roles here. */

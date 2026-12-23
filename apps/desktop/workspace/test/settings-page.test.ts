@@ -47,8 +47,7 @@ test("notification settings describe native delivery on every desktop platform",
     const html = settingsPage(view({ section: "notifications", mac }));
     expect(html).toContain('<h1 class="cp-title">General</h1>');
     expect(html).not.toContain('class="nt-banner"');
-    expect(html).toContain("Linux, macOS and Windows");
-    expect(html).toContain("out of focus");
+    expect(html).toContain("your system&#39;s own notifications");
     expect(html).toContain("A chat waits on you");
     expect(html).toContain("A chat finishes");
     expect(html).not.toContain("Mac banners");
@@ -138,6 +137,11 @@ test("permissions list the mode and the rules, kept short", () => {
   // Past three one-offs, they share one "other" group; file rules say what they let it do.
   const oneOffs = [...many.allow, ...["awk NR==FNR", "diff -u a b", "date"].map((command) => ({ rule: `run_command:${command}`, mine: true })), { rule: "delete_path:donkeys.py", mine: true }, { rule: "edit_file:donkeys.py", mine: true }];
   expect(ruleGroups(oneOffs).map((group) => [group.head, group.rules.length])).toEqual([["git", 15], ["grep", 12], ["edits", 3], ["other", 5]]);
+  // When every rule is a one-off, one "other" chip would hide them all: they show, up to a line or two.
+  const onlyOneOffs = ["git push *", "bun test *", "grep *", "date", "ls"].map((command) => ({ rule: `run_command:${command}`, mine: true }));
+  expect(ruleGroups(onlyOneOffs).map((group) => group.head)).toEqual(["bun", "date", "git", "grep", "ls"]);
+  const dozen = Array.from({ length: 12 }, (_, i) => ({ rule: `run_command:tool${String(i).padStart(2, "0")}`, mine: true }));
+  expect(ruleGroups(dozen).map((group) => group.rules.length)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 4]);
   const others = settingsPage(view({ section: "permissions", info: { ...info, allow: oneOffs }, fold: "rules:other" }));
   expect(others).toContain("<em>delete</em><code");
   expect(others.match(/class="pm-rule"/g)).toHaveLength(5);
@@ -201,7 +205,7 @@ test("what needs you sits at the top of General, and nothing shows when nothing 
   expect(html).toContain('<h1 class="cp-title">General</h1>');
   expect(html.indexOf("Worth a look")).toBeLessThan(html.indexOf("Open on"));
   expect(html).toContain("A newer daemon came with this app");
-  expect(html).toContain("The linear connector didn&#39;t start");
+  expect(html).toContain("The linear server didn&#39;t start");
   expect(html).toContain("is 82% used");
   const calm = settingsPage(view({ section: "general" }));
   expect(calm).not.toContain("Worth a look");

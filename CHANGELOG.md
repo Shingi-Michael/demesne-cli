@@ -4,7 +4,20 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ## [Unreleased]
 
+### Changed
+
+- With the sidebar folded, Settings opens it for as long as Settings is open, so its list of pages and the way back are always there; it folds again when you leave. The folded strip has Scheduled too, and its Settings icon is the gear from the open sidebar.
+- **Settings › General › Updates** has **Restart** once a new version is downloaded, as the line above your name does.
+- Customize sends you to **Settings › Connections** to add a server, instead of explaining the config file.
+
 ### Fixed
+
+- The window opens in the look you left: your theme, glass and ink are there from the first frame, also when you switch projects or try again after an error. The starting and error screens had no background until the app was up, so on glass their words sat on the bare wallpaper.
+- When Demesne can't start, the window says why. A mistake in `config.toml` now names the file, the table and the key, where it used to say only "Error invoking remote method 'demesne:request': Error: Desktop backend exited (1)".
+- A window in full screen stays in its full-screen look after you switch projects.
+- Settings: four different permission rules no longer hide behind one "other" chip, and the ring around the picked theme is whole.
+- The sidebar's small misalignments: the + beside Projects, "Show more" under the chat titles, one text size for every row, and nothing above the release line moves when an update arrives. Your plan shows how much is used, or its name, and never a cut-off word.
+- Home's "Pick up" no longer repeats a chat the line above it already names, and GPT models keep one name before and after the model list loads.
 
 - A provider that just failed to list its models (a machine behind a tunnel that's off, a key signed out) is remembered for 30 seconds: the next list answers with that failure at once instead of waiting for the same one again. Opening a chat listed the providers twice — once for the picker, once to bring the chat's model back — so with a provider offline the first message waited on both. The second list now costs ~0.1 s instead of ~2 s; sending still waits for the first, which is the provider's own answer.
 - The window opens without waiting for the chat's model when it had to start the daemon (after an update, or the first launch after a restart). It waited for every provider's model list and the switch back to the chat's model, which takes seconds when a provider is slow or unreachable: 4.8 s down to 0.5 s with a local provider that's off. Sending a message still waits for the model, as it already did.

@@ -67,7 +67,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const idle = () => page!.waitForFunction(() => !(window.demesneInspect?.() as { host?: { busy?: boolean } })?.host?.busy);
   // Enter is lost while the window has no chat yet: send once it has one and is idle.
   await page.waitForFunction(() => { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; });

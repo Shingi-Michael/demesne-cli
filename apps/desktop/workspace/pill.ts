@@ -101,7 +101,8 @@ export function stageNow(anchor?: Element | null): Stage {
   const home = document.querySelector("#app.start") !== null;
   return {
     width: window.innerWidth, height: window.innerHeight,
-    composer: home ? null : box(document.getElementById("composer")),
+    // On an opened mockup the line at its foot is where you type (foundry-line.ts): a notice sits over that one.
+    composer: home ? null : box(document.querySelector("#foundry-line:not([hidden]) .fl-in")) ?? box(document.getElementById("composer")),
     main: box(document.getElementById("main")),
     release: box(document.querySelector(".sidebar-release")),
     cards: cards ? { ...cards, width: card?.width ?? cards.width - 14 } : null,

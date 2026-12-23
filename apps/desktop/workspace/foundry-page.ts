@@ -95,7 +95,7 @@ export interface FoundryView {
 
 /// Pass 262 C, a mockup you can hold: the one you open grows on the long
 /// page to full width under one calm 40px canvas bar (back/close, title,
-/// vN version label, centered variant tabs, and Reply in chat); all
+/// vN version label, centered variant tabs, and Open chat); all
 /// rare tools sit quietly as plain words below the fold. Every other
 /// generation of it stacks right under it, newest first, never behind a picker.
 /// `at` is the version it grows from; `shown` the version it shows (the
@@ -111,6 +111,8 @@ export interface FoundryOpen {
   saved?: { path: string; pdf: boolean; ready: boolean; others?: CopyFormat[] } | null;
   /// Step 8, share outside Demesne: asking before a first share, then the link.
   share?: { asking?: boolean; url?: string; version?: number } | null;
+  /// Where you opened it from (pass 298): Back returns there. None: the long page itself.
+  from?: "front" | "chat";
   /// Step 3, edit in place: a deck, doc or dashboard's newest version with
   /// its text editable; `source` is the content with your changes so far,
   /// `base` the version they apply to, kept as a new version on Done.
@@ -150,7 +152,7 @@ export interface OpenBarContext {
 
 /// The single 40px canvas bar over an opened mockup: close chevron, title and
 /// a quiet vN label (with how many generations there are) on the left; a centered slot where foundry-stage.ts mounts variant tabs; and a
-/// single Reply in chat link (or active-mode exit) on the right.
+/// single quiet way to its chat (or active-mode exit) on the right: what to change is asked in the line at the foot (foundry-line.ts).
 export function openHead(open: FoundryOpen, all: readonly number[], context: OpenBarContext) {
   const earlier = earlierOf(all, open.shown);
   const editing = !!open.editing, compare = !!open.compare && earlier !== undefined, code = open.code !== undefined;
@@ -164,10 +166,11 @@ export function openHead(open: FoundryOpen, all: readonly number[], context: Ope
     : code
     ? `<button type="button" class="fd-bar-exit" data-action="foundry-code" aria-pressed="true">Show design</button>`
     : context.sessionId
-    ? `<button type="button" class="fd-chat-go" data-action="select-session" data-args="${h(JSON.stringify({ id: context.sessionId }))}" title="${h(context.chat ? `Open “${context.chat}”` : "Open the chat")}">Reply in chat ↗</button>`
+    ? `<button type="button" class="fd-chat-go quiet" data-action="select-session" data-args="${h(JSON.stringify({ id: context.sessionId }))}" title="${h(context.chat ? `Open “${context.chat}”` : "Open the chat")}">Open chat ↗</button>`
     : `<span class="fd-bar-meta">${context.built ? "Built" : h(KIND_WORD[context.kind])}${context.time ? ` · ${h(context.time)}` : ""}</span>`;
+  const back = open.from === "front" ? "Back to Foundry (Esc)" : open.from === "chat" ? "Back to the chat (Esc)" : "Close (Esc)";
   return `<div class="fd-ln fd-bar">`
-    + `<div class="fd-bar-l"><button type="button" class="fd-bar-back" data-action="foundry-shrink" aria-label="Close (Esc)" title="Close (Esc)">${icon('<path d="m15 6-6 6 6 6"/>')}</button><b class="fd-bar-title">${h(context.title)}</b>${version}</div>`
+    + `<div class="fd-bar-l"><button type="button" class="fd-bar-back" data-action="foundry-shrink" aria-label="${back}" title="${back}">${icon('<path d="m15 6-6 6 6 6"/>')}</button><b class="fd-bar-title">${h(context.title)}</b>${version}</div>`
     + `<div class="fd-bar-mid"></div>`
     + `<div class="fd-bar-r">${right}</div>`
     + `</div>`;
@@ -192,10 +195,8 @@ export function openFoot(open: FoundryOpen, all: readonly number[], kind?: Found
   return `<div class="fd-utils-links" role="group" aria-label="Mockup actions">${items.join("")}</div>`;
 }
 
-/// The quiet line under the opened mockup after a save: where it went, Show,
-/// and the other format once for a deck, doc or dashboard.
-/// Painted into the opened mockup's quiet line in place (never a redraw of
-/// the page, which would reload every mockup on it).
+/// What the line at the opened mockup's foot says after a save: where it
+/// went, Show, and the other format once for a deck, doc or dashboard.
 export function savedLine(open: FoundryOpen, kind: FoundryKind) {
   // Step 8: a first share asks; a shared mockup shows its link, to copy, open or take down.
   const share = open.share;
@@ -249,6 +250,14 @@ export function builtVersions(versions: readonly FoundryShelfVersion[], builtIn:
 }
 
 const ASK_SHOWN = 160;
+/// What the person asked, as they would say it. Notes sent along with words are only counted:
+/// the words say what the version is for, and the notes in full are on the hover and in the chat.
+export function askSaid(ask: string): string {
+  const [, words, notes] = /^(.+?) On “[^”]*”: ((?:\d+|♥) · .*)$/.exec(ask) ?? [], cut = (text: string) => h(text.length > ASK_SHOWN ? `${text.slice(0, ASK_SHOWN - 1).trimEnd()}…` : text);
+  if (!words || !notes) return `<q title="${h(ask)}">${cut(ask)}</q>`;
+  const many = notes.match(/(?:^| )(?:\d+|♥) · /g)!.length;
+  return `<q title="${h(ask)}">${cut(words)}</q>${ask.endsWith("…") ? ", with notes" : `, with ${many} note${many > 1 ? "s" : ""}`}`;
+}
 
 /// One version on the long page: its address, for links from the chat.
 export const shelfKey = (id: string, version: number) => `${id}:${version}`;
@@ -278,7 +287,7 @@ export function foundryPage(view: FoundryView) {
   if (!shown.length) return title + `<div class="fd-empty">${icon('<path d="M4 15h16l-2 5H6z"/><path d="M8 15V9h8v6M10 9V5h4v4"/>')}<b>Nothing made yet</b><span>Ask for a mockup in any chat. It lands here, and every version is kept.</span></div>`;
   const days = shelfDays(shown);
   const built = builtVersions(shown, view.builtIn);
-  // Where Reply in chat goes: the same chat its notes go to.
+  // Where Open chat goes: the same chat its notes and your words go to.
   const replyTo = (id: string, version: number) => {
     const sessionId = chatOf(list, versions, id, version, (chat) => view.chatTitle(chat) !== null);
     return { sessionId, chat: sessionId && view.chatTitle(sessionId) };
@@ -314,7 +323,7 @@ export function foundryPage(view: FoundryView) {
         + (from ? `<span>based on ${from}</span>` : ""))
       + (built.has(key) ? `<span class="fd-built"><i aria-hidden="true"></i>built in ${link("pr-github", { id: version.sessionId }, `#${built.get(key)}`, "Open the pull request on GitHub")}</span>` : "") + "</div>";
     // Pass 219 A: the ask that made it, one quiet quoted line.
-    const asked = version.ask ? `<p class="fd-ask">You asked <q title="${h(version.ask)}">${h(version.ask.length > ASK_SHOWN ? `${version.ask.slice(0, ASK_SHOWN - 1).trimEnd()}…` : version.ask)}</q></p>` : "";
+    const asked = version.ask ? `<p class="fd-ask">You asked ${askSaid(version.ask)}</p>` : "";
     const words = artifact.description ? `<p class="fd-desc">${h(artifact.description)}</p>` : "";
     // Pass 218 A: why this version looks the way it does, three quiet lines.
     const why = version.why;
@@ -347,7 +356,7 @@ export function foundryPage(view: FoundryView) {
     ].filter(Boolean).join(" · ");
     const foot = open ? `<div class="fd-utils"><span class="fd-utils-meta">${footMeta}</span>${openFoot(open, allVersions, artifact.kind)}</div>` : "";
     if (gen) return `<section class="fd-item fd-gen" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}`)}">${line}${asked}${body}${notesHere}</section>`;
-    return `<section class="fd-item${pick ? " fd-rec" : ""}${open ? " fd-open" : ""}" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}${pick ? ", recommended" : ""}${open ? ", open" : ""}`)}">${line}${open ? "" : `${story}${ver}`}${body}${open ? `<p class="fd-said" role="status" data-kind="${h(artifact.kind)}" hidden></p>` : ""}${notesHere}${open ? `<div class="fd-story">${ver}${story}${foot}</div>` : ""}${open && open.code !== undefined ? "" : walkHTML(why?.walk, artifact.title)}</section>`;
+    return `<section class="fd-item${pick ? " fd-rec" : ""}${open ? " fd-open" : ""}" data-fd="${h(slotKey)}" aria-label="${h(`${artifact.title}, version ${version.version}${pick ? ", recommended" : ""}${open ? ", open" : ""}`)}">${line}${open ? "" : `${story}${ver}`}${body}${notesHere}${open ? `<div class="fd-story">${ver}${story}${foot}</div>` : ""}${open && open.code !== undefined ? "" : walkHTML(why?.walk, artifact.title)}</section>`;
   };
   // The opened mockup gathers all its generations in one place: it sits where its newest one was,
   // and every other generation follows it, newest first; they leave their own days while it is open.

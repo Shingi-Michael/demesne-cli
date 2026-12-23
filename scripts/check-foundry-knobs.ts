@@ -1,7 +1,8 @@
 /** Real Electron check for piece 5 of pass 274, knobs: a page names some of
- * its values as knobs; over the opened mockup each is a slider that changes
- * the page at once, with no model run; one line sends the settings to the
- * chat, and the model keeps them as the next version.
+ * its values as knobs; for the opened mockup each is a slider that changes
+ * the page at once, with no model run; they go with what you ask for in the
+ * line at its foot (pass 298 A), or on their own, and the model keeps them as
+ * the next version.
  * Run after `bun scripts/prepare-desktop.ts`, under xvfb-run -a. */
 import { _electron as electron, type Frame, type Page } from "playwright";
 import assert from "node:assert/strict";
@@ -23,9 +24,9 @@ const f = await fixture({
   async listModels() { return [{ id: "foundry-knobs", provider: "fixture", contextWindow: 262144 }]; },
   async *stream(messages) {
     const at = messages.findLastIndex((message) => message.role === "user"), ask = String(messages[at]?.content ?? "");
-    if (messages.slice(at + 1).some((message) => message.role === "tool")) { yield { type: "text_delta", delta: ask.includes("moved its knobs") ? "Kept: more room, as you set it." : "Here is the booking page. It has three knobs." }; yield { type: "finish", reason: "stop" }; return; }
+    if (messages.slice(at + 1).some((message) => message.role === "tool")) { yield { type: "text_delta", delta: ask.includes("They moved the page's knobs") ? "Kept: more room, as you set it." : "Here is the booking page. It has three knobs." }; yield { type: "finish", reason: "stop" }; return; }
     // The settings came back: the model keeps them as the next version, changing only those values.
-    if (ask.includes("moved its knobs")) {
+    if (ask.includes("They moved the page's knobs")) {
       said.push(ask);
       const id = /\(id ([\w-]+), v1\)/.exec(ask)?.[1] ?? "";
       yield { type: "tool_call_delta", index: 0, idDelta: `edit-${at}`, nameDelta: "foundry_edit", argumentsDelta: JSON.stringify({ id, base_version: 1, note: "Your settings", why: { direction: "Calm, for patients booking a visit.", look_at: "The one button, with more room around it.", dropped: "Nothing new." }, edits: [{ find: "--pad:14px", replace: "--pad:26px" }] }) };
@@ -46,7 +47,7 @@ try {
   const errors: string[] = [];
   app.on("pageerror", (error) => errors.push(error.message));
   await app.locator("#composer-model").waitFor();
-  const editor = app.locator("textarea");
+  const editor = app.locator("#composer textarea");
   await app.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await app.waitForTimeout(200);
   await editor.fill("/foundry mock the booking page"); await editor.press("Enter");
@@ -57,11 +58,11 @@ try {
   const item = app.locator(`#page [data-fd="${id}:1"]`);
   await item.waitFor();
 
-  // Over the opened mockup: a slider per knob, standing where the page set it; nothing to send yet.
-  const knobs = item.locator(".fd-knobs"), sliders = knobs.locator("input[type=range]"), send = knobs.locator(".fd-knobs-send");
+  // In the line at the opened mockup's foot: a slider per knob, standing where the page set it; nothing to send yet.
+  const knobs = app.locator("#foundry-line .fl-knobs"), sliders = knobs.locator("input[type=range]"), send = app.locator("#foundry-line .fl-go"), ready = () => app.locator("#foundry-line").evaluate((el) => el.classList.contains("ready"));
   await knobs.waitFor();
-  assert.deepEqual(await knobs.locator(".fd-knob").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").trim())), ["Room 14px", "Corners 10px", "Warmth 175"]);
-  assert.equal(await send.isHidden(), true);
+  assert.deepEqual(await knobs.locator(".fl-knob").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").trim())), ["Room 14px", "Corners 10px", "Warmth 175"]);
+  assert.equal(await ready(), false);
   const frame = () => app.frames().find((one) => one.url().includes(id) && one.url().includes("stack=1")) as Frame | undefined;
   const drawn = () => frame()!.evaluate(() => { const main = getComputedStyle(document.querySelector("main")!), go = getComputedStyle(document.querySelector(".go")!); return { pad: main.paddingTop, radius: main.borderTopLeftRadius, go: go.backgroundColor }; });
   assert.deepEqual(await drawn(), { pad: "14px", radius: "10px", go: "rgb(20, 113, 105)" });
@@ -74,16 +75,16 @@ try {
   await turn(2, 196);
   await step(74, async () => (await drawn()).go !== "rgb(20, 113, 105)");
   assert.equal((await drawn()).radius, "10px");
-  assert.deepEqual(await knobs.locator(".fd-knob output").allInnerTexts(), ["26px", "10px", "196"]);
-  assert.equal(await send.isVisible(), true);
+  assert.deepEqual(await knobs.locator(".fl-knob output").allInnerTexts(), ["26px", "10px", "196"]);
+  assert.equal(await ready(), true);
   assert.equal((await f.client.foundryGet(id)).version, 1);
   mkdirSync("output", { recursive: true });
   await app.mouse.move(5, 5);
   await app.waitForTimeout(400);
   await app.screenshot({ path: "output/foundry-knobs.png" });
-  console.log("PASS: a slider changes the page at once, and the send line appears.");
+  console.log("PASS: a slider changes the page at once, and the line is ready to send it.");
 
-  // One line sends the settings to the chat that made it; the model keeps them as the next version.
+  // One press sends the settings to the chat that made it; the model keeps them as the next version.
   await send.click();
   await step(86, async () => said.length === 1);
   assert.match(said[0]!, /- Room: --pad 26px \(was 14px\)/);
@@ -93,11 +94,13 @@ try {
   assert.match((await f.client.foundryGet(id)).source, /--pad:26px/);
   console.log("PASS: the settings go to the chat in one message, and come back as the next version.");
 
-  // A mockup that isn't opened has no knobs: nothing is added to the long page.
+  // Back in the chat it was opened from, the line and its knobs are gone; Foundry's front page has none either.
   await app.keyboard.press("Escape");
-  await step(96, async () => (await app.locator("#page .fd-item.fd-open").count()) === 0);
-  await app.waitForTimeout(600);
-  assert.equal(await app.locator("#page .fd-knobs").count(), 0);
+  await step(96, async () => await app.locator("#page").isHidden());
+  assert.equal(await app.locator("#foundry-line").isVisible(), false);
+  await app.locator('[data-action="page-open"][data-args*="foundry"]:visible').first().click();
+  await app.locator("#page .fg-card").first().waitFor();
+  assert.equal(await app.locator("#foundry-line").isVisible(), false);
   console.log("PASS: knobs show only with an opened mockup.");
   assert.deepEqual(errors, []);
 } finally {

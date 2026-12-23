@@ -5,14 +5,29 @@
 /// line there. A chat that is still working gets them when it is done, never
 /// in the middle of a turn, and the page can ask how far they are.
 import { ApiRequestError, type DemesneClient } from "@demesne/client";
-import type { Turn } from "@demesne/protocol";
+import type { SessionStateResponse, Turn } from "@demesne/protocol";
 
 export interface MailPicture { name: string; mimeType: string; data: Uint8Array }
 /// In line behind a turn that runs there, being worked on, finished, or not sent (and why).
 /// `pictures`: what the pictures are called in that chat, once it has them.
-export type MailState = { state: "line" } | { state: "working" | "done"; pictures: string[] } | { state: "failed"; error: string };
+/// `says`: what the chat answered, once it is done; `how`: whether it got there.
+export type MailState = { state: "line" } | { state: "working"; pictures: string[] } | { state: "done"; pictures: string[]; says?: string; how?: "failed" | "stopped" } | { state: "failed"; error: string };
 
-interface Letter { session: string; text: string; pictures: MailPicture[]; ids: string[]; turn?: string; error?: string }
+interface Letter { session: string; about?: string; text: string; pictures: MailPicture[]; ids: string[]; turn?: string; error?: string; done?: boolean }
+/// A question a chat asked while it worked on a mockup, and still waits on. `open`: it goes on without the answer
+/// meanwhile, and dismissing it stops nothing.
+export interface MockupAsk { id: string; index: number; revision: number; text: string; suggestions: string[]; open: boolean }
+/// The oldest one about this mockup: asked in a turn that made a version of it (`made`), in one that carried words
+/// from its page (`sent`, and the messages name it), and never what the chat asks about something else.
+export function askAbout(state: Pick<SessionStateResponse, "session" | "pendingQuestions">, mockup: { id: string; made: readonly string[] }, sent: ReadonlySet<string> = new Set()): MockupAsk | null {
+  const names = (turn: string) => state.session.turns.some((item) => item.id === turn && item.content.includes(`(id ${mockup.id}, v`));
+  for (const asked of state.pendingQuestions ?? []) {
+    const index = asked.answers.length, now = asked.questions[index];
+    if (!now || !(mockup.made.includes(asked.turnId) || sent.has(asked.turnId) || names(asked.turnId))) continue;
+    return { id: asked.id, index, revision: asked.revision, text: now.question, suggestions: now.multiple ? [] : (now.suggestions ?? []).slice(0, 3), open: asked.open === true };
+  }
+  return null;
+}
 type MailClient = Pick<DemesneClient, "submitTurn" | "uploadAttachment" | "listSessions">;
 export interface MailHost {
   client: () => MailClient;
@@ -30,6 +45,8 @@ const ended = (turn: Turn) => turn.status !== "queued" && turn.status !== "runni
 class ChatGone extends Error {}
 /// The letters it still knows about, for a page that asks: far more than one sitting sends.
 const REMEMBERED = 200;
+/// As much of an answer as a line under a mockup could ever show.
+const SAYS = 2000;
 
 export class FoundryMail {
   private readonly letters = new Map<string, Letter>();
@@ -57,8 +74,19 @@ export class FoundryMail {
     if (!letter.turn) return { state: "line" };
     const session = (await this.host.client().listSessions()).find((item) => item.id === letter.session);
     const turn = session?.turns.find((item) => item.id === letter.turn);
-    return { state: !turn || ended(turn) ? "done" : "working", pictures: letter.ids };
+    if (turn && !ended(turn)) return { state: "working", pictures: letter.ids };
+    letter.done = true;
+    return { state: "done", pictures: letter.ids, ...(turn?.responseText.trim() ? { says: turn.responseText.trim().slice(0, SAYS) } : {}), ...(turn?.status === "failed" ? { how: "failed" as const } : turn?.status === "cancelled" || turn?.status === "interrupted" ? { how: "stopped" as const } : {}) };
   }
+  /// An answer you gave under a mockup went to its chat, whose turn `turn` works with it: followed like words sent there.
+  follow(id: string, session: string, turn: string, about: string): MailState {
+    this.letters.set(id, { session, about, text: "", pictures: [], ids: [], turn });
+    return { state: "working", pictures: [] };
+  }
+  /// The turns that work with answers given under a mockup.
+  answered(about: string) { return new Set([...this.letters.values()].flatMap((letter) => letter.about === about && letter.turn ? [letter.turn] : [])); }
+  /// A chat works on words from Foundry's page: what it asks meanwhile is asked there.
+  works(session: string) { return [...this.letters.values()].some((letter) => letter.session === session && letter.turn !== undefined && !letter.done); }
 
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); this.timer = null; }
 

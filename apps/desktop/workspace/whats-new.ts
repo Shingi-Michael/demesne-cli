@@ -23,6 +23,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: readonly NewsEntry[] = [
+  { id: "foundry-line", day: "2026-12-23", title: "Say it while you look at the design", line: "Open a mockup and type: your words, notes and sliders go together, and it is drawn there.", open: { page: "foundry" }, read: "https://www.nngroup.com/articles/direct-manipulation/" },
   { id: "steps-open", day: "2026-12-23", title: "Open any step to see what it found", line: "A failed step says why, and a long command is shown whole before you allow it.", ask: "Search this project for TODO and tell me what is left to do.", read: "https://www.nngroup.com/articles/progressive-disclosure/" },
   { id: "foundry-place", day: "2026-12-23", title: "Foundry opens fast and keeps your place", line: "Only mockups near you load, and your notes go to the chat that made the mockup.", open: { page: "foundry" }, read: "https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API" },
   { id: "chat-search", day: "2026-12-23", title: "Search what was said in any chat", line: "All chats goes by day, says what each one is doing, and finds the words inside them.", open: { page: "active" }, read: "https://sqlite.org/fts5.html" },

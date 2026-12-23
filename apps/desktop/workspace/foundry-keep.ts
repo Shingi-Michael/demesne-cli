@@ -46,9 +46,6 @@ export function drawKept(root: HTMLElement, html: string) {
     sections.delete(section.dataset.fd!);
     if (stage.nextElementSibling?.matches(".fd-demo")) stage.nextElementSibling.remove();
     keep(stage, direct(was, ALONGSIDE));
-    // The sliders you moved stay where you left them.
-    const knobs = section.matches(".fd-open") ? was.querySelector(":scope > .fd-story > .fd-knobs") : null, tools = section.querySelector(":scope > .fd-story > .fd-utils");
-    if (knobs && tools) { const slot = document.createElement("i"); slot.hidden = true; tools.before(slot); moves.push({ slot, nodes: [knobs] }); }
   }
   for (const picture of next.content.querySelectorAll("iframe.fg-frame")) {
     const src = frameSrc(picture), was = pictures.get(src);

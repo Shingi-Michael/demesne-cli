@@ -1,19 +1,26 @@
-/// What Foundry's page sent to the chats and still waits on: the notes on a
-/// mockup, where its sliders were left, an error it hit. Each is followed on
-/// its own until its new version comes back or its turn ends without one, so
-/// notes sent while others are being worked on keep their own line.
+/// What Foundry's page sent to the chats and still waits on: a change you
+/// asked for (your words, the notes on a mockup, where its sliders were
+/// left), an error it hit. Each is followed on its own until its new version
+/// comes back or its turn ends without one, so what you send while something
+/// else is being worked on keeps its own place.
 import type { FoundryShelfVersion } from "@demesne/protocol";
 import type { FoundryNote, NoteStore } from "./foundry-notes.ts";
 
 export interface FoundryOut {
   /// What the app calls it, to ask how far it is (foundry-mail.ts).
   letter: string;
-  kind: "notes" | "knobs" | "error";
+  kind: "change" | "error";
   id: string;
-  /// The version it shows on now, and the one it was sent about.
+  /// The version it shows on now (the newest), the newest when it was sent, and the one it was sent about.
   version: number;
+  since: number;
   about: number;
   notes: FoundryNote[];
+  /// What you wrote in the line, and what the change says in a few words (foundry-change.ts).
+  words?: string;
+  says?: string;
+  /// The sliders that went along, and what they were set to.
+  set?: Record<string, number>;
   session: string;
   chat: string;
   state: "sending" | "line" | "working";
@@ -25,11 +32,11 @@ export interface FoundryOut {
 export const NOTHING_CAME = "No new version came back. The chat has the answer.";
 const keyOf = (item: FoundryOut) => `${item.id}:${item.version}`;
 
-/// How many notes are being worked on under each mockup, and where they went.
+/// How many notes are being worked on under each mockup (none: only your words are), and where they went.
 export function outOnPage(out: readonly FoundryOut[], store: Pick<NoteStore, "working" | "to">) {
   store.working.clear(); store.to.clear();
   for (const item of out) {
-    if (item.kind !== "notes") continue;
+    if (item.kind !== "change") continue;
     const key = keyOf(item);
     store.working.set(key, (store.working.get(key) ?? 0) + item.notes.length);
     // Some worked on and more in line: the line says what is being worked on.
@@ -52,4 +59,10 @@ export function outAfter(out: readonly FoundryOut[], versions: readonly Pick<Fou
 }
 
 /// Notes the chat doesn't have yet are still yours: they are kept with the waiting ones, so closing Demesne never loses them.
-export const outUnsent = (out: readonly FoundryOut[]) => out.filter((item) => item.kind === "notes" && !item.rides && item.state !== "working");
+export const outUnsent = (out: readonly FoundryOut[]) => out.filter((item) => item.notes.length > 0 && !item.rides && item.state !== "working");
+
+/// What is being drawn for a mockup now: the first thing its chat works on, else the first in line, and how many wait behind it.
+export function outFor(out: readonly FoundryOut[], id: string): { item: FoundryOut; behind: number } | null {
+  const mine = out.filter((item) => item.id === id), item = mine.find((one) => one.state === "working") ?? mine[0];
+  return item ? { item, behind: mine.length - 1 } : null;
+}

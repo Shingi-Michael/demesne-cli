@@ -43,7 +43,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   // A picture attached to the chat, then the ask.
@@ -76,7 +76,7 @@ try {
     transfer.items.add(new File(["hello"], "notes.txt", { type: "text/plain" }));
     document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: 30, clientY: 30 }));
   });
-  await step(98, async () => /Only a picture can go on a mockup/.test((await item.locator(".fd-notes").textContent().catch(() => "")) ?? ""));
+  await step(98, async () => /Only a picture can go on a mockup/.test((await page!.locator("#foundry-line .fl-say").textContent().catch(() => "")) ?? ""));
   // A picture dropped on the mockup is a note pinned there, carrying it.
   await frame()!.evaluate(async (data) => {
     const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
@@ -90,7 +90,7 @@ try {
   await step(84, async () => (await box.inputValue().catch(() => "")) === "Use this picture here");
   await item.screenshot({ path: resolve("test-results/desktop/foundry-picture-drop.png") });
   await box.press("Control+Enter");
-  await step(87, async () => asked.length === 1, 20000).catch(async (error) => { console.log("notes line:", await item.locator(".fd-notes").textContent().catch(() => "?"), "box:", await item.locator(".fn-box").count(), "conv:", (await page!.locator("#conversation").textContent())?.slice(-400)); throw error; });
+  await step(87, async () => asked.length === 1, 20000).catch(async (error) => { console.log("line:", await page!.locator("#foundry-line").textContent().catch(() => "?"), "box:", await item.locator(".fn-box").count(), "conv:", (await page!.locator("#conversation").textContent())?.slice(-400)); throw error; });
   const said = asked[0]!;
   assert.match(said, /Use this picture here/);
   assert.match(said, /dropped a picture on the mockup at pin 1 to use there/);

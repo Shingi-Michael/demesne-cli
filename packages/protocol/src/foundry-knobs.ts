@@ -1,7 +1,7 @@
 /// Piece 5 of pass 274, knobs: a page can name two to four of its own values
 /// (room, corners, a hue) as knobs. Over the opened mockup on Foundry each
-/// is a slider that changes the page at once, with no model run; one line
-/// sends the settings to the chat, and they become the next version.
+/// is a slider that changes the page at once, with no model run; where you
+/// leave them goes with what you ask for, and becomes the next version.
 ///
 /// A knob is one line in the page's head, bound to a custom property the
 /// page declares in :root and uses:
@@ -80,11 +80,9 @@ export const knobValue = (knob: Pick<FoundryKnob, "unit">, value: number) => `${
 /// A slider's step: whole numbers on a wide range, finer on a narrow one.
 export const knobStep = (knob: Pick<FoundryKnob, "min" | "max">) => { const span = knob.max - knob.min; return span >= 20 ? 1 : span >= 4 ? 0.5 : span >= 1 ? 0.05 : 0.01; };
 
-/// The settings a person left the knobs on, as the message that makes them the next version.
-export function knobsMessage(mockup: { id: string; title: string; version: number }, knobs: readonly FoundryKnob[], set: Readonly<Record<string, number>>): string {
-  const moved = knobs.filter((knob) => typeof set[knob.name] === "number" && set[knob.name] !== knob.value);
-  if (!moved.length) return "";
-  const lines = moved.map((knob) => `- ${knob.label}: ${knob.name} ${knobValue(knob, set[knob.name]!)} (was ${knobValue(knob, knob.value)})`);
-  return `On the Foundry page "${mockup.title}" (id ${mockup.id}, v${mockup.version}) I moved its knobs to where I like it:\n${lines.join("\n")}\n`
-    + "Make that the next version: foundry_read it, then foundry_edit only those values where the page declares them. Keep the knobs and change nothing else.";
-}
+/// The knobs a person moved from where the page set them.
+const moved = (knobs: readonly FoundryKnob[], set: Readonly<Record<string, number>>) => knobs.filter((knob) => typeof set[knob.name] === "number" && set[knob.name] !== knob.value);
+/// Where they left them, in words: "Room to 18px, Corners to 4px".
+export const knobsSaid = (knobs: readonly FoundryKnob[], set: Readonly<Record<string, number>>) => moved(knobs, set).map((knob) => `${knob.label} to ${knobValue(knob, set[knob.name]!)}`).join(", ");
+/// The same for the model: a line per knob, with the property it turns and what it was.
+export const knobsDetail = (knobs: readonly FoundryKnob[], set: Readonly<Record<string, number>>) => moved(knobs, set).map((knob) => `- ${knob.label}: ${knob.name} ${knobValue(knob, set[knob.name]!)} (was ${knobValue(knob, knob.value)})`).join("\n");

@@ -68,7 +68,7 @@ export function watchFoundryErrors(root: HTMLElement, store: Map<string, Foundry
       line.className = "fd-err";
       line.setAttribute("role", "status");
       line.dataset.key = key;
-      section.insertBefore(line, section.querySelector(":scope > .fd-said, :scope > .fd-notes"));
+      section.insertBefore(line, section.querySelector(":scope > .fd-notes"));
     }
     if (line.innerHTML !== inner) line.innerHTML = inner;
   }

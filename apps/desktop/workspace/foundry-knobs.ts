@@ -1,8 +1,9 @@
-/// Piece 5 of pass 274, knobs: the sliders over an opened mockup, one per
+/// Piece 5 of pass 274, knobs: the sliders of an opened mockup, one per
 /// value the page named as a knob (foundry-kit/knobs.js reads them off the
-/// page). Moving one changes the page at once, with no model run. Once any
-/// has moved, one quiet line offers to send the settings to the chat, where
-/// they become the next version.
+/// page). Moving one changes the page at once, with no model run. They sit
+/// in the line at the mockup's foot (foundry-line.ts, pass 298 A), beside
+/// the design they change, and where you leave them goes with what you ask
+/// for, to become the next version.
 import { KNOBS_MAX, KNOB_UNITS, knobStep, knobValue, type FoundryKnob } from "@demesne/protocol";
 
 const h = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -22,24 +23,25 @@ export function cleanKnobs(value: unknown): FoundryKnob[] {
   return knobs;
 }
 
-export const KNOBS_SEND = "Send these to the chat";
+/// A version's sliders: the values its page named, where you moved them, and where they stood when you last sent them.
+export interface KnobState { knobs: FoundryKnob[]; set: Record<string, number>; sent: Record<string, number> }
+/// Every version's sliders by "id:version", so they stand where you left them when you come back to it.
+export type KnobStore = Map<string, KnobState>;
 
-/// The row over the opened mockup: a slider per knob, and the line that sends them (hidden until one moves).
-export function knobsHTML(knobs: readonly FoundryKnob[]) {
-  if (!knobs.length) return "";
-  return `<div class="fd-knobs" role="group" aria-label="Knobs for this page" data-knobs="${h(JSON.stringify(knobs))}">`
-    + knobs.map((knob) => `<label class="fd-knob"><span>${h(knob.label)}</span><input type="range" min="${knob.min}" max="${knob.max}" step="${knobStep(knob)}" value="${knob.value}" data-knob="${h(knob.name)}" aria-label="${h(knob.label)}"><output>${h(knobValue(knob, knob.value))}</output></label>`).join("")
-    + `<span class="fd-knobs-say" role="status"><button type="button" class="fd-said-b fd-knobs-send" data-action="foundry-knobs-send" hidden>${KNOBS_SEND}</button></span></div>`;
+/// A page said which knobs it has. Told again (its demo starting over, another tab), what you moved stays moved.
+export function toldKnobs(store: KnobStore, key: string, knobs: FoundryKnob[]): KnobState {
+  const was = store.get(key), still = (values: Record<string, number> = {}) => Object.fromEntries(knobs.flatMap((knob) => values[knob.name] === undefined ? [] : [[knob.name, Math.min(knob.max, Math.max(knob.min, values[knob.name]!))]]));
+  const state = { knobs, set: still(was?.set), sent: still(was?.sent) };
+  store.set(key, state);
+  return state;
 }
+/// The sliders you moved and have not sent, each from where its chat last knew it: they go with what you ask for.
+export function knobsToSend(state: KnobState | undefined): FoundryKnob[] {
+  return (state?.knobs ?? []).map((knob) => ({ ...knob, value: state!.sent[knob.name] ?? knob.value })).filter((knob) => (state!.set[knob.name] ?? knob.value) !== knob.value);
+}
+export const knobAt = (state: KnobState, knob: FoundryKnob) => state.set[knob.name] ?? knob.value;
 
-/// What the sliders stand on now, by property; and whether any has left where the page set it.
-export function knobsSet(row: Element): { knobs: FoundryKnob[]; set: Record<string, number>; moved: boolean } {
-  let knobs: FoundryKnob[] = [];
-  try { knobs = cleanKnobs(JSON.parse((row as HTMLElement).dataset.knobs ?? "[]")); } catch { /* none */ }
-  const set: Record<string, number> = {};
-  for (const input of row.querySelectorAll<HTMLInputElement>("input[data-knob]")) {
-    const knob = knobs.find((one) => one.name === input.dataset.knob), value = Number(input.value);
-    if (knob && Number.isFinite(value)) set[knob.name] = Math.min(knob.max, Math.max(knob.min, value));
-  }
-  return { knobs, set, moved: knobs.some((knob) => set[knob.name] !== undefined && set[knob.name] !== knob.value) };
+/// A slider per knob, standing where you left it.
+export function knobsHTML(state: KnobState): string {
+  return state.knobs.map((knob) => `<label class="fl-knob"><span>${h(knob.label)}</span><input type="range" min="${knob.min}" max="${knob.max}" step="${knobStep(knob)}" value="${knobAt(state, knob)}" data-knob="${h(knob.name)}" aria-label="${h(knob.label)}"><output>${h(knobValue(knob, knobAt(state, knob)))}</output></label>`).join("");
 }

@@ -7,8 +7,7 @@
 /// the demo's words go on the quiet line under the stage.
 
 import { FOUNDRY_MAX_VARIANTS, isStyleColour } from "@demesne/protocol";
-import { knobValue } from "@demesne/protocol";
-import { cleanKnobs, knobsHTML, knobsSet } from "./foundry-knobs.ts";
+import { cleanKnobs, toldKnobs, type KnobStore } from "./foundry-knobs.ts";
 
 const STEADY = 1800, AGAIN = 1400, SETTLED = 350;
 const h = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -89,7 +88,9 @@ export function glanceRow(src: string, title: string, options: readonly StageOpt
     + `<figcaption><b>${h(option.name)}</b>${index === rec ? '<span class="fd-rec-pill">recommended</span>' : ""}</figcaption></figure>`).join("")}</div>`;
 }
 
-export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showing(key: string): string; stop(): void } {
+/// `turned` keeps where each version's sliders stand; `changed` hears when an opened mockup said which sliders it has,
+/// or shows another variant (the line at its foot, foundry-line.ts, draws both).
+export function watchFoundryStages(root: HTMLElement, turned: KnobStore = new Map(), changed?: () => void): { redrawn(): void; showing(key: string): string; turn(key: string, name: string, value: number): void; stop(): void } {
   const lives = new WeakMap<HTMLElement, Live>();
   const stages = () => [...root.querySelectorAll<HTMLElement>(".fd-stage")];
   const frameOf = (stage: HTMLElement) => stage.querySelector<HTMLIFrameElement>("iframe.fd-frame");
@@ -241,6 +242,7 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
     if (stage.closest(".fd-wipe-before")) return;
     const tabs = putOver(stage, variantTabs(options, shown, rec));
     showWalk(stage, options[shown]?.name);
+    if (stage.closest(".fd-open")) changed?.();
     tabs.addEventListener("click", (event) => {
       const tab = (event.target as Element).closest<HTMLElement>("[data-variant]");
       const frame = frameOf(stage), index = Number(tab?.dataset.variant);
@@ -256,6 +258,7 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
       state.ready = false; state.dirty = false; state.lost = false;
       frame.src = `${(frame.getAttribute("src") ?? "").replace(/&option=\d+/, "").replace(/&want=[^&]*/, "").replace("&first=1", "")}&option=${index}`;
       showWalk(stage, options[index]?.name);
+      changed?.();
     });
   }
   /// Piece 2 of pass 274, a whole flow: its page says which screens it has and which one shows; the map of them is over the stage.
@@ -277,13 +280,23 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
     stage.insertAdjacentHTML("beforebegin", html);
     return stage.previousElementSibling as HTMLElement;
   }
-  /// The numbers of the shown variant's parts, for its page to draw where they point.
+  /// The numbers of the shown variant's parts, for its page to draw where they point. They belong to the words that
+  /// explain them, so they are only there while those are on screen (pass 298): on a design you just look at, they read
+  /// as notes someone left.
+  const reading = new WeakSet<Element>();
   function marks(stage: HTMLElement) {
     const options = names.get(stage), name = options?.[Number(stage.dataset.split) || 0]?.name;
-    const section = walkSection(walkOf(stage), options ? name : undefined);
+    const walk = walkOf(stage), section = walk && reading.has(walk) ? walkSection(walk, options ? name : undefined) : null;
     const list = section ? [...section.querySelectorAll<HTMLElement>("li[data-at]")].map((item) => ({ n: Number(item.dataset.n), at: item.dataset.at! })) : [];
     try { frameOf(stage)?.contentWindow?.postMessage({ demesne: "marks", marks: list }, "*"); } catch {}
   }
+  const read = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) reading.add(target); else reading.delete(target);
+      target.closest(".fd-item")?.querySelectorAll<HTMLElement>(".fd-stage").forEach(marks);
+    }
+  }, { rootMargin: "0px 0px -90px 0px" });
+  const walks = () => root.querySelectorAll<HTMLElement>(".fd-item > .fd-walk").forEach((walk) => read.observe(walk));
   const lit = (event: Event) => {
     const item = (event.target as Element).closest?.<HTMLElement>(".fd-walk-parts li[data-n]");
     const walk = (event.target as Element).closest?.(".fd-walk");
@@ -294,9 +307,9 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
   root.addEventListener("pointerover", lit);
   root.addEventListener("pointerout", lit);
 
-  /// Piece 5 of pass 274, knobs: the page named some of its values; over the opened mockup each gets a slider.
-  /// A page that loads again (its demo starting over, another tab) is put back on what the sliders say.
-  const setKnobs = (stage: HTMLElement, set: Record<string, number>) => { try { frameOf(stage)?.contentWindow?.postMessage({ demesne: "knobs", set }, "*"); } catch {} };
+  /// Piece 5 of pass 274, knobs: the page named some of its values; the opened mockup gets a slider for each, in the
+  /// line at its foot. A page that loads again (its demo starting over, another tab) is put back on what they say.
+  const setKnobs = (stage: HTMLElement, set: Record<string, number>) => { if (Object.keys(set).length) try { frameOf(stage)?.contentWindow?.postMessage({ demesne: "knobs", set }, "*"); } catch {} };
   const named = new WeakMap<HTMLElement, ReturnType<typeof cleanKnobs>>();
   function knobs(stage: HTMLElement, reported: unknown) {
     const list = cleanKnobs(reported);
@@ -304,30 +317,19 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
     slide(stage, list);
   }
   function slide(stage: HTMLElement, list: ReturnType<typeof cleanKnobs>) {
-    const item = stage.closest<HTMLElement>(".fd-item.fd-open");
-    if (!item || !list.length) return;
-    const had = item.querySelector<HTMLElement>(".fd-knobs");
-    if (had) { const { set, moved } = knobsSet(had); if (moved) setKnobs(stage, set); return; }
-    // Quietly below the design, inside .fd-story before the utility row, never crowding above the canvas.
-    const story = item.querySelector<HTMLElement>(":scope > .fd-story");
-    const utils = story?.querySelector<HTMLElement>(":scope > .fd-utils");
-    if (utils) utils.insertAdjacentHTML("beforebegin", knobsHTML(list));
-    else if (story) story.insertAdjacentHTML("beforeend", knobsHTML(list));
-    else stage.insertAdjacentHTML("afterend", knobsHTML(list));
+    const key = stage.closest<HTMLElement>(".fd-item.fd-open")?.dataset.fd;
+    // Under the newer one laid over it, an earlier version keeps its own values: what you compare is what each was.
+    if (!key || !list.length || stage.closest(".fd-wipe-before")) return;
+    setKnobs(stage, toldKnobs(turned, key, list).set);
+    changed?.();
   }
-  const turned = (event: Event) => {
-    const input = event.target as HTMLInputElement, row = input.closest?.<HTMLElement>(".fd-knobs");
-    if (!row || !input.dataset?.knob) return;
-    const stage = row.closest(".fd-item")?.querySelector<HTMLElement>(".fd-stage");
-    const { knobs: all, set, moved } = knobsSet(row), knob = all.find((one) => one.name === input.dataset.knob);
-    if (!stage || !knob) return;
-    const output = input.nextElementSibling;
-    if (output) output.textContent = knobValue(knob, set[knob.name] ?? knob.value);
-    setKnobs(stage, { [knob.name]: set[knob.name] ?? knob.value });
-    const send = row.querySelector<HTMLButtonElement>(".fd-knobs-send");
-    if (send && !row.dataset.sent) send.hidden = !moved;
-  };
-  root.addEventListener("input", turned);
+  /// A slider moved: every stage that shows the opened mockup follows it.
+  function turn(key: string, name: string, value: number) {
+    const state = turned.get(key), knob = state?.knobs.find((one) => one.name === name);
+    if (!state || !knob || !Number.isFinite(value)) return;
+    state.set[name] = Math.min(knob.max, Math.max(knob.min, value));
+    for (const stage of root.querySelector(`.fd-item.fd-open[data-fd="${CSS.escape(key)}"]`)?.querySelectorAll<HTMLElement>(".fd-stage") ?? []) if (!stage.closest(".fd-wipe-before")) setKnobs(stage, { [name]: state.set[name]! });
+  }
 
   const stageFor = (source: MessageEventSource | null) => stages().find((stage) => frameOf(stage)?.contentWindow === source) ?? null;
   const heard = (event: MessageEvent) => {
@@ -380,6 +382,7 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
   resized.observe(root);
   fit(stages());
   stages().forEach(watch);
+  walks();
   /// The page was redrawn around its stages (foundry-keep.ts): a new one is watched, and one that was kept
   /// has its tabs, its walkthrough and its sliders put where its mockup has them now.
   function redrawn() {
@@ -395,11 +398,13 @@ export function watchFoundryStages(root: HTMLElement): { redrawn(): void; showin
       if (list?.length) { if (stage.closest(".fd-open")) slide(stage, list); else setKnobs(stage, Object.fromEntries(list.map((one) => [one.name, one.value]))); }
     }
     glances().forEach(fitGlance);
+    walks();
   }
   /// The variant a mockup shows, by its name ("" when it has only the one).
   function showing(key: string) {
-    const stage = root.querySelector<HTMLElement>(`.fd-item[data-fd="${CSS.escape(key)}"] > .fd-stage`);
+    const item = root.querySelector<HTMLElement>(`.fd-item[data-fd="${CSS.escape(key)}"]`);
+    const stage = item?.querySelector<HTMLElement>(":scope > .fd-stage, :scope > .fd-wipe > .fd-wipe-after > .fd-stage");
     return stage ? names.get(stage)?.[Number(stage.dataset.split) || 0]?.name ?? "" : "";
   }
-  return { redrawn, showing, stop() { window.removeEventListener("message", heard); root.removeEventListener("pointerover", lit); root.removeEventListener("pointerout", lit); root.removeEventListener("input", turned); seen.disconnect(); resized.disconnect(); } };
+  return { redrawn, showing, turn, stop() { window.removeEventListener("message", heard); root.removeEventListener("pointerover", lit); root.removeEventListener("pointerout", lit); seen.disconnect(); read.disconnect(); resized.disconnect(); } };
 }

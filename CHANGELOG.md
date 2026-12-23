@@ -6,6 +6,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Added
 
+- **Say it while you look at the design**: an opened mockup in Foundry has one line at its foot, and typing anywhere writes in it. Your words, the notes you pinned and the sliders you moved go as one message to the chat that made it. The line says the next version is being drawn and what changed when it takes its place, and it is where the model's questions and the yes it needs are asked and answered. Back and Esc go where you came from (the front page or the chat), and a mockup's part numbers show only while you read about them ([docs](docs/foundry.md#say-it-while-you-look-at-it)).
 - **What's new**: after an update the line above your name says so, and opens a page of every change you can see, newest first. **Open** goes to it, **Try it** starts a chat with the words ready, and **Read ↗** opens an article on the idea. A dot marks what you haven't opened yet. It is also in **Settings › General › Updates**.
 - **Steps open in place**: click a finished step in a chat and what it found unfolds under it, such as a file, a search with the matched words marked, a git diff, or what each failing test wanted and got. A step that failed says why on a line under it, without a click.
 - **A long command is written out whole before you allow it**, one command per line, above the composer, on Home and beside a thread. A notification can't show all of one, so it offers only **Deny**.

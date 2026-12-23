@@ -35,7 +35,7 @@ try {
   const errors: string[] = [];
   app.on("pageerror", (error) => errors.push(error.message));
   await app.locator("#composer-model").waitFor();
-  const editor = app.locator("textarea");
+  const editor = app.locator("#composer textarea");
   await app.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await app.waitForTimeout(200);
   await editor.fill("/foundry make a sheet of the soil samples"); await editor.press("Enter");

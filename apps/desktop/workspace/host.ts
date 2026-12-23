@@ -43,7 +43,7 @@ import {
   stopDaemon,
 } from "@demesne/setup/daemon-control.ts";
 import { replaySession } from "@demesne/workbench/history.ts";
-import type { ReplayEvent } from "@demesne/protocol";
+import type { QuestionState, ReplayEvent } from "@demesne/protocol";
 import { expandMentions } from "./prompt-editor.ts";
 import {
   isPlaceholderTitle,
@@ -52,7 +52,7 @@ import {
 import { ProviderAccounts, type ProviderEntry } from "./providers.ts";
 import { GoogleAIConnection } from "./google-ai.ts";
 import { BreakageWatch } from "./breakage.ts";
-import { FoundryMail, type MailPicture } from "./foundry-mail.ts";
+import { askAbout, FoundryMail, type MailPicture } from "./foundry-mail.ts";
 import { ThreadWatch } from "./thread-watch.ts";
 import { expandCustomCommand, loadCustomCommands, mergeSlashCommands, type CustomCommand } from "./custom-commands.ts";
 import { customizeView, newCustomizable, readCustomizable, writeCustomizable } from "./customize.ts";
@@ -159,6 +159,8 @@ export function remoteDaemonTokenPath(server: string, directory: string) {
 
 /// How often the sidebar looks in on chats still working in the background.
 const BACKGROUND_POLL_MS = 4_000;
+/// A chat that draws for the mockup you look at: what it wants a yes for shows under it soon after.
+const FOUNDRY_POLL_MS = 1_500;
 /// How often the sidebar looks for other agents (Heartbeat).
 const AGENTS_POLL_MS = 15_000;
 
@@ -242,6 +244,15 @@ export class WorkspaceHost {
     if (this.current!.questions.has(id)) return this.current!;
     return this.threads.chats().find(({ chat }) => chat.questions.has(id))?.chat ?? this.current!;
   }
+  /// A question answered, dismissed or drafted: its chat shows it so, unless it already knows something newer.
+  private questionMoved(home: ReturnType<WorkspaceHost["questionHome"]>, question: QuestionState) {
+    const latest = home.questions.get(question.id);
+    if (latest && question.revision >= (latest.revision ?? 0)) {
+      if (["answered", "cancelled"].includes(question.status)) home.questions.delete(question.id);
+      else if (question.revision > (latest.revision ?? 0) || question.draftVersion >= (latest.draftVersion ?? 0)) home.questions.set(question.id, question);
+    }
+    this.publish();
+  }
   /// The threads the chat you're in started, and the one whose line is open.
   readonly threads = new ThreadWatch({
     client: () => this.client,
@@ -260,7 +271,8 @@ export class WorkspaceHost {
     plans: (id) => this.plans.get(id) ?? false,
     taken: (id, turn, text) => {
       const session = this.current;
-      if (session?.session.id !== id) return;
+      // Another chat works on it: it is looked in on, so a question or an approval it stops at is heard here.
+      if (session?.session.id !== id) { void this.refreshSessions().catch(() => {}); return; }
       session.ensureTurn(turn);
       this.publish();
       void this.nameChat(session, text);
@@ -1187,9 +1199,9 @@ export class WorkspaceHost {
   /// While another chat of this project is still working, look in on it now
   /// and then, so the sidebar shows when it asks for you or settles.
   private async checkBackground() {
-    // This project's chats, and its thread chats running in their own worktrees.
+    // This project's chats, its thread chats running in their own worktrees, and any chat that works on words from Foundry's page.
     const branched = new Set(this.threads.state.list.map((job) => job.sessionId).filter(Boolean));
-    const busy = this.sessions.filter((session) => session.id !== this.current?.session.id && (session.workspace?.root === this.workspace || branched.has(session.id)) && ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
+    const busy = this.sessions.filter((session) => session.id !== this.current?.session.id && (session.workspace?.root === this.workspace || branched.has(session.id) || this.foundryMail.works(session.id)) && ["running", "queued"].includes(session.turns.at(-1)?.status ?? ""));
     const waiting = new Set<string>(), asks = new Map<string, AwayAsk>();
     await Promise.all(busy.map(async (session) => {
       try {
@@ -1202,7 +1214,7 @@ export class WorkspaceHost {
     this.waitingSessions = waiting;
     this.waitingAsks = asks;
     if (this.backgroundTimer) clearTimeout(this.backgroundTimer);
-    this.backgroundTimer = busy.length && !this.disposed ? setTimeout(() => { this.backgroundTimer = null; void this.refreshSessions(); }, BACKGROUND_POLL_MS) : null;
+    this.backgroundTimer = busy.length && !this.disposed ? setTimeout(() => { this.backgroundTimer = null; void this.refreshSessions(); }, busy.some((session) => this.foundryMail.works(session.id)) ? FOUNDRY_POLL_MS : BACKGROUND_POLL_MS) : null;
   }
   private loadingFiles: Promise<void> | null = null;
   async refreshFiles() {
@@ -2109,14 +2121,7 @@ export class WorkspaceHost {
       if (!pending) throw new Error("This question is no longer pending");
       if (pending.revision === undefined) throw new Error("Restart the updated daemon to answer questions in the composer");
       const result=await this.client.questionAction(id,parseQuestionActionRequest(args.action));
-      if (this.current === selected || this.threads.chats().some(({ chat }) => chat === selected)) {
-        const latest=selected.questions.get(id);
-        if (latest && result.question.revision >= (latest.revision ?? 0)) {
-          if (["answered","cancelled"].includes(result.question.status)) selected.questions.delete(id);
-          else if (result.question.revision > (latest.revision ?? 0) || result.question.draftVersion >= (latest.draftVersion ?? 0)) selected.questions.set(id,result.question);
-        }
-        this.publish();
-      }
+      if (this.current === selected || this.threads.chats().some(({ chat }) => chat === selected)) this.questionMoved(selected, result.question);
       return result;
     }
     if (method === "answer") {
@@ -2227,6 +2232,25 @@ export class WorkspaceHost {
       return this.foundryMail.send(string(args.letter, "message", 100), string(args.id, "chat", 200), string(args.text, "message"), pictures);
     }
     if (method === "foundry-sent") return this.foundryMail.state(string(args.letter, "message", 100));
+    // What the chat that draws a mockup asks about it, and your answer from under the mockup: no chat is opened for either.
+    if (method === "foundry-asks") {
+      const id = string(args.id, "artifact", 200), made = (Array.isArray(args.made) ? args.made : []).filter((turn): turn is string => typeof turn === "string").slice(0, 500);
+      return askAbout(await this.client.getSessionState(string(args.session, "chat", 200)), { id, made }, this.foundryMail.answered(id));
+    }
+    if (method === "foundry-answer" || method === "foundry-dismiss") {
+      const session = string(args.session, "chat", 200), id = string(args.question, "question id", 200), revision = Number(args.revision);
+      const answer = method === "foundry-answer" ? string(args.answer, "answer", 2000).trim() : null;
+      if (answer === "") throw new Error("The answer is empty");
+      const { question, turnId } = await this.client.questionAction(id, answer === null ? { action: "cancel", revision }
+        : { action: "answer", index: Number(args.index), revision, answer: { answer, source: args.source === "suggestion" ? "suggestion" : "typed" } });
+      // The chat you have open shows it answered at once.
+      if (this.current) this.questionMoved(this.questionHome(id), question);
+      void this.refreshSessions();
+      if (answer === null) return null;
+      // More to answer first, or a turn that started nothing: there is nothing to follow yet.
+      const turn = question.status === "answered" ? turnId ?? question.turnId : null;
+      return turn ? this.foundryMail.follow(string(args.letter, "message", 100), session, turn, string(args.id, "artifact", 200)) : null;
+    }
     if (method === "foundry-data-set") return this.client.foundrySetData(string(args.id, "artifact", 200), string(args.name, "name", 200), args.value ?? null);
     if (method === "foundry-ask") return this.client.foundryAsk(string(args.id, "artifact", 200), string(args.question, "question", 8000));
     if (method === "foundry-branch") {

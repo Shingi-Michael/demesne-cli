@@ -36,10 +36,12 @@ import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPa
 import { agentFace } from "@demesne/brand";
 import type { AgentRunsOn, MemoryView, SocialPost, SocialProfile, SocialRemembered, SocialsView } from "@demesne/client";
 import { dayLine } from "./assistant-chat.ts";
-import { chatOf, codeWithFiles, foundryPage, savedLine, shelfKey, versionsOf as foundryVersionsOf, type FoundryOpen } from "./foundry-page.ts";
+import { chatOf, codeWithFiles, earlierOf, foundryPage, savedLine, shelfKey, versionsOf as foundryVersionsOf, type FoundryOpen } from "./foundry-page.ts";
 import { galleryGrid, galleryPage, MAKE_KINDS, pageHead, type FoundryGallery, type GalleryView } from "./foundry-gallery.ts";
 import { placeEdit } from "./foundry-edit.ts";
-import { KNOBS_SEND, knobsSet } from "./foundry-knobs.ts";
+import { knobAt, knobsToSend, type KnobStore } from "./foundry-knobs.ts";
+import { changeMessage, changeSaid, type FoundryChange } from "./foundry-change.ts";
+import { FoundryLine, lineSays, plainAnswer, type LineAsk } from "./foundry-line.ts";
 import { watchFoundrySites } from "./foundry-sites.ts";
 import { errorMessage as foundryErrorMessage, watchFoundryErrors, type FoundryErrorState } from "./foundry-errors.ts";
 import { keptNote, newNoteStore, notesMessage as foundryNotesMessage, notePictureFile, readKeptNote, watchFoundryNotes, type FoundryNote } from "./foundry-notes.ts";
@@ -63,9 +65,9 @@ import { landShot, shotCardHTML, shotKey, shotPaste, shotsNote, type Rect, type 
 import { drawPdf, fileName as previewFileName, foldPreview, growPreview, PREVIEW_CARD, previewCardHTML, rectOfElement, resizePreview, type OpenPreview } from "./file-preview.ts";
 import { watchFoundryStages } from "./foundry-stage.ts";
 import { drawKept } from "./foundry-keep.ts";
-import { NOTHING_CAME, outAfter, outOnPage, outUnsent, type FoundryOut } from "./foundry-out.ts";
-import type { MailState } from "./foundry-mail.ts";
-import { knobsMessage, previewable, type CopyFormat, type FilePreview } from "@demesne/protocol";
+import { NOTHING_CAME, outAfter, outFor, outOnPage, outUnsent, type FoundryOut } from "./foundry-out.ts";
+import type { MailState, MockupAsk } from "./foundry-mail.ts";
+import { previewable, type CopyFormat, type FilePreview } from "@demesne/protocol";
 import { RepoFlowView } from "./repo-flow.ts";
 import { FileEditView } from "./file-edit.ts";
 import { deferredChanges } from "./display-runs.ts";
@@ -4968,6 +4970,8 @@ function keepFoundryNotes() {
   renderComposer();
 }
 foundryNotes.changed = keepFoundryNotes;
+foundryNotes.painted = () => paintFoundryLine();
+foundryNotes.refused = (why) => { if (foundryOpen) { foundryQuiet(foundryOpen); foundrySays(foundryOpen, why); } };
 /// The notes kept from before (a restart, an update) come back once the app is connected.
 async function loadWaitingNotes() {
   // A daemon that cannot say (an older one, or not up yet) is asked again a little later, not on every redraw.
@@ -5016,7 +5020,7 @@ async function carryFoundryNotes(keys: string[]): Promise<string> {
     parts.push(foundryNotesMessage({ id, title: mockup.title, version }, notes, pictured));
     foundryNotes.waiting.delete(key);
     foundryNotes.said.delete(key);
-    foundryOut.push({ letter: crypto.randomUUID(), kind: "notes", id, version, about: version, notes, session: state.session.id, chat, state: "working", rides: true });
+    foundryOut.push({ letter: crypto.randomUUID(), kind: "change", id, version, since: version, about: version, notes, session: state.session.id, chat, state: "working", rides: true });
   }
   outOnPage(foundryOut, foundryNotes);
   keepFoundryNotes();
@@ -5025,6 +5029,12 @@ async function carryFoundryNotes(keys: string[]): Promise<string> {
 }
 /// What was sent to the chats from Foundry and has not come back yet.
 let foundryOut: FoundryOut[] = [];
+/// What became of the last of it, by mockup, for the line at its foot: the version that landed, what the chat answered
+/// instead, or why it wasn't sent. It is over once you write something new.
+type FoundryNews = { kind: "landed"; version: number } | { kind: "answer" | "failed"; text: string; chat?: { id: string; title: string } };
+const foundryNews = new Map<string, FoundryNews>();
+/// Where the sliders of each version stand, by "id:version".
+const foundryTurns: KnobStore = new Map();
 /// Versions that came back from notes: each outlines what changed while the page stays open.
 const foundryChanged = new Set<string>();
 /// The variant a version that came back opens on: the one you were looking at (foundryOpenFollows).
@@ -5308,6 +5318,7 @@ function openPage(kind: "" | PageKind) {
       foundryChanged.clear(); foundryWant.clear();
       // Pass 273 A: the front page, unless a link asked for a mockup.
       if (!foundryFocus) { foundryGallery.one = null; foundryOpen = null; }
+      foundryFrontTop = 0;
     }
     foundrySaves = foundrySaveCount(); void loadFoundry();
   }
@@ -5349,8 +5360,7 @@ async function loadFoundry() {
     foundryVersions = shelf.versions ?? shelf.artifacts.map((item) => ({ artifactId: item.id, version: item.version, createdAt: item.updatedAt, sessionId: item.sessionId, note: "" }));
     foundryNames = shelf.artifacts.map(({ id, title, version, description, kind }) => ({ id, title, version, description: description ?? "", kind }));
     foundryUi.error = "";
-    foundryNotesBack();
-    foundryOpenFollows(opened ?? undefined);
+    foundryOpenFollows(opened ?? undefined, foundryNotesBack());
     foundryNotesCarry();
     keepFoundryNotes();
   } catch (error) {
@@ -5361,32 +5371,44 @@ async function loadFoundry() {
   renderPage();
   showFoundryFocus();
 }
-/// A mockup's notes came back as a new version (pass 233 A): it is on top,
-/// with what changed outlined, and the page goes to it.
-function foundryNotesBack() {
+/// What you asked for came back as a new version (pass 233 A, pass 298 A): its page outlines what changed, and the line at
+/// its foot says it is here. Looking at that mockup, you go on to the new version; anywhere else you stay where you are.
+function foundryNotesBack(): FoundryOut[] {
   const { left, back } = outAfter(foundryOut, foundryVersions ?? []);
   foundryOut = left;
   outOnPage(foundryOut, foundryNotes);
   for (const item of back) {
     const now = foundryList?.find((one) => one.id === item.id);
-    if (item.kind !== "notes" || !now) continue;
+    if (!now) continue;
+    foundryNews.set(item.id, { kind: "landed", version: now.version });
+    if (item.state === "working" && !item.rides) foundryLanded.push({ letter: item.letter, id: item.id, session: item.session });
+    if (item.kind !== "change") continue;
     foundryChanged.add(shelfKey(item.id, now.version));
-    if (pageOpen === "foundry") foundryFocus = { id: item.id };
+    if (foundryOpen?.id !== item.id && foundryLooking(shelfKey(item.id, item.version))) foundryFocus = { id: item.id };
   }
+  return back;
 }
-/// The mockup you have open was at its newest, and a newer version came (from its notes, its sliders, an error you
-/// sent or the chat): the newer one takes its place at the top, and the one you had goes under it. While you edit
-/// its text, or look at an older version, it stays where you are.
-function foundryOpenFollows(was: number | undefined) {
+/// Whether a mockup on the long page is on screen now. `most`: it covers the middle of it.
+function foundryLooking(key: string, most = false) {
+  const section = pageOpen === "foundry" && foundryGallery.one ? document.querySelector<HTMLElement>(`#page [data-fd="${CSS.escape(key)}"]`) : null;
+  if (!section) return false;
+  const view = el("stage").getBoundingClientRect(), box = section.getBoundingClientRect(), in_ = most ? view.height / 4 : 0;
+  return box.bottom > view.top + in_ && box.top < view.bottom - in_;
+}
+/// The mockup you have open was at its newest, and a newer version came (from the line at its foot, an error you
+/// sent or the chat): the newer one takes its place at the top, and the one you had goes under it. While you edit its
+/// text it stays where you are, and so does an older version, unless you asked for a change to that one.
+function foundryOpenFollows(was: number | undefined, back: readonly FoundryOut[]) {
   const open = foundryOpen, now = open && foundryList?.find((item) => item.id === open.id)?.version;
-  if (!open || !now || !was || now <= was || open.at !== was || open.editing) return;
-  const section = document.querySelector<HTMLElement>("#page .fd-item.fd-open"), view = el("stage").getBoundingClientRect(), box = section?.getBoundingClientRect();
-  const variant = foundryStages?.showing(shelfKey(open.id, open.at));
+  if (!open || !now || now <= open.at || open.editing) return;
+  if (open.at !== was && !back.some((item) => item.id === open.id && item.about === open.at)) return;
+  const variant = foundryStages?.showing(shelfKey(open.id, open.at)), looking = foundryLooking(shelfKey(open.id, open.at));
   if (variant) foundryWant.set(shelfKey(open.id, now), variant);
-  foundryOpen = { id: open.id, at: now, shown: now, ...(open.code !== undefined ? { code: null } : {}) };
+  foundryNews.set(open.id, { kind: "landed", version: now });
+  foundryOpen = { id: open.id, at: now, shown: now, ...(open.from ? { from: open.from } : {}), ...(open.code !== undefined ? { code: null } : {}) };
   if (open.code !== undefined) void foundryCode(foundryOpen);
   // Further down the long page, looking at another mockup, you stay there.
-  if (pageOpen === "foundry" && box && box.bottom > view.top && box.top < view.bottom) foundryFocus = { id: open.id };
+  if (looking) foundryFocus = { id: open.id };
 }
 /// Notes are pinned to a mockup's newest version. When a newer one arrives
 /// (from other notes, or from the chat), the notes still waiting move to it.
@@ -5409,7 +5431,7 @@ function foundryNotesTick() {
   // Notes that went with a message you typed: this chat is where they are.
   for (const item of foundryOut) if (item.rides && item.session === state.session?.id) void foundryEnded(item);
 }
-async function foundryEnded(item: FoundryOut) {
+async function foundryEnded(item: FoundryOut, done?: Extract<MailState, { state: "done" }>) {
   if (item.ended) return;
   item.ended = true;
   // One more read of the shelf, in case the save and the turn's end crossed.
@@ -5420,17 +5442,17 @@ async function foundryEnded(item: FoundryOut) {
   if (foundryUi.error) { left.ended = false; return; }
   dropOut(left);
   // A newer version that isn't this chat's (one you saved yourself, or a helper's) says enough by being there.
-  if (left.version === left.about) foundrySays(left, NOTHING_CAME);
+  if (left.version !== left.since || left.kind !== "change") return;
+  const chat = { id: left.session, title: left.chat };
+  foundryNews.set(left.id, done?.how ? { kind: "failed", text: done.how === "failed" ? "The chat stopped with an error before a new version came." : "It was stopped before a new version came.", chat }
+    : { kind: "answer", text: plainAnswer(done?.says ?? "") || NOTHING_CAME, chat });
+  if (left.notes.length) foundryNotes.said.set(shelfKey(left.id, left.version), NOTHING_CAME);
+  foundryNotesWatch?.paint(); paintFoundryLine();
 }
 function dropOut(item: FoundryOut) {
   foundryOut = foundryOut.filter((one) => one.letter !== item.letter);
   outOnPage(foundryOut, foundryNotes);
   foundryNotesWatch?.paint();
-}
-/// A word about something that was sent, where it was sent from.
-function foundrySays(item: FoundryOut, words: string) {
-  if (item.kind === "notes") { foundryNotes.said.set(shelfKey(item.id, item.version), words); foundryNotesWatch?.paint(); }
-  if (item.kind === "knobs") knobsSay(item, words, true);
 }
 /// The chat words about a mockup go to: the one that made it, in any project; the one you have open when that one is
 /// gone. A thread's mockup goes to the chat that started the thread.
@@ -5453,27 +5475,35 @@ function foundryOutIs(item: FoundryOut, now: MailState) {
   if (now.state === "failed") {
     const left = foundryOut.find((one) => one.letter === item.letter);
     if (left) foundryNotSent(left, now.error);
-  } else if (now.state === "done") void foundryEnded(item);
+  } else if (now.state === "done") void foundryEnded(item, now);
   else if (item.state !== now.state) {
     item.state = now.state;
     outOnPage(foundryOut, foundryNotes);
-    if (item.kind === "notes") { keepFoundryNotes(); foundryNotesWatch?.paint(); }
-    if (item.kind === "knobs") knobsSay(item, now.state === "line" ? `Waiting in “${item.chat}”: they become the next version when it is free` : `Sent to “${item.chat}”: they become the next version`);
+    if (item.notes.length) keepFoundryNotes();
+    foundryNotesWatch?.paint(); paintFoundryLine();
   }
 }
-/// Not sent: notes go back on their parts, and the line says why.
+/// Not sent: your words go back in the line, notes on their parts and sliders to be sent again, and the line says why.
 function foundryNotSent(item: FoundryOut, why: string) {
   dropOut(item);
   const key = shelfKey(item.id, item.version);
-  if (item.kind === "notes") {
-    foundryNotes.waiting.set(key, [...item.notes, ...(foundryNotes.waiting.get(key) ?? [])]);
-    keepFoundryNotes();
-  }
   if (item.kind === "error") {
     const errors = foundryErrors.get(shelfKey(item.id, item.about));
     if (errors) { delete errors.sent; errors.failed = `Not sent: ${why}`; }
     foundryErrorsWatch?.paint();
-  } else foundrySays(item, item.kind === "knobs" ? `Not sent: ${why}` : why);
+    return paintFoundryLine();
+  }
+  if (item.notes.length) {
+    foundryNotes.waiting.set(key, [...item.notes, ...(foundryNotes.waiting.get(key) ?? [])]);
+    foundryNotes.said.set(key, `Not sent: ${why}`);
+    keepFoundryNotes();
+  }
+  if (item.words) foundryLine?.back(item.id, item.words);
+  if (foundryOpen?.id === item.id) foundryQuiet(foundryOpen);
+  const turns = foundryTurns.get(shelfKey(item.id, item.about));
+  if (turns) for (const name of Object.keys(item.set ?? {})) delete turns.sent[name];
+  foundryNews.set(item.id, { kind: "failed", text: `Not sent: ${why}` });
+  foundryNotesWatch?.paint(); paintFoundryLine();
 }
 /// How far what you sent is, and, while Foundry is open and any chat works, whether something new was made: a chat
 /// that isn't the open one saves its mockups without this window hearing of it.
@@ -5482,9 +5512,11 @@ setInterval(async () => {
   if (!state || foundryRounding) return;
   const mail = foundryOut.filter((item) => !item.rides && item.state !== "sending" && !item.ended);
   const looking = pageOpen === "foundry" && foundryVersions !== null && (foundryRounds++ % 2 === 0) && (mail.length > 0 || state.sessions.some((item) => item.status === "running" || item.status === "queued"));
-  if (!mail.length && !looking) return;
+  if (!mail.length && !looking && !foundryLanded.length) return;
   foundryRounding = true;
   try {
+    for (const item of foundryLanded) if ((await api<MailState>("foundry-sent", { letter: item.letter })).state !== "working") foundryLanded = foundryLanded.filter((one) => one !== item);
+    if (foundryOpen && (mail.some((item) => item.id === foundryOpen?.id) || foundryLanded.some((item) => item.id === foundryOpen?.id))) await readFoundryAsk(true);
     for (const item of mail) foundryOutIs(item, await api<MailState>("foundry-sent", { letter: item.letter }));
     if (looking) {
       const shelf = await api<FoundryListResponse>("foundry-shelf"), marks = (list: readonly { artifactId: string; version: number }[]) => list.map((item) => shelfKey(item.artifactId, item.version)).join();
@@ -5497,28 +5529,174 @@ setInterval(async () => {
 const cropWindow = (rect: { x: number; y: number; width: number; height: number }) => api<{ data: string } | null>("desktop-crop", rect).then((shot) => shot?.data ?? null, () => null);
 /// Send a mockup's waiting notes as one message to the chat that made it,
 /// so one new version holds every correction. The page stays on Foundry.
+/// The opened mockup's go with whatever else is in the line at its foot.
 async function sendFoundryNotes(key: string) {
+  if (foundryOpen && key === shelfKey(foundryOpen.id, foundryOpen.at)) return sendFoundryLine();
   const notes = foundryNotes.waiting.get(key), at = key.lastIndexOf(":"), id = key.slice(0, at), version = Number(key.slice(at + 1));
   const mockup = foundryList?.find((item) => item.id === id);
   if (!notes?.length || !mockup || !state) return;
-  const item: FoundryOut = { letter: crypto.randomUUID(), kind: "notes", id, version, about: version, notes, session: "", chat: "", state: "sending" };
-  foundryNotes.waiting.delete(key);
-  foundryNotes.said.delete(key);
+  await sendFoundryChange({ letter: crypto.randomUUID(), kind: "change", id, version: mockup.version, since: mockup.version, about: version, notes, says: changeSaid({ notes }), session: "", chat: "", state: "sending" }, { notes });
+}
+/// Pass 298 A: everything in the line at the opened mockup's foot goes in one send: your words, its notes, its sliders.
+async function sendFoundryLine(words = foundryLine?.words() ?? "") {
+  const open = foundryOpen, mockup = open && foundryList?.find((item) => item.id === open.id);
+  if (!open || !mockup || !state || open.editing) return;
+  const key = shelfKey(open.id, open.at), notes = foundryNotes.waiting.get(key) ?? [], turns = foundryTurns.get(key), knobs = knobsToSend(turns);
+  if (!words && !notes.length && !knobs.length) return;
+  const set = Object.fromEntries(knobs.map((knob) => [knob.name, knobAt(turns!, knob)])), change = { words, notes, knobs, set };
+  if (turns) Object.assign(turns.sent, set);
+  foundryQuiet(open);
+  foundryLine?.sent();
+  await sendFoundryChange({ letter: crypto.randomUUID(), kind: "change", id: open.id, version: mockup.version, since: mockup.version, about: open.at, notes, words, says: changeSaid(change), set, session: "", chat: "", state: "sending" },
+    { ...change, newest: mockup.version, variant: foundryStages?.showing(key) || foundryWant.get(key) });
+}
+async function sendFoundryChange(item: FoundryOut, change: FoundryChange) {
+  const notes = item.notes, title = foundryList?.find((one) => one.id === item.id)?.title ?? "", key = shelfKey(item.id, item.about);
+  foundryNotes.waiting.delete(key); foundryNotes.said.delete(key); foundryNews.delete(item.id);
   foundryOut.push(item);
   try {
-    const chat = foundryChat(id, version);
+    const chat = foundryChat(item.id, item.about);
     item.session = chat.id; item.chat = chat.title;
     outOnPage(foundryOut, foundryNotes);
-    keepFoundryNotes();
-    foundryNotesWatch?.paint();
+    if (notes.length) keepFoundryNotes();
+    foundryNotesWatch?.paint(); paintFoundryLine();
     // Each part's picture goes with the message, as far as a message can carry pictures.
     // A note sent the moment it was written may still be having its picture taken.
     await Promise.race([Promise.all(notes.map((note) => note.picturing)), new Promise((done) => setTimeout(done, 1500))]);
     const pictured = notes.flatMap((note, index) => note.picture ? [index] : []).slice(0, 10);
-    await sendFoundryOut(item, foundryNotesMessage({ id, title: mockup.title, version }, notes, pictured), pictured.map((index) => ({ ...notePictureFile(notes[index]!, index), data: notes[index]!.picture! })));
+    await sendFoundryOut(item, changeMessage({ id: item.id, title, version: item.about }, { ...change, pictured }), pictured.map((index) => ({ ...notePictureFile(notes[index]!, index), data: notes[index]!.picture! })));
   } catch (error) { foundryNotSent(foundryOut.find((one) => one.letter === item.letter) ?? item, errorWords(error)); }
+  foundryNotesWatch?.paint(); paintFoundryLine();
+}
+/// The line at the opened mockup's foot (foundry-line.ts): one element beside the page, so a redraw never touches it.
+let foundryLine: FoundryLine | null = null;
+/// Changes that landed while their turn goes on: what it still wants a yes for is asked under the mockup too.
+let foundryLanded: { letter: string; id: string; session: string }[] = [];
+/// The question the opened mockup's chat still has about it. A model asks and draws on, or asks and ends its turn: either
+/// way it waits here until you answer or dismiss it. Read again when that chat changes, and while it works.
+let foundryAsked: { id: string; session: string; ask: MockupAsk | null } | null = null, foundryAskedAt = "", foundryAskReading = false;
+async function readFoundryAsk(again = false) {
+  const open = foundryOpen;
+  if (!open || !state || !foundryLine?.shown || foundryAskReading) return;
+  let session: string;
+  try { session = foundryChat(open.id, open.at).id; } catch { return; }
+  const chat = state.sessions.find((item) => item.id === session), made = (foundryVersions ?? []).flatMap((item) => item.artifactId === open.id && item.turnId ? [item.turnId] : []);
+  const at = JSON.stringify([open.id, session, made.length, chat?.status, chat?.turns, chat?.updatedAt, session === state.session?.id ? state.questions.map((item) => [item.id, item.revision]) : null]);
+  if (at === foundryAskedAt && !again) return;
+  foundryAskReading = true;
+  try {
+    const ask = await api<MockupAsk | null>("foundry-asks", { session, id: open.id, made });
+    foundryAskedAt = at;
+    const changed = JSON.stringify(ask) !== JSON.stringify(foundryAsked?.id === open.id ? foundryAsked.ask : null);
+    foundryAsked = { id: open.id, session, ask };
+    if (changed) paintFoundryLine();
+  } catch { /* The daemon is away for a moment: read again at the next change. */ }
+  finally { foundryAskReading = false; }
+}
+/// A command or a file the line can show whole: allowed there only when all of it can be read there.
+const lineFits = (what: string) => what.length <= 200 && !/[\r\n]/.test(what);
+/// What the chat that draws the opened mockup waits on you for, and how it is answered from here.
+function foundryAsk(id: string): (LineAsk & { answer?(words: string, picked: boolean): Promise<unknown>; dismiss?(): Promise<unknown>; decide?(allow: boolean): Promise<unknown> }) | null {
+  for (const session of new Set([...foundryOut.flatMap((item) => item.id === id && item.session && item.state === "working" ? [item.session] : []), ...foundryLanded.flatMap((item) => item.id === id ? [item.session] : [])])) {
+    if (session === state?.session?.id) {
+      const approval = state.approvals[0];
+      if (!approval) continue;
+      const input = approval.input as { argv?: unknown; command?: unknown; path?: unknown }, runs = approval.name === "run_command";
+      const what = runs ? Array.isArray(input.argv) ? input.argv.join(" ") : String(input.command ?? "") : String(input.path ?? "");
+      // Another agent changed the same file, or more than the line can show: the chat has the whole of it.
+      return { kind: "yes", wants: `Wants to ${runs ? "run" : approval.name.replace(/_/g, " ")}`, what: what.slice(0, 200), whole: !approval.overlap && lineFits(what), decide: (allow) => api("permission", { id: approval.id, decision: allow ? "allow_once" : "deny" }) };
+    }
+    const ask = state?.sessions.find((item) => item.id === session)?.ask;
+    if (ask?.kind !== "permission") continue;
+    const all = ask.command === undefined ? ask.target : Array.isArray(ask.command) ? ask.command.join(" ") : ask.command;
+    return { kind: "yes", wants: `Wants to ${ask.verb}`, what: all.slice(0, 200), whole: !ask.cut && lineFits(all) && !(ask.command === undefined && ask.target.endsWith("…")), decide: (allow) => api("away-permission", { session, id: ask.id, decision: allow ? "allow_once" : "deny" }) };
+  }
+  const asked = foundryAsked?.id === id ? foundryAsked : null, ask = asked?.ask;
+  if (!asked || !ask) return null;
+  return { kind: "question", text: ask.text, suggestions: ask.suggestions, open: ask.open,
+    answer: (words, picked) => sendFoundryAnswer(id, asked.session, ask, words, picked),
+    dismiss: () => api("foundry-dismiss", { session: asked.session, question: ask.id, revision: ask.revision }) };
+}
+/// Your answer goes to the chat that asked. The turn that works with it is followed like any change you ask for here.
+async function sendFoundryAnswer(id: string, session: string, ask: MockupAsk, words: string, picked: boolean) {
+  const letter = crypto.randomUUID(), now = await api<MailState | null>("foundry-answer", { letter, session, id, question: ask.id, index: ask.index, revision: ask.revision, answer: words, source: picked ? "suggestion" : "typed" });
+  const mockup = foundryList?.find((item) => item.id === id);
+  // The turn that asked still runs and is followed already: it reads the answer on its way.
+  if (!now || !mockup || foundryOut.some((item) => item.id === id && item.session === session && item.state === "working")) return;
+  foundryNews.delete(id);
+  foundryOut.push({ letter, kind: "change", id, version: mockup.version, since: mockup.version, about: foundryOpen?.id === id ? foundryOpen.at : mockup.version, notes: [], says: words, session, chat: state?.sessions.find((item) => item.id === session)?.title ?? "", state: "working" });
+  outOnPage(foundryOut, foundryNotes);
   foundryNotesWatch?.paint();
 }
+async function answerFoundryLine(id: string, act: (ask: NonNullable<ReturnType<typeof foundryAsk>>) => Promise<unknown> | undefined, words = "") {
+  const ask = foundryAsk(id);
+  if (!ask) return;
+  // Answered or put away: it is over here at once, and comes back if that didn't arrive.
+  if (ask.kind === "question" && foundryAsked) foundryAsked = { ...foundryAsked, ask: null };
+  try { await act(ask); }
+  catch (error) {
+    if (words) foundryLine?.back(id, words);
+    foundryNews.set(id, { kind: "failed", text: errorWords(error) });
+  }
+  paintFoundryLine();
+  void readFoundryAsk(true);
+}
+/// Draws the line for the mockup you have open, while it is what you look at; away otherwise.
+function paintFoundryLine() {
+  const open = pageOpen === "foundry" && foundryGallery.one ? foundryOpen : null, mockup = open && foundryList?.find((item) => item.id === open.id);
+  if (!open || !mockup || !state || !foundryLooking(shelfKey(open.id, open.at), true)) return foundryLine?.show(null);
+  foundryLine ??= new FoundryLine({
+    send: (words) => void sendFoundryLine(words),
+    answer: (words) => { const id = foundryOpen?.id; if (id) { foundryLine!.sent(); void answerFoundryLine(id, (ask) => ask.answer?.(words, false), words); } },
+    turn: (knob, value) => { if (foundryOpen) foundryStages?.turn(shelfKey(foundryOpen.id, foundryOpen.at), knob, value); },
+    // The first letter of something new: what landed, or was answered, has been read.
+    typed: () => {
+      const open = foundryOpen, news = open && foundryNews.get(open.id), read = !!news && news.kind !== "failed";
+      if (read) foundryNews.delete(open.id);
+      if (open && foundryQuiet(open) || read) paintFoundryLine();
+    },
+  }, el("main"));
+  const key = shelfKey(open.id, open.at), versions = foundryVersions ?? [], news = foundryNews.get(open.id), said = foundryNotes.said.get(key);
+  const out = outFor(foundryOut, open.id), landed = news?.kind === "landed" && news.version === open.at && !open.compare ? versions.find((item) => item.artifactId === open.id && item.version === open.at) : undefined;
+  let chat: { id: string; title: string } | null = null;
+  try { chat = foundryChat(open.id, open.at); } catch { /* its chat is gone and none is open: sending says so */ }
+  // A version that has just landed opens on the variant you were on, before its page has said so itself.
+  const name = foundryStages?.showing(key) || foundryWant.get(key) || mockup.title;
+  foundryLine.show({
+    id: open.id, still: !!mockup.built || !!open.editing, chat: chat?.title ?? "the chat", knobs: open.compare || open.code !== undefined ? undefined : foundryTurns.get(key),
+    offer: `Change ${name.length > 40 ? `${name.slice(0, 39).trimEnd()}…` : name}${open.at < mockup.version ? ` (v${open.at})` : ""}…`,
+    notes: (foundryNotes.waiting.get(key) ?? []).map((note) => `${note.name}: ${note.text}`),
+    says: lineSays({ chat: out?.item.session ? { id: out.item.session, title: out.item.chat } : news && "chat" in news && news.chat ? news.chat : chat,
+      editing: open.editing ? open.said || EDIT_SAID : undefined, ask: foundryAsk(open.id), saved: savedLine(open, mockup.kind),
+      failed: news?.kind === "failed" ? news.text : said && said !== NOTHING_CAME ? said : undefined,
+      drawing: out ? { version: mockup.version + 1, says: out.item.kind === "error" ? "The error it hit" : out.item.says ?? "", queued: out.item.state === "line", behind: out.behind } : null,
+      landed: landed ? { version: landed.version, note: landed.note, before: earlierOf(foundryVersionsOf(versions, open.id), landed.version) } : null,
+      answer: news?.kind === "answer" ? news.text : undefined }),
+  });
+  landedSoonOver(open.id, landed?.version);
+  void readFoundryAsk();
+}
+/// A version that landed says so until you have had time to read it with the window in front of you; then the line is
+/// yours again, sliders and all.
+let landedTimer = 0, landedFor = "";
+function landedSoonOver(id: string, version: number | undefined) {
+  const now = version === undefined || !document.hasFocus() ? "" : shelfKey(id, version);
+  if (now === landedFor) return;
+  landedFor = now; clearTimeout(landedTimer);
+  const over = () => {
+    if (foundryLine?.form.matches(":hover")) { landedTimer = window.setTimeout(over, 3_000); return; }
+    landedFor = "";
+    if (foundryNews.get(id)?.kind === "landed") { foundryNews.delete(id); paintFoundryLine(); }
+  };
+  if (now) landedTimer = window.setTimeout(over, 20_000);
+}
+window.addEventListener("focus", () => { if (foundryOpen) paintFoundryLine(); });
+/// Scrolled on to another mockup, the line goes; back at the one you opened, it returns.
+let foundryLineFrame = 0;
+el("stage").addEventListener("scroll", () => {
+  if (foundryLineFrame || pageOpen !== "foundry" || !foundryOpen) return;
+  foundryLineFrame = requestAnimationFrame(() => { foundryLineFrame = 0; if (foundryOpen && foundryLooking(shelfKey(foundryOpen.id, foundryOpen.at), true) !== !!foundryLine?.shown) paintFoundryLine(); });
+}, { passive: true });
 /// Errors come back: what a mockup hit while you used it goes to the chat that made it.
 async function sendFoundryError(key: string) {
   const at = key.lastIndexOf(":"), id = key.slice(0, at), version = Number(key.slice(at + 1));
@@ -5527,7 +5705,7 @@ async function sendFoundryError(key: string) {
   errors.sending = true; delete errors.failed;
   foundryErrorsWatch?.paint();
   try {
-    const chat = foundryChat(id, version), item: FoundryOut = { letter: crypto.randomUUID(), kind: "error", id, version, about: version, notes: [], session: chat.id, chat: chat.title, state: "sending" };
+    const chat = foundryChat(id, version), item: FoundryOut = { letter: crypto.randomUUID(), kind: "error", id, version: mockup.version, since: mockup.version, about: version, notes: [], session: chat.id, chat: chat.title, state: "sending" };
     foundryOut.push(item);
     errors.sent = `“${chat.title}”`;
     await sendFoundryOut(item, foundryErrorMessage({ id, title: mockup.title, version }, errors.errors)).catch((error) => foundryNotSent(item, errorWords(error)));
@@ -5536,10 +5714,13 @@ async function sendFoundryError(key: string) {
   foundryErrorsWatch?.paint();
 }
 /// A chat link opens Foundry's long page at that mockup (its newest version
-/// unless the link names one).
+/// unless the link names one). Back returns to where you pressed it (pass 298).
+let foundryFrontTop = 0;
 function openFoundry(id: string, version?: number) {
+  const front = pageOpen === "foundry" && !foundryGallery.one;
+  if (front) foundryFrontTop = el("stage").scrollTop;
   foundryFocus = { id, ...(version ? { version } : {}) };
-  growFoundry(id, version);
+  growFoundry(id, version, front ? "front" : pageOpen === "foundry" ? foundryOpen?.from : pageOpen ? undefined : "chat");
   if (pageOpen !== "foundry") openPage("foundry"); else { renderPage(); showFoundryFocus(); }
 }
 function showFoundryFocus() {
@@ -5555,11 +5736,20 @@ function showFoundryFocus() {
 // Pass 273 A: the front page's search follows each key, and never submits.
 document.addEventListener("input", (event) => { if (event.target instanceof HTMLInputElement && event.target.id === "fg-q") foundrySearchTyped(event.target.value); });
 document.addEventListener("submit", (event) => { if (event.target instanceof HTMLElement && event.target.matches(".fg-search")) event.preventDefault(); });
-/// Pass 273 A: on the front page, typing anywhere starts a search.
+/// The front page, as you left it.
+function foundryHome() {
+  foundryGallery.one = null; foundryOpen = null; foundryFocus = null;
+  renderPage(); paintFoundryLine(); el("stage").scrollTop = foundryFrontTop;
+}
+/// Pass 273 A: on the front page, typing anywhere starts a search. With a mockup open (pass 298 A) it goes in the line at
+/// its foot, also when the keyboard was in the mockup and its page had no use for the letter; the send key sends the line.
 document.addEventListener("keydown", (event) => {
-  if (pageOpen !== "foundry" || foundryGallery.one || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || overlay || event.key.length !== 1 || !/\S/.test(event.key)) return;
+  if (pageOpen !== "foundry" || event.defaultPrevented || event.isComposing || overlay || stopPresenting) return;
   const target = event.target as HTMLElement | null;
-  if (target?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+  if (target?.closest("input:not([type=range]), textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && foundryLine?.shown && foundryLine.ready) { event.preventDefault(); return foundryLine.submit(); }
+  if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1 || !/\S/.test(event.key)) return;
+  if (foundryGallery.one) { if (foundryLine?.shown) foundryLine.type(event.isTrusted ? "" : event.key); return; }
   document.querySelector<HTMLInputElement>("#page #fg-q")?.focus({ preventScroll: true });
 });
 /// Surfaces, options and demos on the long page (pass 221 A).
@@ -5705,20 +5895,20 @@ function drawFoundry(root: HTMLElement, html: string) {
   drawKept(root, html);
   const again = reading && (reading.isConnected ? reading : root.querySelector<HTMLElement>(`[data-fd="${CSS.escape(reading.dataset.fd!)}"]`));
   if (again) stage.scrollTop += again.getBoundingClientRect().top - at;
-  paintFoundrySaid();
   watchFoundryDocs(root);
   if (!foundryStages) {
-    foundryStages = watchFoundryStages(root);
+    foundryStages = watchFoundryStages(root, foundryTurns, () => paintFoundryLine());
     foundryNotesWatch = watchFoundryNotes(root, foundryNotes, (key) => void sendFoundryNotes(key), cropWindow, fitDropped);
     foundryErrorsWatch = watchFoundryErrors(root, foundryErrors, (key) => void sendFoundryError(key));
     foundrySitesWatch = watchFoundrySites(root, (id, host) => api("desktop-foundry-site", { id, host }));
-    return;
+    return paintFoundryLine();
   }
   foundryStages.redrawn();
   // A note being typed on a mockup that changed is put by, and follows it to a newer version.
   foundryNotesWatch?.letGo(); foundryNotesCarry(); foundryNotesWatch?.paint();
   foundryErrorsWatch?.paint();
   foundrySitesWatch?.paint();
+  paintFoundryLine();
 }
 /// Another page takes the place of Foundry's.
 function leaveFoundry() {
@@ -5727,6 +5917,7 @@ function leaveFoundry() {
   foundryErrorsWatch?.stop(); foundryErrorsWatch = null;
   foundrySitesWatch?.stop(); foundrySitesWatch = null;
   if (foundryNotesWatch) { foundryNotesWatch.stop(); foundryNotesWatch = null; foundryNotesCarry(); }
+  foundryLine?.show(null);
 }
 function renderPage() {
   syncFoundryWide();
@@ -7699,9 +7890,9 @@ function followLatest() {
 }
 /// Pass 262 C: the mockup you open grows where it sits on the long page,
 /// its newest version unless a link names one. Everything else stays look-only.
-function growFoundry(id: string, version?: number) {
+function growFoundry(id: string, version?: number, from?: FoundryOpen["from"]) {
   const at = version ?? foundryList?.find((item) => item.id === id)?.version ?? foundryVersions?.find((item) => item.artifactId === id)?.version;
-  foundryOpen = at ? { id, at, shown: at } : null;
+  foundryOpen = at ? { id, at, shown: at, ...(from ? { from } : {}) } : null;
 }
 /// The opened mockup's source, for its code view: read for the version it shows.
 async function foundryCode(open: FoundryOpen) {
@@ -7715,13 +7906,19 @@ async function foundryCode(open: FoundryOpen) {
   renderPage();
 }
 let foundrySaidTimer = 0;
-/// The opened mockup's quiet line after a save, painted in place.
-function paintFoundrySaid() {
-  const line = document.querySelector<HTMLElement>("#page .fd-open .fd-said");
-  if (!line) return;
-  const inner = foundryOpen ? savedLine(foundryOpen, (line.dataset.kind ?? "html") as FoundryArtifact["kind"]) : "";
-  line.innerHTML = inner;
-  line.hidden = !inner;
+/// What an action on the opened mockup says in the line at its foot (a save, a share, a new one started). It is over once
+/// there was time to read it, when you type or send something; `stays`: a link or a question waits for you.
+function foundrySays(open: FoundryOpen, said: string, stays = false) {
+  clearTimeout(foundrySaidTimer);
+  open.said = said;
+  if (said && !stays) foundrySaidTimer = window.setTimeout(() => { if (foundryOpen === open && foundryQuiet(open)) paintFoundryLine(); }, 12_000);
+  paintFoundryLine();
+}
+function foundryQuiet(open: FoundryOpen) {
+  if (open.editing || !(open.said || open.saved || open.share)) return false;
+  clearTimeout(foundrySaidTimer);
+  open.said = ""; open.saved = null; open.share = null;
+  return true;
 }
 async function foundryOpenAction(action: string, args: Record<string, any>) {
   if (action === "foundry-grow") {
@@ -7734,16 +7931,22 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
   if (!open) return action === "foundry-shrink" || action === "foundry-shown" || action === "foundry-code" || action === "foundry-copy" || action === "foundry-copy-show" || action === "foundry-edit" || action === "foundry-compare" || action === "foundry-branch" || action.startsWith("foundry-share");
   // Its other way of showing takes the design's place, so you are brought to it: the words you press are under a tall design.
   const toTop = () => { foundryFocus = { id: open.id, version: open.at }; renderPage(); showFoundryFocus(); };
+  if (action === "foundry-line-yes") { await answerFoundryLine(open.id, (ask) => ask.decide?.(args.allow === true)); return true; }
+  if (action === "foundry-line-answer") { await answerFoundryLine(open.id, async (ask) => { const picked = ask.kind === "question" ? ask.suggestions[Number(args.index)] : undefined; if (picked) await ask.answer?.(picked, true); }); return true; }
+  if (action === "foundry-line-dismiss") { await answerFoundryLine(open.id, (ask) => ask.dismiss?.()); return true; }
   if (action === "foundry-compare") {
+    if (foundryNews.get(open.id)?.kind === "landed") foundryNews.delete(open.id);
     open.compare = !open.compare;
     if (open.compare) { delete open.code; open.variant = foundryStages?.showing(shelfKey(open.id, open.shown)) || undefined; }
     toTop();
     return true;
   }
   if (action === "foundry-edit") { await foundryEdit(open); return true; }
-  if (action === "foundry-knobs-send") { await sendFoundryKnobs(open); return true; }
   if (action === "foundry-present") { presentFoundry(open); return true; }
   if (action === "foundry-shrink") {
+    // Back is where you came from (pass 298): the front page as you left it, the chat whose card you pressed, or its place on this page.
+    if (open.from === "front") { foundryHome(); return true; }
+    if (open.from === "chat") { foundryOpen = null; openPage(""); return true; }
     foundryOpen = null;
     foundryFocus = { id: open.id, version: open.at };
     renderPage(); showFoundryFocus();
@@ -7766,61 +7969,52 @@ async function foundryOpenAction(action: string, args: Record<string, any>) {
     return true;
   }
   if (action === "foundry-copy") {
-    open.said = "Saving a copy…"; open.saved = null; paintFoundrySaid();
+    open.saved = null; open.share = null; foundrySays(open, "Saving a copy…", true);
     try {
       const saved = await api<{ path: string; name: string; pdf: boolean; ready: boolean; others?: CopyFormat[] }>("desktop-foundry-copy", { id: open.id, version: open.shown, ...(args.format ? { format: args.format } : args.other ? { other: true } : {}) });
-      open.said = `Saved ${saved.name} to Downloads`;
       open.saved = { path: saved.path, pdf: saved.pdf, ready: saved.ready && !args.other && !args.format, others: args.other || args.format ? [] : saved.others ?? [] };
-    } catch (error) { open.said = `Couldn't save a copy: ${errorWords(error)}`; open.saved = null; }
-    clearTimeout(foundrySaidTimer);
-    foundrySaidTimer = window.setTimeout(() => { if (foundryOpen === open) { open.said = ""; open.saved = null; paintFoundrySaid(); } }, 12_000);
-    paintFoundrySaid();
+      foundrySays(open, `Saved ${saved.name} to Downloads`);
+    } catch (error) { open.saved = null; foundrySays(open, `Couldn't save a copy: ${errorWords(error)}`); }
     return true;
   }
   // Step 7: a new mockup that starts from the version shown; it opens in place of this one.
   if (action === "foundry-branch") {
     const from = open.shown;
-    open.said = "Starting a new one…"; open.saved = null; paintFoundrySaid();
+    open.saved = null; open.share = null; foundrySays(open, "Starting a new one…", true);
     try {
       const made = await api<{ id: string; title: string; version: number }>("foundry-branch", { id: open.id, version: from });
       if (foundryOpen !== open) return true;
-      const kept: FoundryOpen = { id: made.id, at: made.version, shown: made.version, said: `Started “${made.title}” from v${from}. Pin notes on it or name it in the chat to take it another way; the first stays as it was.` };
-      foundryOpen = kept;
+      foundryOpen = { id: made.id, at: made.version, shown: made.version, ...(open.from ? { from: open.from } : {}) };
       foundryFocus = { id: made.id, version: made.version };
-      clearTimeout(foundrySaidTimer);
-      foundrySaidTimer = window.setTimeout(() => { if (foundryOpen === kept) { kept.said = ""; paintFoundrySaid(); } }, 15_000);
+      foundrySays(foundryOpen, `Started “${made.title}” from v${from}. Say here how it should differ; the first stays as it was.`);
       await loadFoundry();
-    } catch (error) { open.said = `Couldn't start a new one: ${errorWords(error)}`; paintFoundrySaid(); }
+    } catch (error) { foundrySays(open, `Couldn't start a new one: ${errorWords(error)}`); }
     return true;
   }
   // Step 8: share the version shown as a link (a first share asks), copy or open it, or take it down.
   if (action === "foundry-share") {
     const version = open.shown;
-    open.saved = null; open.share = null; open.said = "Sharing…";
-    paintFoundrySaid();
+    open.saved = null; open.share = null; foundrySays(open, "Sharing…", true);
     try {
       const shared = await api<{ ask?: boolean; url?: string; version?: number; first?: boolean }>("desktop-foundry-share", { id: open.id, version, ...(args.yes ? { yes: true } : {}) });
       if (foundryOpen !== open) return true;
-      clearTimeout(foundrySaidTimer);
-      if (shared.ask) { open.said = ""; open.share = { asking: true }; }
-      else { open.share = { url: shared.url!, version: shared.version ?? version }; open.said = `Shared v${shared.version ?? version}${shared.first ? " (a new link can take a minute to open)" : ""}:`; }
-    } catch (error) { open.share = null; open.said = `Couldn't share it: ${errorWords(error)}`; }
-    paintFoundrySaid();
+      open.share = shared.ask ? { asking: true } : { url: shared.url!, version: shared.version ?? version };
+      foundrySays(open, shared.ask ? "" : `Shared v${shared.version ?? version}${shared.first ? " (a new link can take a minute to open)" : ""}:`, true);
+    } catch (error) { open.share = null; foundrySays(open, `Couldn't share it: ${errorWords(error)}`); }
     return true;
   }
-  if (action === "foundry-share-no") { open.share = null; open.said = ""; paintFoundrySaid(); return true; }
-  if (action === "foundry-share-copy" && open.share?.url) { await api("copy", { text: open.share.url }).catch(() => {}); open.said = "Link copied:"; paintFoundrySaid(); return true; }
+  if (action === "foundry-share-no") { foundryQuiet(open); paintFoundryLine(); return true; }
+  if (action === "foundry-share-copy" && open.share?.url) { await api("copy", { text: open.share.url }).catch(() => {}); foundrySays(open, "Link copied:", true); return true; }
   if (action === "foundry-share-open" && open.share?.url) { await api("open-link", { url: open.share.url }).catch(() => {}); return true; }
   if (action === "foundry-share-stop") {
     try {
       await api("desktop-foundry-unshare", { id: open.id });
-      open.share = null; open.said = "Stopped sharing: the page is taken down (GitHub can take a minute).";
-    } catch (error) { open.said = `Couldn't stop sharing: ${errorWords(error)}`; }
-    paintFoundrySaid();
+      open.share = null; foundrySays(open, "Stopped sharing: the page is taken down (GitHub can take a minute).");
+    } catch (error) { foundrySays(open, `Couldn't stop sharing: ${errorWords(error)}`); }
     return true;
   }
   if (action === "foundry-copy-show") {
-    if (open.saved) await api("desktop-show-copy", { path: open.saved.path }).catch((error) => { open.said = `Couldn't show it: ${errorWords(error)}`; paintFoundrySaid(); });
+    if (open.saved) await api("desktop-show-copy", { path: open.saved.path }).catch((error) => { open.said = `Couldn't show it: ${errorWords(error)}`; paintFoundryLine(); });
     return true;
   }
   return false;
@@ -7850,34 +8044,9 @@ function presentFoundry(open: FoundryOpen) {
   document.body.append(layer);
   stopPresenting = stop;
 }
-/// Piece 5 of pass 274: where you left the knobs goes to the chat that made the mockup as one message,
-/// and that chat's model keeps them as the next version. The page stays on Foundry.
-async function sendFoundryKnobs(open: FoundryOpen) {
-  const row = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs"), mockup = foundryList?.find((item) => item.id === open.id);
-  if (!row || !mockup || !state || row.dataset.sent) return;
-  const { knobs, set, moved } = knobsSet(row), version = open.shown;
-  const text = moved ? knobsMessage({ id: open.id, title: mockup.title, version }, knobs, set) : "";
-  if (!text) return;
-  const item: FoundryOut = { letter: crypto.randomUUID(), kind: "knobs", id: open.id, version, about: version, notes: [], session: "", chat: "", state: "sending" };
-  foundryOut.push(item);
-  knobsSay(item, "Sending…");
-  try {
-    const chat = foundryChat(open.id, version);
-    item.session = chat.id; item.chat = chat.title;
-    await sendFoundryOut(item, text);
-  } catch (error) { foundryNotSent(item, errorWords(error)); }
-}
-/// The line at the end of a mockup's knobs; `again`: they can be sent once more.
-function knobsSay(item: FoundryOut, words: string, again = false) {
-  if (foundryOpen?.id !== item.id || foundryOpen.shown !== item.version) return;
-  const row = document.querySelector<HTMLElement>("#page .fd-item.fd-open .fd-knobs"), line = row?.querySelector<HTMLElement>(".fd-knobs-say");
-  if (!row || !line) return;
-  if (again) delete row.dataset.sent; else row.dataset.sent = "1";
-  line.innerHTML = `<span class="fd-quiet">${h(words)}</span>${again ? `<button type="button" class="fd-said-b fd-knobs-send" data-action="foundry-knobs-send">${KNOBS_SEND}</button>` : ""}`;
-}
 async function foundryEdit(open: FoundryOpen) {
   if (!open.editing) {
-    open.said = "Reading…"; open.saved = null; paintFoundrySaid();
+    open.said = "Reading…"; open.saved = null; paintFoundryLine();
     try {
       const found = await api<{ source: string; version: number }>("foundry-get", { id: open.id, version: open.shown });
       if (foundryOpen !== open) return;
@@ -7893,17 +8062,15 @@ async function foundryEdit(open: FoundryOpen) {
   const editing = open.editing;
   if (!editing || foundryOpen !== open) return;
   if (!editing.changes) { open.editing = null; open.said = ""; renderPage(); return; }
-  open.said = "Saving your changes…"; paintFoundrySaid();
+  open.said = "Saving your changes…"; paintFoundryLine();
   try {
     const saved = await api<{ version: number }>("foundry-save", { id: open.id, source: editing.source, baseVersion: editing.base });
     if (foundryOpen !== open) return;
-    foundryOpen = { id: open.id, at: saved.version, shown: saved.version, said: `Kept your ${editing.changes === 1 ? "change" : `${editing.changes} changes`} as v${saved.version}` };
+    foundryOpen = { id: open.id, at: saved.version, shown: saved.version, ...(open.from ? { from: open.from } : {}) };
     foundryFocus = { id: open.id, version: saved.version };
-    const kept = foundryOpen;
-    clearTimeout(foundrySaidTimer);
-    foundrySaidTimer = window.setTimeout(() => { if (foundryOpen === kept) { kept.said = ""; paintFoundrySaid(); } }, 12_000);
+    foundrySays(foundryOpen, `Kept your ${editing.changes === 1 ? "change" : `${editing.changes} changes`} as v${saved.version}`);
     await loadFoundry();
-  } catch (error) { open.said = `Couldn't keep your changes: ${errorWords(error)}`; paintFoundrySaid(); }
+  } catch (error) { open.said = `Couldn't keep your changes: ${errorWords(error)}`; paintFoundryLine(); }
 }
 /// Step 4, compare: drag the line (or use the arrow keys on it) to move the cut, in place.
 function moveWipe(bar: HTMLElement, percent: number) {
@@ -7943,19 +8110,20 @@ window.addEventListener("message", (event) => {
   const next = placeEdit(open.editing.source, data.before.slice(0, 4000), data.after.slice(0, 4000));
   if (next === null) {
     frame.contentWindow?.postMessage({ demesne: "edit", action: "back", piece: data.piece }, "*");
-    open.said = "That text comes from a chart or repeats here, so it went back. Ask for it in the chat.";
+    open.said = "That text comes from a chart or repeats here, so it went back. Press Done, then ask for it here.";
   } else {
     open.editing.source = next;
     open.editing.changes++;
     open.said = `${open.editing.changes === 1 ? "1 change" : `${open.editing.changes} changes`}. Done keeps ${open.editing.changes === 1 ? "it" : "them"} as a new version.`;
   }
-  paintFoundrySaid();
+  paintFoundryLine();
 });
 document.addEventListener("keydown", (event) => {
   // While you edit, Esc belongs to the text (it puts a piece back); Done or × end editing.
-  if (event.key !== "Escape" || pageOpen !== "foundry" || !foundryOpen || foundryOpen.editing || event.defaultPrevented || event.isComposing) return;
-  if ((event.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable], #composer")) return;
+  if (event.key !== "Escape" || pageOpen !== "foundry" || !foundryGallery.one || foundryOpen?.editing || event.defaultPrevented || event.isComposing || overlay) return;
+  if ((event.target as HTMLElement | null)?.closest?.("input:not([type=range]), textarea, [contenteditable], #composer")) return;
   event.preventDefault();
+  if (!foundryOpen) return foundryHome();
   // One step back at a time: out of comparing or its source first, as the bar's own word does, then out of the mockup.
   void foundryOpenAction(foundryOpen.compare ? "foundry-compare" : foundryOpen.code !== undefined ? "foundry-code" : "foundry-shrink", {});
 });
@@ -7992,11 +8160,7 @@ async function foundryAction(action: string, args: Record<string, any>) {
   // Pass 273 A: the front page.
   // A card opens the long page at its mockup, grown to the full width, with every other mockup above and below it.
   if (action === "foundry-one") return openFoundry(String(args.id));
-  if (action === "foundry-home") {
-    foundryGallery.one = null; foundryOpen = null; foundryFocus = null;
-    renderPage(); el("stage").scrollTop = 0;
-    return;
-  }
+  if (action === "foundry-home") return foundryHome();
   // Step 2: a kind starts a new chat here with its words ready; nothing runs until you send.
   if (action === "foundry-make") {
     const one = MAKE_KINDS.find((item) => item.kind === args.kind);
@@ -9378,6 +9542,7 @@ function renderState(next: Snapshot) {
     if (on) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   });
   renderPage();
+  paintFoundryLine();
   renderAwake();
   renderLastChat();
   if (start) renderHero();

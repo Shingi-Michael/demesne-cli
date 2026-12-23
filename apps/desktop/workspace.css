@@ -1981,17 +1981,6 @@ html[data-theme="demesne-light"] .sidebar-row-actions .sidebar-pr.merged { color
 /* Piece 6 of pass 274, Present: a deck over the whole window, nothing else on it. */
 .fd-present { position: fixed; inset: 0; z-index: 4000; background: #000; }
 .fd-present-frame { display: block; width: 100%; height: 100%; border: 0; background: #000; }
-/* Piece 5 of pass 274, knobs: a quiet row of sliders over the opened mockup, one per value the page named. Grey; no colour. */
-.fd-knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; margin: 8px 2px 12px; color: var(--t2); font-size: 12.5px; line-height: 19px; }
-.fd-knob { display: inline-flex; align-items: center; gap: 9px; }
-.fd-knob output { min-width: 42px; color: var(--t3); font-variant-numeric: tabular-nums; }
-.fd-knob input[type=range] { -webkit-appearance: none; appearance: none; width: 132px; height: 16px; margin: 0; background: transparent; cursor: pointer; }
-.fd-knob input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--t2) 34%, transparent); }
-.fd-knob input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -5px; border-radius: 50%; background: var(--t1); box-shadow: 0 0 0 3px color-mix(in srgb, var(--t1) 0%, transparent); transition: box-shadow .15s; }
-.fd-knob input[type=range]:hover::-webkit-slider-thumb, .fd-knob input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--t1) 16%, transparent); }
-.fd-knob input[type=range]:focus-visible { outline: none; }
-.fd-knobs-say { display: inline-flex; align-items: center; gap: 9px; min-height: 19px; }
-.fd-knobs-say .fd-quiet { color: var(--t3); }
 .fd-notes-send { all: unset; padding: 0 7px; margin: 0 -7px; border-radius: 6px; color: var(--t2); cursor: pointer; }
 .fd-notes-send:hover, .fd-notes-send:focus-visible { background: color-mix(in srgb, var(--t2) 12%, transparent); color: var(--t1); }
 .fd-notes-work { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--t2) 30%, transparent); border-top-color: var(--t2); animation: rl-spin .8s linear infinite; }
@@ -3506,7 +3495,7 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .fd-open .fd-stage:not(.fd-s), .fd-open .fd-stage.graphic { height: max(520px, calc(100vh - 110px)); }
 .fd-open .fd-doc { max-width: none; }
 /* Opened mockup ("Just the Canvas"): one calm 40px sticky bar with back,
-   title, inline version pill, centered variant tabs and Reply in chat; knobs
+   title, inline version pill, centered variant tabs and Open chat; knobs
    and rare plain-word tools wait quietly below the design in .fd-story. */
 .fd-open > .fd-bar { position: sticky; top: 0; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; height: 40px; margin: 0 calc(var(--fd-pad) * -1); padding: 0 18px 0 14px; background: color-mix(in srgb, var(--panel, var(--ink)) 86%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-bottom: 1px solid var(--hair); }
 .fd-bar-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -3534,13 +3523,15 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .fd-chat-go { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 500; color: var(--acc, #8fb0fb); background: var(--acc-soft, color-mix(in srgb, var(--acc, #8fb0fb) 14%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc, #8fb0fb) 30%, transparent); cursor: pointer; white-space: nowrap; transition: background 140ms var(--ease); }
 .fd-chat-go:hover { background: color-mix(in srgb, var(--acc, #8fb0fb) 22%, transparent); }
 .fd-chat-go:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 2px; }
+/* The way to the whole chat, for when the line at the foot is not enough: quiet, since you ask on the design now (pass 298 A). */
+.fd-chat-go.quiet { padding: 0 8px; margin-right: -4px; color: var(--t3); font-weight: 400; background: none; box-shadow: none; }
+.fd-chat-go.quiet:hover { color: var(--t1); background: var(--tone2); }
 .fd-bar-exit { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 500; color: var(--t1); background: var(--tone2); box-shadow: inset 0 0 0 1px var(--hair2); cursor: pointer; white-space: nowrap; transition: background 140ms var(--ease); }
 .fd-bar-exit:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
 .fd-bar-exit:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 2px; }
 .fd-bar-meta { color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fd-open > .fd-story { margin-top: 20px; }
 .fd-open > .fd-story > .fd-ver { margin-top: 0; }
-.fd-open > .fd-story > .fd-knobs { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--hair); }
 .fd-utils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--hair); color: var(--t3); font-size: 12px; line-height: 18px; }
 .fd-utils-meta { color: var(--t3); font-variant-numeric: tabular-nums; }
 .fd-utils-meta .fd-link { color: var(--t2); }
@@ -3566,9 +3557,71 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .fd-wipe-tag { position: absolute; top: 10px; padding: 2px 8px; border-radius: 999px; background: rgba(20, 20, 20, .62); color: #fff; font-size: 11.5px; line-height: 17px; white-space: nowrap; pointer-events: none; }
 .fd-wipe-tag.was { right: 18px; }
 .fd-wipe-tag.now { left: 18px; }
-.fd-said { display: flex; align-items: center; gap: 10px; min-height: 19px; margin: 8px 2px 0; color: var(--t2); font-size: 12.5px; line-height: 19px; }
+/* Pass 298 A, one line at the foot: where you ask for a change to the opened
+   mockup, resting on the design. Glass like the pills, greys only; the one
+   thing that moves is the light on its edge while a version is drawn. */
+.fl { position: absolute; left: 50%; bottom: 22px; z-index: 40; width: min(720px, calc(100% - 64px)); transform: translateX(-50%); color: var(--t1); font-size: 13.5px; line-height: 20px; animation: fl-in 200ms var(--ease); }
+.fl[hidden] { display: none; }
+@keyframes fl-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+.fl-in { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; box-sizing: border-box; min-height: 46px; padding: 0 7px 0 20px; border-radius: 23px; cursor: text;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--t1) 9%, transparent), color-mix(in srgb, var(--t1) 3%, transparent)), color-mix(in srgb, var(--panel, var(--ink)) 90%, transparent);
+  backdrop-filter: blur(26px) saturate(1.3); -webkit-backdrop-filter: blur(26px) saturate(1.3);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 14%, transparent), 0 0 0 1px color-mix(in srgb, var(--t1) 11%, transparent), 0 18px 44px -14px rgb(0 0 0 / .55), 0 3px 10px rgb(0 0 0 / .2); }
+.fl.typing .fl-in { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 14%, transparent), 0 0 0 1px color-mix(in srgb, var(--t1) 24%, transparent), 0 18px 44px -14px rgb(0 0 0 / .55), 0 3px 10px rgb(0 0 0 / .2); }
+#foundry-line textarea { flex: 1 1 160px; min-width: 0; box-sizing: border-box; height: auto; min-height: 46px; max-height: 146px; margin: 0; padding: 13px 0; border: 0; outline: none; resize: none; background: none; color: var(--t1); font: inherit; caret-color: var(--t1); field-sizing: content; scrollbar-width: none; }
+#foundry-line textarea::placeholder { color: var(--t3); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Not being typed in, long words you haven't sent stay one line high, so the design keeps its room. */
+#foundry-line:not(.typing) textarea { max-height: 46px; overflow: hidden; white-space: nowrap; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+/* While it only speaks, the words' place is still there for the keyboard. */
+#foundry-line.alone textarea { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
+#foundry-line.still textarea, .fl.still .fl-go { display: none; }
+.fl.still .fl-in { cursor: default; padding-right: 20px; }
+.fl-say { display: none; min-width: 0; align-items: center; column-gap: 12px; }
+.fl.alone .fl-say { display: flex; flex: 1 1 200px; min-height: 46px; padding: 8px 0; box-sizing: border-box; }
+.fl.over .fl-say { display: flex; order: -1; flex: 1 0 100%; box-sizing: border-box; min-height: 40px; padding: 10px 9px 6px 0; box-shadow: 0 1px 0 color-mix(in srgb, var(--t1) 8%, transparent); }
+.fl-w { flex: 1 1 auto; min-width: 0; color: var(--t3); cursor: text; user-select: text; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.fl-w.one { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.fl-w b { color: var(--t1); font-weight: 500; }
+.fl-w.told { color: var(--t1); }
+.fl-w code { color: var(--t2); font: 12px/18px "JetBrains Mono", ui-monospace, Menlo, monospace; }
+.fl-more { flex: none; color: var(--t3); font-size: 12.5px; }
+.fl-dot { flex: none; width: 7px; height: 7px; margin-left: -4px; border-radius: 50%; background: var(--t1); box-shadow: 0 0 0 4px color-mix(in srgb, var(--t1) 14%, transparent); }
+/* It waits on you: the one bit of colour, as everywhere else in Demesne. */
+.fl-dot.need { background: var(--warn, #d9a441); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn, #d9a441) 18%, transparent); }
+.fl-do, .fl .fd-said-b { all: unset; box-sizing: border-box; flex: none; height: 28px; padding: 0 10px; margin: 0 -4px; border-radius: 99px; color: var(--t2); font-size: 12.5px; line-height: 28px; white-space: nowrap; cursor: pointer; transition: background 140ms var(--ease), color 140ms var(--ease); }
+.fl .fd-said-b { display: inline-block; height: 22px; line-height: 22px; margin: 0 0 0 4px; }
+.fl-do:hover, .fl .fd-said-b:hover { background: color-mix(in srgb, var(--t1) 10%, transparent); color: var(--t1); }
+.fl.over .fl-do { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); margin: 0; }
+.fl.over .fl-do.quiet { background: none; color: var(--t3); margin: 0 -6px 0 -8px; }
+.fl.over .fl-do:hover { background: color-mix(in srgb, var(--t1) 15%, transparent); color: var(--t1); }
+.fl-do:focus-visible, .fl .fd-said-b:focus-visible, .fl-go:focus-visible, .fl-chip:focus-visible { outline: 2px solid var(--electric, #4c8dff); outline-offset: 1px; }
+.fl-notes { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; margin-left: -8px; padding: 0 11px 0 9px; border-radius: 99px; background: color-mix(in srgb, var(--t1) 10%, transparent); color: var(--t2); font-size: 12.5px; cursor: default; }
+.fl-notes[hidden] { display: none; }
+.fl-pin { width: 9px; height: 9px; border-radius: 50% 50% 50% 2px; background: var(--t2); }
+.fl-knobs { flex: none; display: flex; align-items: center; gap: 8px 20px; cursor: default; }
+.fl-knobs[hidden] { display: none; }
+.fl.many .fl-knobs { order: -1; flex: 1 0 100%; flex-wrap: wrap; box-sizing: border-box; min-height: 40px; padding: 10px 9px 6px 0; box-shadow: 0 1px 0 color-mix(in srgb, var(--t1) 8%, transparent); }
+.fl-knob { display: inline-flex; align-items: center; gap: 9px; color: var(--t3); font-size: 12.5px; white-space: nowrap; }
+.fl-knob output { min-width: 34px; color: var(--t2); font-variant-numeric: tabular-nums; }
+.fl-knob input[type=range] { -webkit-appearance: none; appearance: none; width: 74px; height: 24px; margin: 0; background: transparent; cursor: pointer; }
+.fl.many .fl-knob input[type=range] { width: 62px; }
+.fl-knob input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--t1) 24%, transparent); }
+.fl-knob input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -5px; border-radius: 50%; background: var(--t1); box-shadow: 0 0 0 3px color-mix(in srgb, var(--t1) 0%, transparent); transition: box-shadow .15s; }
+.fl-knob input[type=range]:hover::-webkit-slider-thumb, .fl-knob input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--t1) 16%, transparent); }
+.fl-knob input[type=range]:focus-visible { outline: none; }
+.fl-set:empty { display: none; }
+.fl-chip { all: unset; box-sizing: border-box; height: 26px; max-width: 260px; padding: 0 11px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--t1) 10%, transparent); color: var(--t2); font-size: 12.5px; line-height: 26px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
+.fl-chip:hover { color: var(--t1); }
+.fl-go { all: unset; box-sizing: border-box; flex: none; align-self: flex-end; display: grid; place-items: center; width: 32px; height: 32px; margin: 7px 0; border-radius: 50%; background: color-mix(in srgb, var(--t1) 9%, transparent); color: var(--t3); cursor: default; transition: background 160ms var(--ease), color 160ms var(--ease); }
+.fl.ready .fl-go { background: var(--t1); color: var(--panel, var(--ink)); cursor: pointer; }
+.fl-go svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fl.lit .fl-in::after { content: ""; position: absolute; inset: -1px; border-radius: 24px; padding: 1.4px; pointer-events: none; background: conic-gradient(from var(--wait-a), transparent 0 8%, color-mix(in srgb, var(--t1) 95%, transparent) 20%, transparent 34% 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: wait-light 7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .fl { animation: none; } .fl.lit .fl-in::after { animation: none; } }
+/* The end of the page can be scrolled clear of the line. */
+#page[data-kind="foundry"]:has(.fd-open) { padding-bottom: 110px; }
+/* An opened mockup's notes and words are in the line; on the others they stay under it. */
+.fd-open > .fd-notes { display: none; }
 .fd-said-b { all: unset; padding: 0 7px; margin: 0 -3px; border-radius: 6px; color: var(--t2); cursor: pointer; }
-.fd-said-b:hover, .fd-said-b:focus-visible { background: color-mix(in srgb, var(--t2) 12%, transparent); color: var(--t1); }
 .fd-said-link { color: var(--t1); font-feature-settings: "calt" 0; user-select: text; margin-right: 4px; }
 /* Errors come back: a mockup that throws while you use it says so on one quiet
    line under it, with Send to the chat. A small amber dot is the only colour. */

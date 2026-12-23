@@ -14,9 +14,9 @@ Running the daemon straight from source (`bun run daemon`) reports `package.json
 
 ## Where it builds
 
-The repository is private, so GitHub Actions minutes come out of the account's monthly budget, and GitHub's macOS machines bill ten minutes for each minute they run. A few merges a day spend the month. When the budget is spent, GitHub starts no job at all ("The job was not started because an Actions budget is preventing further use"), and releases stop until the month turns over or the budget is raised.
+The repository is public, so GitHub's machines build every release for free (standard runners cost a public repository nothing), and `RELEASE_RUNNER` stays unset. It matters again only for a private copy: there, Actions minutes come out of the account's monthly budget, GitHub's macOS machines bill ten minutes for each minute they run, and once the budget is spent GitHub starts no job at all ("The job was not started because an Actions budget is preventing further use").
 
-So releases can build on your own Mac instead. A self-hosted runner costs no minutes.
+For that case releases can build on your own Mac instead. A self-hosted runner costs no minutes.
 
 | `RELEASE_RUNNER` variable | Jobs run on | Builds |
 | --- | --- | --- |

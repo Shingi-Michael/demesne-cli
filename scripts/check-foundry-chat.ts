@@ -96,7 +96,7 @@ try {
     const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host;
     return host?.session === id && !host.busy;
   }, plain.id);
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   await editor.fill("/foundry make me a small interactive mockup");
   await editor.press("Enter");
   const chips = page.locator("#conversation .fd-chip");

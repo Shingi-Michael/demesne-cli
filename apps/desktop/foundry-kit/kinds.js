@@ -63,7 +63,7 @@
       var box = stage.getBoundingClientRect();
       go(event.clientX - box.left < box.width / 3 ? at - 1 : at + 1);
     });
-    doc.addEventListener("keydown", function (event) {
+    function keys(event) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       var key = event.key;
       if (key === "ArrowRight" || key === "ArrowDown" || key === "PageDown" || key === " ") { event.preventDefault(); go(at + 1); }
@@ -72,7 +72,10 @@
       else if (key === "End") go(slides.length - 1);
       else if ((key === "n" || key === "N") && presenting && notes) { notes.hidden = !notes.hidden; if (hint) hint.classList.add("gone"); }
       else if (key === "Escape" && root.classList.contains("present")) { if (!presenting) root.classList.remove("present"); tell("stopped"); }
-    });
+    }
+    // Its own keys take no letter you type at it (note.js), so typing on a deck still reaches Foundry.
+    keys.demesne = true;
+    doc.addEventListener("keydown", keys);
     function tell(state) { try { parent.postMessage({ demesne: "deck", state: state, slide: at + 1, slides: slides.length }, "*"); } catch (e) {} }
     window.addEventListener("message", function (event) {
       var data = event.data;

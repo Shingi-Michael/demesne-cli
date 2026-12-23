@@ -50,6 +50,24 @@ test("the pill says how many in one line; the list escapes text and says who eac
   expect(listHTML([lines[1]!])).toContain(">Undo<");
 });
 
+test("a lesson is kept with what brings it back, listed first with a lamp (pass 293 A)", () => {
+  const turn = run("t1", [
+    tool({ rule: "Uses bun, not npm", learned: "project" }),
+    tool({ rule: "The brew ratio is 1:16 everywhere", learned: "lesson", files: ["src/brew.ts"], check: "bun test" }),
+    tool({ rule: "old lesson", learned: "lesson", forget: true }),
+  ]);
+  const lines = keptLines(turn);
+  expect(lines).toEqual([{ scope: "project", text: "Uses bun, not npm" }, { scope: "lesson", text: "The brew ratio is 1:16 everywhere", back: "src/brew.ts and bun test" }]);
+  const list = listHTML(lines);
+  expect(list).toContain('class="mp-list has-lesson"');
+  expect(list.indexOf("The brew ratio")).toBeLessThan(list.indexOf("Uses bun"));
+  expect(list).toContain('<span class="mp-back">Comes back with src/brew.ts and bun test</span>');
+  // Its × still drops the right line: the index is its place in what was kept.
+  expect(list).toMatch(/data-index="1"><span class="mp-who lesson"/);
+  expect(list).toContain("A lesson comes back with similar work");
+  expect(listHTML([{ scope: "you", text: "x" }])).toContain("About you goes to every project");
+});
+
 test("the morning pill shows a night's tidy once, and never one that was put back or changed nothing", () => {
   const night = { scope: "project" as const, at: "2026-12-22T03:12:00.000Z", changes: [{ kind: "merged" as const, before: ["Keep PRs small", "One change per PR"], after: "Prefers small PRs, one change each" }] };
   expect(tidiesToShow([night], [])).toEqual([night]);

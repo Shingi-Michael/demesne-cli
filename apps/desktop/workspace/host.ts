@@ -2160,7 +2160,7 @@ export class WorkspaceHost {
     if (method === "socials-profile") return (await this.client.socialProfile(string(args.agent, "agent", 40))).profile;
     if (method === "socials-model") return (await this.client.setAgentModel(string(args.agent, "agent", 40), args.model ? string(args.model, "model", 80) : null, args.effort ? string(args.effort, "thinking level", 10) : null)).runs;
     if (method === "socials-remember") return (await this.client.socialRemember(string(args.agent, "agent", 40), string(args.text, "memory", 140))).remembers;
-    if (method === "memory-forget") return await this.client.forgetMemory(memoryWhere(args), args.scope === "you" ? "you" : "project", string(args.text, "memory", 400));
+    if (method === "memory-forget") return await this.client.forgetMemory(memoryWhere(args), args.scope === "you" ? "you" : args.scope === "lesson" ? "lesson" : "project", string(args.text, "memory", 400));
     // Settings › Memory and the morning pill (pass 291).
     if (method === "memory-read") return await this.client.memory(memoryWhere(args));
     if (method === "memory-edit") return await this.client.editMemory(memoryWhere(args), args.scope === "you" ? "you" : "project", string(args.text, "memory", 400), string(args.to, "memory", 400));

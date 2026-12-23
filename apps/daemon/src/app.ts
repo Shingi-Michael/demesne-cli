@@ -13,6 +13,7 @@ import { fileText, linkTitle, MAX_COPY_BYTES, SourceError, SourceStore } from ".
 import { rememberTool } from "./remember.ts";
 import { editMemory, forgetMemory, memoryFile, readMemory, scopeFor } from "./memory.ts";
 import { lastTidy, MemoryTidy, putBackTidy } from "./dream.ts";
+import { forgetLesson, lessonsFile } from "./lessons.ts";
 import { routineTool } from "./routine-tool.ts";
 import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
@@ -1418,8 +1419,9 @@ export function createDaemonApp(options: {
       // Undo on the memory pill (pass 254): drop a line the model just kept.
       if (url.pathname === "/v1/memory/forget" && request.method === "POST") {
         const body = await readJson(request) as { session?: unknown; root?: unknown; scope?: unknown; text?: unknown };
-        if ((body.scope !== "you" && body.scope !== "project") || typeof body.text !== "string" || !body.text.trim()) return apiError("bad_request", "Say which line to forget", 400);
+        if ((body.scope !== "you" && body.scope !== "project" && body.scope !== "lesson") || typeof body.text !== "string" || !body.text.trim()) return apiError("bad_request", "Say which line to forget", 400);
         const root = (typeof body.session === "string" ? store.getSession(body.session)?.workspace?.root : undefined) ?? (typeof body.root === "string" && body.root ? body.root : undefined);
+        if (body.scope === "lesson") return json(forgetLesson(lessonsFile(root ?? plainRoot), body.text));
         const scope = scopeFor(body.scope, root, options.memoryHome);
         return json(forgetMemory(memoryFile(scope, root, options.memoryHome), scope, body.text));
       }

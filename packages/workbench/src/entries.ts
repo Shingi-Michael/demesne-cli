@@ -10,7 +10,7 @@ const TRACE_LIMIT = 64 * 1024;
 /// lines (starting, writing report) and any thinking an old event carries
 /// are dropped. Live updates and history replay share this, so a reopened
 /// session shows the same steps.
-export function applyToolProgress(tool: { trace?: TraceSegment[]; report?: string; asked?: string[]; crew?: "working" | "reported" | "stopped"; subagentModel?: string; subagentWhy?: string; repo?: import("@demesne/protocol").RepoFlow; handoff?: import("@demesne/protocol").HandoffCard; race?: import("@demesne/protocol").RaceCard; research?: import("@demesne/protocol").ResearchState }, payload: Record<string, unknown>): void {
+export function applyToolProgress(tool: { trace?: TraceSegment[]; report?: string; asked?: string[]; crew?: "working" | "reported" | "stopped"; subagentModel?: string; subagentWhy?: string; repo?: import("@demesne/protocol").RepoFlow; lessons?: import("@demesne/protocol").LessonBack[]; handoff?: import("@demesne/protocol").HandoffCard; race?: import("@demesne/protocol").RaceCard; research?: import("@demesne/protocol").ResearchState }, payload: Record<string, unknown>): void {
   if (isResearch(payload.research)) { tool.research = payload.research; return; }
   if (typeof payload.report === "string" && payload.report) tool.report = payload.report;
   // A sub-agent in the background (crew.ts): how it stands, and follow-ups from the chat.
@@ -21,6 +21,12 @@ export function applyToolProgress(tool: { trace?: TraceSegment[]; report?: strin
   if (isRaceCard(payload.race)) tool.race = payload.race;
   if (typeof payload.why === "string" && payload.why) tool.subagentWhy = payload.why;
   if (isRepoFlow(payload.repo)) tool.repo = payload.repo;
+  // Lessons from earlier failures that came back with this step (pass 293 A).
+  if (Array.isArray(payload.lessons)) {
+    const lessons = payload.lessons.filter((one): one is import("@demesne/protocol").LessonBack => !!one && typeof one === "object"
+      && typeof (one as Record<string, unknown>).text === "string" && typeof (one as Record<string, unknown>).after === "string" && typeof (one as Record<string, unknown>).day === "string");
+    if (lessons.length) tool.lessons = lessons;
+  }
   if (typeof payload.text !== "string" || !payload.text) return;
   const status = subagentStatus(payload.text);
   if (status) { if (status.model) tool.subagentModel = status.model; return; }
@@ -89,6 +95,8 @@ export interface ToolEntry {
   race?: import("@demesne/protocol").RaceCard;
   /// A `git commit` or `git merge` step's tree, drawn under its row.
   repo?: import("@demesne/protocol").RepoFlow;
+  /// Lessons from earlier failures that came back with this step, a quiet line under its row (pass 293 A).
+  lessons?: import("@demesne/protocol").LessonBack[];
 }
 /// `quiet`: a line on the step guide (a provider switch), not a band.
 /// `steer`: words you sent mid-turn, on the guide where the model read them.

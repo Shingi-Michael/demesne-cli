@@ -410,7 +410,7 @@ export class DemesneClient {
   async setAgentModel(agent: string, model: string | null, effort: string | null): Promise<{ runs: AgentRunsOn }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/model`, { method: "POST", body: JSON.stringify({ model, effort }) }); }
   async socialRemember(agent: string, text: string): Promise<{ remembers: SocialRemembered[] }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/remember`, { method: "POST", body: JSON.stringify({ text }) }); }
   /// Drops a line Demesne's memory just kept (the Undo on the memory pill).
-  async forgetMemory(where: string | MemoryWhere, scope: "you" | "project", text: string): Promise<{ forgotten: boolean; text?: string; left: string[] }> { return this.request("/v1/memory/forget", { method: "POST", body: JSON.stringify({ ...(typeof where === "string" ? { session: where } : where), scope, text }) }); }
+  async forgetMemory(where: string | MemoryWhere, scope: "you" | "project" | "lesson", text: string): Promise<{ forgotten: boolean; text?: string; left: string[] }> { return this.request("/v1/memory/forget", { method: "POST", body: JSON.stringify({ ...(typeof where === "string" ? { session: where } : where), scope, text }) }); }
   /// Both halves of memory for a chat or a project folder, each with its last tidy.
   async memory(where: MemoryWhere): Promise<MemoryView> { return this.request(`/v1/memory?${new URLSearchParams(where as Record<string, string>)}`); }
   async editMemory(where: MemoryWhere, scope: "you" | "project", text: string, to: string): Promise<{ edited: boolean; text?: string }> { return this.request("/v1/memory/edit", { method: "POST", body: JSON.stringify({ ...where, scope, text, to }) }); }

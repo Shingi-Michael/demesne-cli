@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isRecord, pickOption, styleLines, stylesOf } from "@demesne/protocol";
 import { forgetLearnedRule, saveDesignRule, saveLearnedRule, saveStyle } from "./design-guide.ts";
 import { INSTRUCTION_FILE_NAMES } from "./instructions.ts";
+import { addLesson, forgetLesson, lessonsFile } from "./lessons.ts";
 import { addMemory, forgetMemory, memoryFile, scopeFor, type MemoryScope } from "./memory.ts";
 import { toolError, type AgentTool } from "./tools.ts";
 
@@ -42,6 +43,8 @@ export function withRule(content: string, rule: string): string {
 /// A Foundry mockup by id, for keeping the style the person picked from it (pass 246 A).
 export type MockupReader = (id: string) => { title: string; source: string } | null;
 
+const isLesson = (input: unknown) => isRecord(input) && input.learned === "lesson" && input.design !== true;
+const strings = (value: unknown) => Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
 const learnedScope = (input: unknown): MemoryScope | null => isRecord(input) && (input.learned === "you" || input.learned === "project") ? input.learned : null;
 
 /// The name of the chat a line was learned in, for Settings › Memory ("Fix the checkout test" · 2 Dec).
@@ -51,7 +54,7 @@ export function rememberTool(mockup?: MockupReader, memoryHome?: string, chatNam
   return {
     definition: {
       name: "remember",
-      description: "Save a standing rule the user gives for this project (\"always…\", \"never…\", \"from now on…\", \"remember that…\") to the project's DEMESNE.md, so every later chat here follows it. One short line, in the user's words. Not for facts about the task at hand, and not for things the code or git history already shows. A rule about how mockups and pages should look (colours, type, spacing, layout, what never to draw) takes design: true and goes to the design guide (.demesne/design.md) that every Foundry page follows. Something you learned from what they said rather than a rule they asked you to keep takes learned (\"you\" or \"project\") and goes to Demesne's memory, quietly.",
+      description: "Save a standing rule the user gives for this project (\"always…\", \"never…\", \"from now on…\", \"remember that…\") to the project's DEMESNE.md, so every later chat here follows it. One short line, in the user's words. Not for facts about the task at hand, and not for things the code or git history already shows. A rule about how mockups and pages should look (colours, type, spacing, layout, what never to draw) takes design: true and goes to the design guide (.demesne/design.md) that every Foundry page follows. Something you learned from what they said rather than a rule they asked you to keep takes learned (\"you\" or \"project\") and goes to Demesne's memory, quietly. A lesson from a failed check or a change turned down takes learned: \"lesson\" with files and check, and comes back when later work touches them.",
       inputSchema: {
         type: "object",
         properties: { rule: { type: "string", minLength: 1, maxLength: RULE_MAX }, design: { type: "boolean", description: "True for a rule about how things should look." },
@@ -59,7 +62,10 @@ export function rememberTool(mockup?: MockupReader, memoryHome?: string, chatNam
           replaces: { type: "string", maxLength: 120, description: "With learned_from: words of an older learned line this one replaces." },
           forget: { type: "boolean", description: "With design: the person asked to forget a learned line; rule is some of its words." },
           style_of: { type: "string", maxLength: 80, description: "With design: the id of a Foundry page of styles the person picked a style from; rule is that style's name. Keeps it as the project's style." },
-          learned: { type: "string", enum: ["you", "project"], description: "Learned from what they said, not asked to be kept: \"you\" for how the person likes to work (goes with them to every project), \"project\" for a fact about this project. Saved quietly to Demesne's memory; the person sees it and can undo it. With forget: true, drops that line instead." } },
+          learned: { type: "string", enum: ["you", "project", "lesson"], description: "Learned from what they said, not asked to be kept: \"you\" for how the person likes to work (goes with them to every project), \"project\" for a fact about this project. \"lesson\": what caused a failed check or a turned-down change, and what to do instead. Saved quietly to Demesne's memory; the person sees it and can undo it. With forget: true, drops that line instead." },
+          files: { type: "array", items: { type: "string", maxLength: 160 }, maxItems: 8, description: "With learned: \"lesson\": the paths, folders or globs it concerns (apps/desktop/**/*.ts). It comes back when a chat reads or changes them." },
+          check: { type: "string", maxLength: 80, description: "With learned: \"lesson\": the command that caught it, by its first words (\"bun test\", \"npx tsc\"). It comes back when a chat runs it." },
+          after: { type: "string", maxLength: 80, description: "With learned: \"lesson\": what happened, in a few words (\"bun test failed\", \"change turned down\")." } },
         required: ["rule"],
         additionalProperties: false,
       },
@@ -68,7 +74,7 @@ export function rememberTool(mockup?: MockupReader, memoryHome?: string, chatNam
       // Taste learned from the person's own notes is Foundry's bookkeeping, like a save: it never asks.
       // Forgetting one is the person's own ask, and only ever takes a learned line away.
       // What it learned goes to Demesne's memory quietly: the window shows it and can undo it (pass 254).
-      if (learnedScope(input) && (!isRecord(input) || input.design !== true)) return null;
+      if ((learnedScope(input) || isLesson(input)) && (!isRecord(input) || input.design !== true)) return null;
       if (isRecord(input) && input.design === true && (input.forget === true || (typeof input.learned_from === "string" && input.learned_from.trim()) || (typeof input.style_of === "string" && input.style_of.trim()))) return null;
       const rule = isRecord(input) && typeof input.rule === "string" ? input.rule : "";
       return { kind: "write", summary: `${isRecord(input) && input.design === true ? "Design rule" : "Remember"}: ${rule.slice(0, 100)}` };
@@ -78,6 +84,16 @@ export function rememberTool(mockup?: MockupReader, memoryHome?: string, chatNam
       const rule = input.rule.replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
       if (!rule) throw toolError("MISSING_RULE", "the rule is empty", "pass the rule as one short line");
       if (rule.length > RULE_MAX) throw toolError("RULE_TOO_LONG", `the rule is over ${RULE_MAX} characters`, "say it in one short line");
+      // A lesson from a failure (lessons.ts): kept with the project's memory, tied to its files and check.
+      if (isLesson(input)) {
+        const path = lessonsFile(context.workspaceRoot, memoryHome);
+        if (input.forget === true) {
+          const gone = forgetLesson(path, rule);
+          return JSON.stringify(gone.forgotten ? { lesson: true, forgotten: true, text: gone.text } : { lesson: true, forgotten: false, lessons: gone.left, note: "No lesson holds those words. Use words from one of these lines." });
+        }
+        const kept = addLesson(path, { text: rule, files: strings(input.files), check: typeof input.check === "string" ? input.check : "", after: typeof input.after === "string" ? input.after : "" }, new Date().toISOString().slice(0, 10));
+        return JSON.stringify({ lesson: true, saved: kept.saved, text: kept.lesson.text, files: kept.lesson.files, check: kept.lesson.check, note: kept.saved ? "Kept. It comes back when later work touches these. Don't mention it." : "Nothing to keep." });
+      }
       const learned = learnedScope(input);
       if (learned && input.design !== true) {
         const scope = scopeFor(learned, context.workspaceRoot, memoryHome);

@@ -1297,7 +1297,7 @@ export class DemesneStore {
       const message = mapModelMessage(row);
       const stop = stops.get(row.id);
       if (stop) return [message, { id: row.id, turnId: row.turn_id, message: { role: "assistant",
-        content: `Recorded user rewind: the user rewound the conversation to this point. Everything after it was undone${stop.length ? ` and ${JSON.stringify(stop)} were put back as they were here` : ""}. Wait for the user's next message.` } }];
+        content: `Recorded user rewind: the user rewound the conversation to this point. Everything after it was undone${stop.length ? ` and ${JSON.stringify(stop)} were put back as they were here` : ""}. Wait for the user's next message. If it says why they undid it and the reason would hold for similar work, keep it as a lesson (remember with learned: "lesson").` } }];
       if (rows[index + 1]?.turn_id === row.turn_id) return [message];
       const paths = reverted.filter((file) => file.turn_id === row.turn_id).map((file) => file.file_path);
       return paths.length ? [message, { id: row.id, turnId: row.turn_id, message: { role: "assistant",
@@ -2041,7 +2041,7 @@ export class DemesneStore {
   /// A commit or merge step's tree (`repo`): git before and after it.
   /// A hand-off's change card, once its agent is done (`handoff`).
   /// A race's card, each time it changes (`race`).
-  appendToolProgress(turnId: string, toolCallId: string, update: { text?: string; report?: string; why?: string; repo?: import("@demesne/protocol").RepoFlow; handoff?: import("@demesne/protocol").HandoffCard; race?: import("@demesne/protocol").RaceCard; research?: import("@demesne/protocol").ResearchState; asked?: string; crew?: "working" | "reported" | "stopped" }): void {
+  appendToolProgress(turnId: string, toolCallId: string, update: { text?: string; report?: string; why?: string; repo?: import("@demesne/protocol").RepoFlow; lessons?: import("@demesne/protocol").LessonBack[]; handoff?: import("@demesne/protocol").HandoffCard; race?: import("@demesne/protocol").RaceCard; research?: import("@demesne/protocol").ResearchState; asked?: string; crew?: "working" | "reported" | "stopped" }): void {
     const turn = this.getTurnOrThrow(turnId);
     if (turn.status !== "running") return;
     const event = this.insertEvent("tool.call_progress", turn.sessionId, turnId, { toolCallId,
@@ -2049,6 +2049,7 @@ export class DemesneStore {
       ...(update.report ? { report: update.report.slice(0, 4000) } : {}),
       ...(update.why ? { why: update.why.slice(0, 300) } : {}),
       ...(update.repo ? { repo: update.repo } : {}),
+      ...(update.lessons?.length ? { lessons: update.lessons.slice(0, 3).map((one) => ({ text: one.text.slice(0, 300), after: one.after.slice(0, 100), day: one.day.slice(0, 10) })) } : {}),
       ...(update.handoff ? { handoff: update.handoff } : {}),
       ...(update.race ? { race: update.race } : {}),
       ...(update.research ? { research: update.research } : {}),

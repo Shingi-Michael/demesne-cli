@@ -100,7 +100,8 @@ export class FileEditView {
       button.setAttribute("aria-pressed", String(mode === this.mode));
       button.addEventListener("click", () => { this.mode = mode; this.limit = 250; this.draw(false); this.element.querySelector<HTMLButtonElement>(`.fe-mode[data-mode="${mode}"]`)?.focus(); });
     }
-    node("span", "fe-counts", diff ? `${regions.filter(region => !region.gap).length} regions · +${diff.added} −${diff.removed}` : "Text preview unavailable", controls);
+    const count = regions.filter(region => !region.gap).length;
+    node("span", "fe-counts", diff ? `${count} ${count === 1 ? "region" : "regions"} · +${diff.added} −${diff.removed}` : "Text preview unavailable", controls);
     const body = node("div", "fe-body", "", this.element);
     const available = this.mode === "diff" ? Boolean(diff) : this.mode === "before" ? model.beforeAvailable : model.afterAvailable;
     const exists = this.mode === "before" ? change.beforeExists : change.afterExists;

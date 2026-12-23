@@ -12,3 +12,10 @@ test("only the first line shows, and an empty message falls back", () => {
   expect(failReason("", "did not run")).toBe("did not run");
   expect(failReason("[CODE]")).toBe("failed");
 });
+
+test("a path that isn't there reads as its name and folder, and names keep their case", () => {
+  expect(failReason("Error: [NOT_FOUND] src/checkout/discount.ts: path does not exist. Hint: run list_files")).toBe("There's no file called discount.ts in src/checkout.");
+  expect(failReason("[NOT_FOUND] src/checkout: path does not exist. Hint: look")).toBe("There's nothing called checkout in src.");
+  expect(failReason("[NOT_FOUND] no file at notes.md. Hint: look")).toBe("There's no file called notes.md.");
+  expect(failReason("[UNREACHABLE] example.com doesn't resolve. Hint: check")).toBe("example.com doesn't resolve.");
+});

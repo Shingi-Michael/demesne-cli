@@ -250,7 +250,8 @@ export const GLASS_SHARP_DEFAULT = 70;
 export interface AgentRuns { model: string | null; effort: string | null; label: string; options: { id: string; label: string; note: string }[]; efforts: string[] | null }
 export interface SettingsRow { title: string; line?: string; control?: string; keywords?: string; fold?: string; tone?: "" | "bad" }
 /// A hidden group is only for search: its page draws the same things its own way.
-interface Group { name: string; right?: string; rows: SettingsRow[]; hint?: string; hidden?: boolean }
+/// A pair group puts its short rows two on a line.
+interface Group { name: string; right?: string; rows: SettingsRow[]; hint?: string; hidden?: boolean; pair?: boolean }
 interface Page { id: SettingsSection; title: string; sub: string; groups: Group[]; note?: string; html?: string }
 
 const toggle = (on: boolean, action: string, data: Record<string, unknown>, label: string) =>
@@ -285,7 +286,7 @@ function shortcuts(mac: boolean): Group[] {
   const cmd = mac ? "⌘" : "Ctrl+", alt = mac ? "⌥" : "Alt+";
   const row = (title: string, keys: string, line = ""): SettingsRow => ({ title, line, control: `<span class="st-keys">${kbd(keys)}</span>`, keywords: "shortcut key" });
   return [
-    { name: "Anywhere", rows: [row("New chat", `${cmd}N`), row("Search chats", `${cmd}K`), row("Open a folder", `${cmd}O`), row("Settings", `${cmd},`), row("Next and previous chat", "Ctrl+Tab Ctrl+⇧Tab"), row("Text size", `${cmd}+ ${cmd}− ${cmd}0`), row("Undo a delete", `${cmd}Z`)] },
+    { name: "Anywhere", pair: true, rows: [row("New chat", `${cmd}N`), row("Search chats", `${cmd}K`), row("Open a folder", `${cmd}O`), row("Settings", `${cmd},`), row("Next and previous chat", "Ctrl+Tab Ctrl+⇧Tab"), row("Text size", `${cmd}+ ${cmd}− ${cmd}0`), row("Undo a delete", `${cmd}Z`)] },
     { name: "On a tab", rows: [row("Move focus between tabs", "← → Home End", "Enter or Space opens the focused chat; Tab leaves the tab strip")] },
     { name: "In the composer", rows: [row("Send", "↵"), row("Steer the turn that is running", "↵", "Delivered after its next step"), row("Queue for after it", `${alt}↵`), row("Change mode", `${alt}M`, "Ask, Accept edits, Plan, Auto"), row("Commands", "/"), row("Files", "@"), row("Accept a suggestion", "Tab", `When the empty composer shows a suggested prompt; ${alt}→ works too`), row("Complete a command or file", "Tab", "While its suggestions are open; Shift+Tab moves focus backward"), row("Where a new chat lives", `${alt}P`, "On Home")] },
     { name: "Answering", rows: [row("Pick a choice", "1 9", "On a question or an approval"), row("Close a page or a sheet", "Esc")] },
@@ -617,7 +618,7 @@ function sorted(out: Page[], view: SettingsView): Page[] {
   const keys = page("keys");
   if (keys?.groups.length) {
     const open = view.fold === "keys", total = keys.groups.reduce((sum, group) => sum + group.rows.length, 0);
-    keys.groups = keys.groups.map((group, i) => i === 0 ? { ...group, name: open ? `Shortcuts · ${group.name}` : "Shortcuts", rows: [...group.rows, ...(open ? [] : [{ title: `All ${total} shortcuts`, line: "On a tab, in the composer and while answering", control: link("settings-fold", "Show", { fold: "keys" }), keywords: "shortcut key keyboard all" }])] } : { ...group, hidden: !open });
+    keys.groups = keys.groups.map((group, i) => i === 0 ? { ...group, name: open ? `Shortcuts · ${group.name}` : "Shortcuts", rows: [...group.rows, ...(open ? [] : [{ title: `All ${total} shortcuts`, line: "On tabs, in the composer, answering", control: link("settings-fold", "Show", { fold: "keys" }), keywords: "shortcut key keyboard all" }])] } : { ...group, hidden: !open });
     if (open) keys.groups.at(-1)!.rows.push({ title: "Fewer shortcuts", control: link("settings-fold", "Fewer", { fold: "keys" }, " quiet") });
   }
   const notifications = page("notifications");
@@ -763,7 +764,7 @@ function words(text: string, marks: string[]) {
 const rowHtml = (row: SettingsRow, marks: string[]) =>
   `<div class="st-row${row.fold ? " has-fold" : ""}"><div class="st-tx"><b>${words(row.title, marks)}</b>${row.line ? `<small${row.tone ? ` class="${row.tone}"` : ""}>${words(row.line, marks)}</small>` : ""}</div>${row.control ? `<div class="st-ctl">${row.control}</div>` : ""}</div>${row.fold ? `<div class="st-fold">${row.fold}</div>` : ""}`;
 const groupHtml = (group: Group, marks: string[]) =>
-  `<div class="st-head"><span>${h(group.name)}</span>${group.right ? `<span>${h(group.right)}</span>` : ""}</div><div class="st-group">${group.rows.map((row) => rowHtml(row, marks)).join("")}</div>${group.hint ? `<p class="st-hint">${h(group.hint)}</p>` : ""}`;
+  `<div class="st-head"><span>${h(group.name)}</span>${group.right ? `<span>${h(group.right)}</span>` : ""}</div><div class="st-group${group.pair ? " pair" : ""}">${group.rows.map((row) => rowHtml(row, marks)).join("")}</div>${group.hint ? `<p class="st-hint">${h(group.hint)}</p>` : ""}`;
 
 /// How well a row answers the words you typed: every word found counts,
 /// most in its name, then as a whole word, then anywhere in it.

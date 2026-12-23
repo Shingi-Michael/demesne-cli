@@ -631,6 +631,8 @@ body.desktop kbd { border: 0; border-radius: var(--r-sm); background: var(--tone
 .desktop #setup input { border: 0; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair2); }
 .desktop #setup footer .right > button, .desktop-primary { border: 0; border-radius: var(--r); }
 body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--acc) 55%, transparent); outline-offset: 2px; }
+/* Sidebar rows run to the edge of a scroller, which would cut the ring's sides off. */
+body.desktop #desktop-sidebar button:focus-visible { outline-offset: -2px; }
 /* Motion: what appears rises in, what folds eases, what you point at tints. */
 @keyframes desktop-rise { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
 @keyframes desktop-appear { from { opacity: 0; transform: translateY(4px); } }

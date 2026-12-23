@@ -19,7 +19,7 @@ export class GoogleAIForm {
     this.element.className = "st-google";
     this.element.setAttribute("aria-label", `${service} connection`);
     this.element.autocomplete = "off";
-    this.element.innerHTML = `${compatible ? '<label>Base URL<input type="url" name="base-url" spellcheck="false" maxlength="2048" required></label><p class="st-hint">Check the address before entering your key. Check key sends it to this endpoint to list models. No chat or files are sent.</p>' : ''}<label>API key<input type="password" name="${compatible ? "compatible" : anthropic ? "anthropic" : "google"}-key" aria-label="${service} API key" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="4096" required></label>
+    this.element.innerHTML = `${compatible ? '<label>Base URL<input type="url" name="base-url" spellcheck="false" maxlength="2048" required></label><p class="st-hint">Check the address before entering your key. Check key sends it to this endpoint to list models. No chat or files are sent. A server on your own machines can go without a key.</p>' : ''}<label>API key<input type="password" name="${compatible ? "compatible" : anthropic ? "anthropic" : "google"}-key" aria-label="${service} API key" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="4096"${compatible ? "" : " required"}></label>
       <div class="st-google-actions"><button type="submit" class="st-link">Check key</button><button type="button" class="st-link" data-google-forget>Clear / cancel</button></div>
       <label>Chat model<select aria-label="${service} chat model" disabled><option value="">Check a key to discover models</option></select></label>
       <p class="st-hint">${compatible ? "Choose a model that supports streamed Chat Completions and tools. Listing a model does not test those features." : anthropic ? "Checking lists the Claude models available to your key. It does not send a chat or generate tokens." : "Checking lists models only. Testing makes two small, potentially billable model requests with a harmless test tool. Your chats and files are not sent."}</p>
@@ -65,19 +65,22 @@ export class GoogleAIForm {
     this.status.textContent = "Key cleared from this form. No saved connection was removed.";
     this.controls();
   }
+  /// A key, or a server of your own that needs none (the host checks which it is).
+  private hasKey() { return Boolean(this.keyInput.value.trim()) || Boolean(this.compatible); }
+  private consents() { return this.remember.checked || !this.keyInput.value.trim(); }
   private controls() {
-    const ready = Boolean(this.keyInput.value.trim() && this.model.value) && !this.busy;
+    const ready = Boolean(this.hasKey() && this.model.value) && !this.busy;
     if (this.endpoint) this.endpoint.disabled = this.busy;
     this.keyInput.disabled = this.busy;
     this.remember.disabled = this.busy;
     this.model.disabled = this.busy || !this.model.value;
     this.element.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = this.busy;
     this.element.querySelector<HTMLButtonElement>("[data-google-test]")!.disabled = !ready;
-    this.element.querySelector<HTMLButtonElement>("[data-google-save]")!.disabled = !ready || !this.remember.checked;
+    this.element.querySelector<HTMLButtonElement>("[data-google-save]")!.disabled = !ready || !this.consents();
     this.element.setAttribute("aria-busy", String(this.busy));
   }
   private async run(action: "check" | "test" | "save") {
-    if (this.busy || !this.keyInput.value.trim() || (action !== "check" && !this.model.value) || (action === "save" && !this.remember.checked)) return;
+    if (this.busy || !this.hasKey() || (action !== "check" && !this.model.value) || (action === "save" && !this.consents())) return;
     const generation = ++this.generation;
     const operationId = this.operationId = [...crypto.getRandomValues(new Uint32Array(4))].map(n => n.toString(16)).join("-");
     this.busy = true;
@@ -102,7 +105,7 @@ export class GoogleAIForm {
       // The privileged handler returns curated, secret-free errors. Redact the
       // input again in case an unexpected bridge failure includes request data.
       const key = this.keyInput.value.trim();
-      this.status.textContent = error instanceof Error ? error.message.split(key).join("[redacted]").slice(0, 600) : "Google connection failed. Try again.";
+      this.status.textContent = error instanceof Error ? (key ? error.message.split(key).join("[redacted]") : error.message).slice(0, 600) : "Google connection failed. Try again.";
     } finally {
       if (generation === this.generation) {
         if (action !== "check" || failed) { this.keyInput.value = ""; this.remember.checked = false; }

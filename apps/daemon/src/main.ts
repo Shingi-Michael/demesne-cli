@@ -5,15 +5,14 @@ import { join } from "node:path";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { ConfigError, loadConfig, updateUserConfig, userConfigPath } from "@demesne/config";
-import { MultiProviderProcessor } from "./multi-provider-processor.ts";
-import { buildProviders, createProcessor, isLocalProvider, signedInAccounts } from "./providers-from-config.ts";
+import type { MultiProviderProcessor } from "./multi-provider-processor.ts";
+import { createProcessor, isLocalProvider, readyProviders, signedInAccounts } from "./providers-from-config.ts";
 import { createDaemonApp } from "./app.ts";
 import { ntfy } from "./notify-phone.ts";
 import { serveDaemon } from "./http-server.ts";
 import {
   runtimeProfileRequiresSingleInferenceSlot,
 } from "./ollama-runtime.ts";
-import { ProviderTurnProcessor } from "./provider-processor.ts";
 import { acquireDataDirectoryLock } from "./data-directory-lock.ts";
 import { BUILD, VERSION } from "./version.ts";
 import { CRASH_LOG_NAME, describeError, writeCrash } from "../../../packages/protocol/src/crash-log.ts";
@@ -176,12 +175,10 @@ function parseHost(value: string): string {
 
 /// Re-reads the user config and auth after signing in or out, and swaps the
 /// providers in place: no daemon restart.
-async function reloadProviders(processor: ProviderTurnProcessor | MultiProviderProcessor | undefined) {
-  if (!(processor instanceof MultiProviderProcessor)) throw new Error("Configure a provider in Demesne's setup first.");
+async function reloadProviders(processor: MultiProviderProcessor) {
   const { config: fresh } = loadConfig({ includeProject: false });
-  const { configs, processors } = buildProviders(fresh, dataDirectory, await signedInAccounts(dataDirectory));
-  if (processors.some((item) => !item)) throw new Error("Each configured provider requires a default model");
-  return processor.replaceFromCatalog(processors as ProviderTurnProcessor[], configs.map((item) => item.allowedModels ?? []), configs.map(isLocalProvider));
+  const { processors, allowed, local } = readyProviders(fresh, dataDirectory, await signedInAccounts(dataDirectory));
+  return processor.replaceFromCatalog(processors, allowed, local);
 }
 
 function prepareDataDirectory(configuredPath: string | undefined): string {

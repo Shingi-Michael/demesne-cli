@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import type { ProviderMessage, ProviderStreamEvent } from "@demesne/providers";
 import { defaultThinkingLevel, type ModelDescriptor } from "@demesne/protocol";
 import type { TurnInference } from "./processor.ts";
-import { agentPrompt, lines, short, stepLine, tail, type AgentLine, type AgentProcess } from "./agent-cli.ts";
+import { agentPrompt, chatsFolder, lines, short, stepLine, tail, toolChatKey, type AgentLine, type AgentProcess } from "./agent-cli.ts";
 import { toolDirs, toolPath } from "./tool-dirs.ts";
 
 export const OPENCODE_PREFIX = "opencode/";
@@ -213,11 +213,11 @@ export class OpencodeCli {
     });
   }
 
-  private async *run(target: { provider: string; model: string }, variant: string | null, chatId: string, cwd: string | undefined, messages: ProviderMessage[], signal: AbortSignal): AsyncGenerator<ProviderStreamEvent> {
+  private async *run(target: { provider: string; model: string }, variant: string | null, chatId: string, project: string | undefined, messages: ProviderMessage[], signal: AbortSignal): AsyncGenerator<ProviderStreamEvent> {
     const path = this.find();
     if (!path) throw new Error("OpenCode isn't installed on this machine (no `opencode` on PATH).");
-    if (!cwd) throw new Error("OpenCode works in a project: open one and start the chat there.");
-    const known = this.sessionFor(chatId);
+    const cwd = project ?? chatsFolder(dirname(this.sessionsPath)), key = toolChatKey(chatId, project);
+    const known = this.sessionFor(key);
     const child = this.spawn([path, ...opencodeArgs(agentPrompt(messages, !known), target, variant, known)], cwd);
     const stop = () => child.kill();
     signal.addEventListener("abort", stop, { once: true });
@@ -225,11 +225,11 @@ export class OpencodeCli {
     let said = "", error: string | null = null;
     try {
       // The first event comes at once: a model may think a long while.
-      yield { type: "reasoning_delta", delta: `OpenCode is working in ${cwd}\n` };
+      yield { type: "reasoning_delta", delta: `OpenCode is working${project ? ` in ${project}` : ""}\n` };
       for await (const line of lines(child.stdout)) {
         if (signal.aborted) throw signal.reason;
         for (const item of parseOpencodeLine(line, cwd)) {
-          if (item.session) this.remember(chatId, item.session);
+          if (item.session) this.remember(key, item.session);
           if (item.step) yield { type: "reasoning_delta", delta: `${item.step}\n` };
           if (item.said) {
             // Words between steps are its narration; the last ones are its answer.

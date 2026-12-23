@@ -485,6 +485,19 @@ export function agentPrompt(messages: ProviderMessage[], withTranscript: boolean
   return transcript ? `Earlier in this chat:\n\n${transcript.trim()}\n\nNow:\n${asked}` : asked;
 }
 
+/// Where a tool works in a chat with no project: a folder of Demesne's own,
+/// empty until something is written there, never your home folder (these
+/// tools change files in their folder without asking). The desktop's Home
+/// stands in the same one.
+export function chatsFolder(dataDirectory: string): string {
+  const path = join(dataDirectory, "chats");
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  return path;
+}
+/// Tools keep their sessions by folder, so one started there can't carry on
+/// in a project: a chat you move starts a new one, told the chat so far.
+export const toolChatKey = (chatId: string, cwd: string | undefined) => cwd ? chatId : `${chatId}/no-project`;
+
 export async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffered = "";
@@ -791,11 +804,11 @@ export class AgentCli {
     });
   }
 
-  private async *run(kind: AgentKind, chatId: string, cwd: string | undefined, messages: ProviderMessage[], signal: AbortSignal, choice = this.choice(kind.id)): AsyncGenerator<ProviderStreamEvent> {
+  private async *run(kind: AgentKind, chatId: string, project: string | undefined, messages: ProviderMessage[], signal: AbortSignal, choice = this.choice(kind.id)): AsyncGenerator<ProviderStreamEvent> {
     const path = this.find(kind.command);
     if (!path) throw new Error(`${kind.name} isn't installed on this machine (no \`${kind.command}\` on PATH).`);
-    if (!cwd) throw new Error(`${kind.name} works in a project: open one and start it there.`);
-    const known = this.sessionFor(chatId, kind.id);
+    const cwd = project ?? chatsFolder(this.dataDirectory), key = toolChatKey(chatId, project);
+    const known = this.sessionFor(key, kind.id);
     // Claude Code takes the session id we give it; Codex names its own.
     const resume = known ? { id: known, fresh: false } : kind.id === "claude" ? { id: randomUUID(), fresh: true } : null;
     const prompt = agentPrompt(messages, !known);
@@ -814,11 +827,11 @@ export class AgentCli {
     const state: AgyState = { words: {} };
     try {
       // The first event comes at once: an agent may think a long while.
-      yield { type: "reasoning_delta", delta: `${kind.name} is working in ${cwd}\n` };
+      yield { type: "reasoning_delta", delta: `${kind.name} is working${project ? ` in ${project}` : ""}\n` };
       for await (const line of lines(child.stdout)) {
         if (signal.aborted) throw signal.reason;
         for (const item of parseAgentLine(kind.id, line, cwd, state)) {
-          if (item.session) this.remember(chatId, kind.id, item.session);
+          if (item.session) this.remember(key, kind.id, item.session);
           if (item.step) yield { type: "reasoning_delta", delta: `${item.step}\n` };
           if (item.said) {
             // Words between steps are its narration; the last ones are its answer.

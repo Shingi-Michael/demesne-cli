@@ -26,6 +26,8 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Fixed
 
+- Claude Code, Antigravity and OpenCode models answer in **Just a chat** too, where they used to stop with "works in a project". They work in a folder of Demesne's own (`<data dir>/chats`), never your home folder, and a chat you move to a project carries on there.
+- Home's sky follows the window: after a resize the ship no longer covers the greeting, and in a window too short for it only the sky shows.
 - The window opens in the look you left: your theme, glass and ink are there from the first frame, also when you switch projects or try again after an error. The starting and error screens had no background until the app was up, so on glass their words sat on the bare wallpaper.
 - When Demesne can't start, the window says why. A mistake in `config.toml` now names the file, the table and the key, where it used to say only "Error invoking remote method 'demesne:request': Error: Desktop backend exited (1)".
 - A window in full screen stays in its full-screen look after you switch projects.

@@ -17,7 +17,7 @@ bun install --frozen-lockfile
 bun run desktop
 ```
 
-Use **Open project** to select a folder. Your sessions and private `desktop-ui.json` preferences remain in the same daemon data directory.
+The first time, Home asks what should answer you (see [The first run](#the-first-run)). Use **Open project** to select a folder. Your sessions and private `desktop-ui.json` preferences remain in the same daemon data directory.
 
 ## Build an app
 
@@ -32,6 +32,18 @@ Every merge to `main` makes a release with platform artifacts and checksums, inc
 A release build updates itself. A minute after it starts, and every four hours after that, it looks for a newer release, downloads it in the background and checks it against the release's checksum. The new version goes in when you press **Restart** once it says the new version is ready, or the next time the app opens; if it doesn't start, the old app comes back. **Settings › General › Update Demesne by itself** turns this off. Builds from source are left alone.
 
 macOS releases are signed with Demesne's own self-signed certificate so that Screen Recording and Accessibility permissions survive updates. They are not Developer ID signed or notarized yet, so macOS warns on first launch of a downloaded copy (the install script avoids this). The release workflow signs for Developer ID and notarizes as soon as the Apple account's secrets are added; see [macOS release signing](macos-release-signing.md).
+
+## The first run
+
+On a computer where nothing is connected yet, Home asks one thing: what should answer you. It looks at what the computer already has and offers each with one press:
+
+- **Claude Code**, **Antigravity** and **OpenCode**, when installed, use the plan or models they are signed in to ([Claude and Gemini on your own plans](plan-models.md)).
+- **Codex** uses your ChatGPT plan after one browser sign-in of Demesne's own. Demesne never reads another application's credentials.
+- **Ollama**, **LM Studio** and **llama.cpp**, when running on this computer, need no key.
+
+Below those are ChatGPT and OpenRouter by browser, and **An API key or your own server**, which opens **Settings › Models and agents**. A server on your own machines needs no key there either. The first thing you connect is ready at once, with no restart. Then Home has its usual composer, and a row to open a project until you have one.
+
+Implementation: [first-run.ts](../apps/desktop/workspace/first-run.ts), [compatible-settings.ts](../apps/desktop/workspace/compatible-settings.ts), `NothingConnected` in [processor.ts](../apps/daemon/src/processor.ts). Read more: [designing empty states](https://www.nngroup.com/articles/empty-state-interface-design/), [why a first run should be short](https://www.nngroup.com/articles/onboarding-tutorials/).
 
 ## Closing the app and stopping work
 

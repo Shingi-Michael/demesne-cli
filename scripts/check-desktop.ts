@@ -449,7 +449,7 @@ try {
   await capture("01-start");
   // An idle project opens prompt-first.
   await page.getByPlaceholder("Ask about this project…").waitFor();
-  assert.match(await page.locator("#home-when").innerText(), /^\S+$/);
+  assert.equal(await page.locator("#home-when").innerText(), "test answers you now", "before the first chat, Home says what answers");
   assert.equal(await page.locator("#home-when + h1").count(), 1, "time is directly above the greeting");
   assert.equal(await page.locator("#hero .away, #hero .hero-eyebrow svg").count(), 0, "no idle summary or decorative label");
   assert(await page.locator("#hero .intro + #hero-composer textarea").isVisible(), "the shared composer follows the greeting");
@@ -1054,17 +1054,15 @@ try {
   await page.locator("#page .st-row").filter({ hasText: "shortcuts" }).getByRole("button", { name: "Show" }).click();
   assert(await page.locator("#page .st-keys").count() > 10, "the shortcuts unfold on General");
   await page.locator("#settings-nav .st-nav").filter({ hasText: "Models and agents" }).click();
+  await page.locator("#page .st-row").filter({ hasText: "An API key" }).getByRole("button", { name: "Add a key" }).click();
   await page.locator("#page .st-row").filter({ hasText: "OpenAI or compatible endpoint" }).waitFor();
   await capture("02-providers");
   await page.locator("#settings-nav .st-back").click();
   await until(() => page.locator("#page").isHidden(), "Back to chats closes Settings");
   await type("/providers");
-  await page.locator("#overlay .menu-row").filter({ hasText: "Provider setup" }).waitFor();
-  await page.locator("#overlay .menu-row").filter({ hasText: "Provider setup" }).click();
-  await page.locator("#setup:not([hidden])").waitFor();
-  await capture("02-setup");
+  await page.locator("#overlay .menu-row").filter({ hasText: "OpenAI or compatible endpoint" }).waitFor();
   await page.keyboard.press("Escape");
-  await page.locator("#setup").waitFor({ state: "hidden" });
+  await page.locator("#overlay").waitFor({ state: "hidden" });
   if (await page.locator("#page").isVisible()) await page.keyboard.press("Escape");
   // The /providers run above is recent now; the command list below starts fresh.
   await page.evaluate(() => localStorage.removeItem("demesne.recentCommands"));

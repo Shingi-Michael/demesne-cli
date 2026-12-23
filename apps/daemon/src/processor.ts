@@ -1,6 +1,6 @@
 import { withoutNotes } from "./chat-notes.ts";
 import type { ProviderStreamLimits } from "./provider-limits.ts";
-import type { ModelDescriptor, PlanLimits, RuntimeProfileStatus } from "@demesne/protocol";
+import { NOTHING_CONNECTED, type ModelDescriptor, type PlanLimits, type RuntimeProfileStatus } from "@demesne/protocol";
 import type { ProviderMessage, ProviderStreamEvent, ProviderToolDefinition } from "@demesne/providers";
 
 export interface TurnInference {
@@ -125,6 +125,17 @@ export function snapshotTurnInference(
       return processor.stream(messages, tools, signal, thinkingEnabled);
     },
   });
+}
+
+/// A new computer: nothing is connected yet. The window reads this provider
+/// name and shows the first run on Home; a turn sent anyway says what to do.
+export class NothingConnected implements TurnProcessor {
+  readonly providerId = NOTHING_CONNECTED;
+  readonly modelId = NOTHING_CONNECTED;
+  async listModels(): Promise<ModelDescriptor[]> { return []; }
+  async *stream(): AsyncGenerator<ProviderStreamEvent> {
+    throw new Error("Nothing is connected to answer yet. Pick one on Home, or under Settings › Models and agents.");
+  }
 }
 
 export class PlaceholderTurnProcessor implements TurnProcessor {

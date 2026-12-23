@@ -259,6 +259,26 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 @keyframes away-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .away-fold { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 8px 0 4px; padding-left: 12px; box-shadow: -1px 0 0 var(--hair2); }
 /* Back to the chat you were last in, with the last thing you asked. */
+/* The first run (first-run.ts): nothing answers yet, so Home asks what should, where the composer will be. */
+#home-first { width: 100%; }
+.fr-lead { margin: -6px 0 0; color: var(--t2); font-size: 14px; line-height: 21px; }
+.fr-looking { margin: 18px 0 0; color: var(--t3); font-size: 13px; line-height: 20px; }
+.fr-head { margin: 20px 0 8px; color: var(--t2); font-size: 13px; font-weight: 500; line-height: 20px; }
+.fr-group { width: 100%; overflow: hidden; border-radius: 14px; background: color-mix(in srgb, var(--panel) 62%, transparent); box-shadow: 0 0 0 1px var(--hair), inset 0 1px 0 rgb(var(--ink-fg) / .07); }
+:root[data-appearance="light"] .fr-group { background: linear-gradient(rgb(255 255 255 / .82), rgb(255 255 255 / .62)); }
+.fr-row { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 9px 14px; }
+.fr-row + .fr-row { box-shadow: inset 0 1px 0 rgb(var(--ink-fg) / .05); }
+.fr-ico { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--t2); background: color-mix(in srgb, var(--t1) 7%, transparent); box-shadow: 0 0 0 1px var(--hair); }
+.fr-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fr-tx { flex: 1; min-width: 0; }
+.fr-tx b { display: block; color: var(--t1); font-size: 13.5px; font-weight: 500; line-height: 19px; }
+.fr-tx small { display: block; margin-top: 1px; color: var(--t3); font-size: 12.5px; line-height: 18px; }
+.fr-go { flex: none; min-width: 58px; height: 28px; padding: 0 13px; border: 0; border-radius: 14px; color: var(--t1); font: inherit; font-size: 12.5px; background: color-mix(in srgb, var(--t1) 9%, transparent); box-shadow: 0 0 0 1px var(--hair2); transition: background-color 140ms var(--ease); }
+.fr-go.quiet { background: none; }
+.fr-go:hover:not(:disabled) { background: color-mix(in srgb, var(--t1) 15%, transparent); }
+.fr-go:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.fr-go:disabled { color: var(--t4); }
+.fr-error { margin: 12px 0 0; color: var(--bad); font-size: 13px; line-height: 19px; }
 .hero-pick { display: flex; align-items: baseline; gap: 8px; width: 100%; margin: 10px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; line-height: 18px; color: var(--t4); white-space: nowrap; overflow: hidden; text-align: left; cursor: pointer; }
 .hero-pick b { flex: none; font-weight: 500; color: var(--t2); }
 .hero-pick q { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t3); }
@@ -411,7 +431,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
   .desktop button { transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
 }
 
-/* One visual language across setup, choosers, approvals, and work panels. */
+/* One visual language across choosers, approvals, and work panels. */
 .desktop-home-content, .desktop-error-content { width: 660px; }
 .desktop-home-wordmark { display: flex; align-items: center; gap: 10px; font-size: 17px; color: var(--strong); margin-bottom: 54px; }
 /* The mark draws its d in the text colour; its full stop takes --mark-stop, this version's sign. */
@@ -549,34 +569,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .desktop .question-card { border-radius: 12px; padding: 18px; }
 .desktop .question-card fieldset { border-radius: 8px; padding: 12px; }
 .desktop .question-card input { font-family: inherit; border-radius: 8px; }
-.desktop #setup { background: var(--ink); font-family: inherit; }
-.desktop #setup header { min-height: 70px; padding: 18px 28px; background: var(--surface); }
-.desktop #setup header > span { font-size: 13px; }
-/* Setup wears the mark, the same as the welcome screen. */
-.desktop #setup header > .setup-mark { display: flex; align-items: center; gap: 8px; }
-.desktop #setup header > .setup-mark .brand-symbol { width: 22px; height: 22px; }
-.desktop #setup header > .setup-mark b { color: var(--strong); font-weight: 600; }
-.desktop .setup-steps { align-items: center; gap: 10px; font-size: 11px; }
-.desktop .setup-steps > span:not(.muted) { background: var(--accentSurface); padding: 4px 8px; border-radius: 8px; }
-.desktop .setup-body { padding: 44px 32px; }
-.desktop .setup-column { max-width: 640px; }
-.desktop #setup h1 { font-family: inherit; font-size: 28px; font-weight: 550; line-height: 1.3; letter-spacing: -.8px; margin-bottom: 10px; }
-.desktop #setup p { font-size: 13px; line-height: 1.7; }
-.desktop .setup-list { margin-top: 26px; border-radius: 12px; overflow: hidden; border: 1px solid var(--rule); }
-.desktop .setup-option { padding: 16px; gap: 12px; background: var(--surface); }
-.desktop .setup-option.selected { background: var(--accentSurface); }
-.desktop .setup-option strong { font-family: inherit; font-size: 14px; font-weight: 500; }
-.desktop .setup-option small { margin-top: 3px; font-size: 12px; line-height: 1.6; }
-.desktop .setup-option .choice { font-size: 18px; }
-.desktop #setup footer { padding: 18px 28px; background: var(--surface); border-top: 1px solid var(--rule); }
-.desktop #setup footer .right > button { padding: 9px 16px; border-radius: 8px; background: var(--accentSurface); color: var(--strong); font-size: 13px; }
-.desktop #setup input { font-family: inherit; padding: 12px; border-radius: 8px; border: 1px solid var(--borderBright); }
-.desktop .setup-review-row { padding: 14px 16px; font-family: inherit; font-size: 13px; }
-.desktop .saved { border-radius: 8px; padding: 16px; background: var(--surface); }
 @media (max-width: 980px) {
-  .desktop #setup header { flex-wrap: wrap; gap: 12px; }
-  .desktop .setup-body { padding: 30px 22px; }
-  .desktop #setup footer { padding: 16px; }
   .desktop .menu-footer .right { display: none; }
 }
 
@@ -675,9 +668,8 @@ body.desktop kbd { border: 0; border-radius: var(--r-sm); background: var(--tone
 .desktop .settings-segments button { border-radius: 4px; }
 .desktop .settings-segments button.on { box-shadow: var(--shadow-1); }
 .desktop .dialog-close { border-radius: var(--r-sm); }
-.desktop .saved, .desktop #desktop-error-message, .desktop .setup-list { border: 0; border-radius: var(--r); box-shadow: 0 0 0 1px var(--hair); }
-.desktop #setup input { border: 0; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair2); }
-.desktop #setup footer .right > button, .desktop-primary { border: 0; border-radius: var(--r); }
+.desktop #desktop-error-message { border: 0; border-radius: var(--r); box-shadow: 0 0 0 1px var(--hair); }
+.desktop-primary { border: 0; border-radius: var(--r); }
 body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--acc) 55%, transparent); outline-offset: 2px; }
 /* Sidebar rows run to the edge of a scroller, which would cut the ring's sides off. */
 body.desktop #desktop-sidebar button:focus-visible { outline-offset: -2px; }
@@ -1222,6 +1214,7 @@ body.desktop #desktop-sidebar button:focus-visible { outline-offset: -2px; }
 .mw-hero { position: absolute; inset: 0 0 auto 0; overflow: hidden; -webkit-mask-image: linear-gradient(#000 76%, transparent); mask-image: linear-gradient(#000 76%, transparent); }
 .mw-sky { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .mw-ship { position: absolute; right: 1%; top: 3%; width: auto; height: auto; max-width: 69%; max-height: 92%; }
+.mw-hero.low .mw-ship { visibility: hidden; }
 /* Home's sky, your pick (pass 276): each piece sits where it looks right; the flagship keeps the place above. */
 .mw-hero[data-piece="station"] .mw-ship { right: 5%; top: 4%; max-width: 46%; max-height: 94%; }
 .mw-hero[data-piece="freighter"] .mw-ship { right: 1%; top: 5%; max-width: 64%; max-height: 88%; }
@@ -1679,7 +1672,7 @@ body.desktop :is(pre, .diff, .rv-diff, .step-fold, .pv-view) { scrollbar-width: 
 .desktop :is(#composer, #ts-composer).restored .composer-box { box-shadow: 0 0 0 1px var(--composerRestoredBorder); }
 .desktop :is(#composer, #ts-composer).stop-armed .composer-box { box-shadow: 0 0 0 1px var(--composerStoppedBorder); }
 .desktop .request { border-radius: 12px; }
-.desktop .pill, .desktop .chip, .desktop .approval-actions button, .desktop .question-card :is(input, button), .desktop .setup-list, .desktop .auth-card, .desktop #overlay.sheet, .desktop #context-card, .desktop .settings-segments, .desktop .settings-toggle { border-color: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+.desktop .pill, .desktop .chip, .desktop .approval-actions button, .desktop .question-card :is(input, button), .desktop #overlay.sheet, .desktop #context-card, .desktop .settings-segments, .desktop .settings-toggle { border-color: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
 .desktop #context-card { box-shadow: inset 0 0 0 1px var(--hair), var(--shadow-2); border-radius: 12px; }
 .desktop #overlay.sheet { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair), var(--shadow-3); }
 .desktop #cards .card { border-radius: 12px; }
@@ -3719,9 +3712,6 @@ html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home { position: relative; overflow: hidden; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home::before { display: none; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home svg { position: relative; }
-/* Setup: its own bands step back so the page's edge of stars runs across the top. */
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #setup, html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #setup header { background: transparent; }
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > .live-app.start:has(> #setup:not([hidden]))::before { display: block; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #sidebar-projects { display: flex; flex-direction: column; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #sidebar-projects > * { flex: none; }
 /* Cassiopeia, small, on the release line it names (Demesne's own themes):

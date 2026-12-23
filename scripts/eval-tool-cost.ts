@@ -105,7 +105,7 @@ const only = flag("only")?.split(","), out = flag("out"), cold = process.argv.in
 const { config } = loadConfig({ includeProject: false });
 const dataDirectory = config.dataDir ?? join(homedir(), ".demesne");
 const processor = process.argv.includes("--fake") ? fake : createProcessor(config, dataDirectory, await signedInAccounts(dataDirectory));
-if (!processor) throw new Error("No provider is configured in ~/.demesne/config.toml");
+if (processor.providerId === "none") throw new Error("No provider is configured in ~/.demesne/config.toml");
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "demesne-cost-eval-")));
 const repo = resolve(import.meta.dir, "..");

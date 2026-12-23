@@ -54,9 +54,8 @@ export interface DesktopHostOptions {
   server?: string;
   sessionId?: string;
   /// `demesne --model <id>` and `demesne "<message>"`, applied to the first
-  /// project that opens; `--setup` opens setup there.
+  /// project that opens.
   startup?: { model?: string; prompt?: string };
-  setup?: boolean;
   send: (message: DesktopOutput) => void;
   close: () => void;
   nativeTimeoutMs?: number;
@@ -158,8 +157,7 @@ export class DesktopHost {
         ...(this.options.startup?.model || this.options.startup?.prompt ? { startup: this.options.startup } : {}),
       });
       // Launch options belong to the first project only.
-      const setup = this.options.setup;
-      this.options = { ...this.options, startup: undefined, setup: false };
+      this.options = { ...this.options, startup: undefined };
       // Keep the previous host until the replacement is ready. An offline
       // daemon still yields a valid project with the existing Start daemon UI.
       await candidate.connect(false);
@@ -185,7 +183,6 @@ export class DesktopHost {
       this.generation = generation;
       this.encoder = encoder;
       this.prefs = prefs;
-      if (setup) void candidate.handle("setup", {}).catch(error => this.send({ kind: "protocol-error", error: `Could not open setup: ${error instanceof Error ? error.message : String(error)}` }));
       const snapshot = candidate.snapshot();
       this.rememberSession(snapshot);
       this.send({ kind: "update", update: this.encoder.encode(snapshot) });
@@ -326,7 +323,7 @@ export function runDesktopHost(args = process.argv.slice(2)) {
   };
   const model = option(args, "model"), prompt = option(args, "prompt");
   const host = new DesktopHost({ workspace: option(args, "workspace"), server: option(args, "server"), sessionId: option(args, "session"),
-    ...(model || prompt ? { startup: { model, prompt } } : {}), setup: args.includes("--setup"), send, close });
+    ...(model || prompt ? { startup: { model, prompt } } : {}), send, close });
   process.stdout.on("error", () => host.dispose());
   process.stdout.on("close", () => host.dispose());
   process.stdin.on("error", () => host.dispose());

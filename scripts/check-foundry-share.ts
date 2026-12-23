@@ -49,7 +49,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   const ready = () => page!.waitForFunction(() => { try { const host = (window.demesneInspect?.() as { host?: { session?: string; busy?: boolean } })?.host; return !!host?.session && !host.busy; } catch { return false; } });
   await ready(); await page.waitForTimeout(200);
   await editor.fill("/foundry a page for my café"); await editor.press("Enter");
@@ -60,14 +60,14 @@ try {
   await chip.click();
   const item = page.locator(`#page [data-fd="${id}:1"]`);
   await item.waitFor();
-  const said = () => item.locator(".fd-said").textContent().catch(() => "");
+  const said = () => page!.locator("#foundry-line .fl-say").textContent().catch(() => "");
   // A first share asks; Not now publishes nothing.
   await item.getByRole("button", { name: "Share link" }).click();
   await step(62, async () => /Publish v1 to a link anyone can open, on your GitHub Pages\?/.test((await said()) ?? ""));
-  await item.locator(".fd-said").getByRole("button", { name: "Not now" }).click();
+  await page!.locator("#foundry-line .fl-say").getByRole("button", { name: "Not now" }).click();
   assert.equal(calls.length, 0, "nothing goes to GitHub before you say so");
   await item.getByRole("button", { name: "Share link" }).click();
-  await item.locator(".fd-said").getByRole("button", { name: "Publish" }).click();
+  await page!.locator("#foundry-line .fl-say").getByRole("button", { name: "Publish" }).click();
   await step(68, async () => /rosa-cafe\.github\.io\/demesne-shares\/[a-z0-9]{20}\//.test((await said()) ?? ""));
   await item.screenshot({ path: resolve("test-results/desktop/foundry-share.png") });
   assert.ok(made && pages, "the repository is made and Pages turned on");
@@ -80,7 +80,7 @@ try {
   await step(77, async () => files.get(path)?.sha === "s2");
   assert.equal(files.size, 1, "the same link");
   // Stop sharing takes it down.
-  await item.locator(".fd-said").getByRole("button", { name: "Stop sharing" }).click();
+  await page!.locator("#foundry-line .fl-say").getByRole("button", { name: "Stop sharing" }).click();
   await step(81, async () => files.size === 0 && /Stopped sharing/.test((await said()) ?? ""));
   assert.deepEqual(errors, []);
   console.log("PASS: sharing again keeps the link without asking; Stop sharing takes the page down.");

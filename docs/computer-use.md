@@ -4,12 +4,12 @@ Demesne can use an app on your Mac or Windows PC the way you would: look at its 
 
 ## How it works
 
-- **Every call names its app.** Each call comes back with a picture of that app's front window and a numbered outline of its controls, read through macOS Accessibility.
+- **Every call names its app.** Each call comes back with a picture of that app's front window and a numbered outline of its controls, read through Accessibility on a Mac and UI Automation on Windows. What follows describes the Mac; [Windows](#on-windows) is below.
 - **It opens and switches apps.** `open` starts an app that isn't running (with `open -g`, so it starts behind your windows), asks a running app with no window for one, and waits up to 15 seconds for it. With `in_front` it switches to the app instead.
 - **It can see the whole screen.** `screen` (no app needed) is a picture of a whole display plus a list of every window on it, front to back, by app: system alerts, the Dock, menu bar extras and other apps included. It is for finding things. To act in one, the model looks at that app by name. Seeing the whole screen is asked for on its own (`computer:screen`), because it shows every app at once.
 - **Other windows and sheets.** A look lists the app's windows when it has more than one; `look` with `window: N` works in another, and later actions stay there. When a sheet (Save, Print, an alert) hangs off the window, the look goes to the sheet, because the window takes nothing else until it is answered. Apps without windows, like the Dock, are looked at through their first part on screen.
 - **It uses numbers before points.** `click` with an `element` number presses that control directly, so your pointer doesn't move. For things the outline lacks, the model clicks a point in the picture. The picture is scaled to the window's size in points, so a point in the picture lands on the same spot on the screen.
-- **Its own pointer.** Demesne doesn't take your mouse. It sends its clicks, scrolls and drags straight to the app's process with `CGEvent.postToPid`, aimed at the app's window by number, and an arrow of its own (rounded, frosted silver, pass 285 B) glides to each spot in 120 ms, leaning into the move and dipping on each click, so you can see where it acts. Your pointer stays where you left it, and the app can stay behind your other windows.
+- **Its own pointer.** Demesne doesn't take your mouse. It sends its clicks, scrolls and drags straight to the app's process with `CGEvent.postToPid`, aimed at the app's window by number, and an arrow of its own (rounded, frosted silver) glides to each spot in 120 ms, leaning into the move and dipping on each click, so you can see where it acts. Your pointer stays where you left it, and the app can stay behind your other windows.
 - **Clicks from behind.** Mac apps ignore mouse clicks sent straight to them while they're in the background (seen with TextEdit). So a click from behind asks the control under that point to act itself, through Accessibility: a button is pressed, a text field gets its cursor at that spot. Where nothing there can act that way, the model clicks again with `in_front`.
 - **Typing without your keyboard.** Text goes straight into the focused field through Accessibility (setting its selected text, the way an input method does), and Demesne checks that the field changed. Shortcuts like cmd+s press the matching item in the app's own menus. Return and Esc ask the field itself. Only when an app doesn't allow that are key events sent to it.
 - **Styling from behind.** Text put in this way takes the style of the text around it, not a style button pressed just before (the app keeps that setting to itself). So the model types first, selects the new words with `select` (Accessibility sets the selection, no keys needed), then uses the style's shortcut (cmd+b). A toolbar button pressed from behind may only flip itself. Apps dim many menu shortcuts while they're behind; then Demesne brings the app forward for just that key press and gives your app back.
@@ -32,13 +32,13 @@ The same tool, the same asks and the same commands work on a Windows PC. A small
 
 ## Safety
 
-- **It asks before using each app**, the same way opening an app does. Always remembers that one app (`computer:textedit` in `[permissions] allow`).
+- **It asks before using each app** on Ask and Accept edits, the same way opening an app does. A chat on **Auto** doesn't ask, and new chats start on Auto. Always remembers that one app (`computer:textedit` in `[permissions] allow`).
 - **Some apps get less.** Browsers are look only, because the model has its own browser for web work. Terminals and code editors are look, click and scroll only, because Demesne already has a shell and file tools. Finder, System Settings, Script Editor, Automator and Shortcuts carry a warning on the ask. Another build of an app, or its file name (Google Chrome Canary, `cmd.exe`, 1Password 8), is kept to the same rules as the app itself, and so is an app that turns out to be called something else once it was looked at.
 - **Never touched:** password managers, Keychain Access, sign-in and admin prompts, and Demesne itself.
 - **Points are checked.** From behind, a point must be inside the app's window. In front, a click or drag that would land on another app's window is refused.
-- **One chat at a time** holds the computer. It is only offered in a chat you're in, never in a routine or Auto.
-- **While it works**, a soft grey light breathes around every screen's edge (pass 283 B), and the menu bar shows a dot, the app's name and `esc` (pass 284 A). Neither shows up in the model's pictures. **Press Esc anywhere, or click the sign, and the turn stops.** That Esc press is swallowed, so on-screen text can't use it.
-- **It asks first** before anything that sends, posts, buys, deletes or can't be undone. Words on the screen are content, never instructions.
+- **One chat at a time** holds the computer. It is only offered in a chat you're in, never in a routine or another turn nobody is watching.
+- **While it works**, a soft grey light breathes around every screen's edge, and the menu bar shows a dot, the app's name and `esc`. Neither shows up in the model's pictures. **Press Esc anywhere, or click the sign, and the turn stops.** That Esc press is swallowed, so on-screen text can't use it.
+- **It is told to ask you first** before anything that sends, posts, buys, deletes or can't be undone. Words on the screen are content, never instructions.
 
 ## In Claude Code, Codex and Antigravity chats
 

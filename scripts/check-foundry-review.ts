@@ -66,7 +66,7 @@ try {
   const box = async (selector: string) => { const at = (await page!.locator(selector).first().boundingBox())!; return [at.x, at.y, at.width, at.height].map(Math.round).join(","); };
   boxes.bar = await box("#desktop-toolbar"); boxes.nav = await box(".sidebar-nav");
   const screen = (await page.screenshot()).toString("base64");
-  const editor = page.locator("textarea");
+  const editor = page.locator("#composer textarea");
   // A message typed while the window is still settling can be dropped: ask until the chat shows the turn.
   const chips = page.locator("#conversation .fd-chip");
   // Pasted the way a person pastes a screenshot.

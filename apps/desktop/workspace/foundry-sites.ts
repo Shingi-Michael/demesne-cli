@@ -42,7 +42,7 @@ export function watchFoundrySites(root: HTMLElement, allow: (id: string, host: s
       line.className = "fd-site";
       line.setAttribute("role", "status");
       line.dataset.key = key;
-      section.insertBefore(line, section.querySelector(":scope > .fd-err, :scope > .fd-said, :scope > .fd-notes"));
+      section.insertBefore(line, section.querySelector(":scope > .fd-err, :scope > .fd-notes"));
     }
     line.innerHTML = siteLine(ask.host, failed);
   }

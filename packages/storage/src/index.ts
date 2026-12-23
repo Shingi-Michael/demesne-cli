@@ -469,7 +469,7 @@ export class DemesneStore {
     if (!turnId) return "";
     const row = this.database.query("SELECT content FROM turns WHERE id = ?").get(turnId) as { content: string } | null;
     // What the app folded under the message (pasted text, the marked parts of a mockup) is not what the person said.
-    const said = row?.content.replace(/(^|\n)```(?:paste|parts)\n[\s\S]*$/, "") ?? "";
+    const said = row?.content.replace(/(^|\n)`{3,}(?:paste|parts)\n[\s\S]*$/, "") ?? "";
     const text = (said.trim() ? said : row?.content ?? "").replace(/\s+/g, " ").trim();
     return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
   }
@@ -515,7 +515,7 @@ export class DemesneStore {
       .all(`%(id ${id.replace(/[\\%_]/g, (char) => `\\${char}`)}, v%`) as { content: string }[];
     const liked: string[] = [];
     for (const row of rows) {
-      const said = row.content.replace(/(^|\n)```parts\n[\s\S]*$/, "");
+      const said = row.content.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "");
       for (const line of said.split("\n")) {
         const keep = /^♥ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
         if (!keep) continue;
@@ -628,7 +628,7 @@ export class DemesneStore {
       for (const part of row.content.split(/(?=^On “[^\n]*”:$)/m)) {
         const from = /\(id ([\w-]+), v\d+\)/.exec(part)?.[1], on = /^On “([^\n]*)”:$/m.exec(part)?.[1];
         if (!from || !on || !others.has(from)) continue;
-        for (const line of part.replace(/(^|\n)```parts\n[\s\S]*$/, "").split("\n")) {
+        for (const line of part.replace(/(^|\n)`{3,}parts\n[\s\S]*$/, "").split("\n")) {
           const note = /^\d+ · (.+)$/.exec(line.trim())?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240);
           if (note && !found.some((one) => one.on === on && one.note === note)) found.push({ on: on.slice(0, 120), note });
           if (found.length >= limit) return found;
@@ -2342,6 +2342,14 @@ export class DemesneStore {
       .all(turnId) as { id: string; name: string; argumentsJson: string; resultText: string | null }[];
   }
 
+  /// What one finished tool call gave back, whole, for the step that opens in
+  /// the chat. The turn must be the call's own.
+  toolCallResult(turnId: string, toolCallId: string): string {
+    const row = this.database.query("SELECT result_text AS text FROM tool_calls WHERE id = ? AND turn_id = ?").get(toolCallId, turnId) as { text: string | null } | null;
+    if (!row) throw new NotFoundError("Tool call not found in turn");
+    return row.text ?? "";
+  }
+
   eventsAfter(sessionId: string, afterEventId: number, limit = 100): EventEnvelope[] {
     this.requireSession(sessionId);
     const boundedLimit = Math.max(1, Math.min(limit, 500));
@@ -3110,7 +3118,9 @@ function toolResultMetadata(name: string, resultText: string): Record<string, un
     const count = (n: unknown, word: string) => typeof n === "number" && n > 0 ? `${n} ${word}` : "";
     const said = [value.timedOut === true ? "timed out" : "", count(value.failed, "failed"), count(value.passed, "passed"), count(value.skipped, "skipped")].filter(Boolean).join(", ");
     const failures = (Array.isArray(value.failures) ? value.failures : []).flatMap((one) => typeof one === "object" && one !== null ? [one as Record<string, unknown>] : [])
-      .map((one) => [String(one.name ?? "").slice(0, 200), String(one.message ?? "").slice(0, 600)].filter(Boolean).join("\n"));
+      // Without the lines of source a runner prints around the error: what the
+      // test wanted and what it got come after them, and must not be cut off.
+      .map((one) => [String(one.name ?? "").slice(0, 200), String(one.message ?? "").split("\n").filter((line) => !/^\s*(>\s*)?(\d+ \||\|\s|\^+$)/.test(line)).join("\n").trim().slice(0, 600)].filter(Boolean).join("\n"));
     return {
       ...(typeof value.exitCode === "number" ? { exitCode: value.exitCode } : {}),
       ...(value.timedOut === true ? { timedOut: true } : {}),

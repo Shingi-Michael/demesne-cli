@@ -94,7 +94,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.locator("#composer-model").waitFor();
   await page.waitForTimeout(800);
-  const editor = page.locator("textarea"), chips = page.locator("#conversation .fd-chip");
+  const editor = page.locator("#composer textarea"), chips = page.locator("#conversation .fd-chip");
   const send = async (text: string, chip: string) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       await editor.fill(text); await editor.press("Enter");

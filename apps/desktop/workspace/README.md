@@ -18,7 +18,7 @@ Threads are daemon worktree jobs the host lists and controls through `/v1/thread
 
 ## No side panels
 
-The desktop has no side panels. A turn's edits, commands and checks unfold in place under their steps, and the top bar's **⋯** is the conversation's menu. When something breaks in the project, a signal pill's **Show** opens a sheet under the right end of the top bar (`#briefing-sheet`, `renderBriefing` in `live.ts`) listing the broken signals with **Not now** and **Never for this**; breakage vetoes persist in `<data_dir>/breakage-vetoes.json`. Threads appear as a ribbon at the top of the orchestrator chat and as rows under it in the sidebar. The host still answers `files`, `changes` and `processes` for the composer's cards and tests.
+The desktop has no side panels. A turn's edits, commands and checks unfold in place under their steps. The browser a chat uses (`browser-split.ts`) and a thread opened beside its chat take half the window instead. When something breaks in the project, a signal pill's **Show** opens a sheet under the right end of the top bar (`#briefing-sheet`, `renderBriefing` in `live.ts`) listing the broken signals with **Not now** and **Never for this**; breakage vetoes persist in `<data_dir>/breakage-vetoes.json`. Threads appear as a ribbon at the top of the orchestrator chat and as rows under it in the sidebar. The host still answers `files`, `changes` and `processes` for the composer's cards and tests.
 
 ## Verification
 
@@ -41,11 +41,11 @@ Tab completes a command or file only while its suggestions are open; otherwise i
 On the tab strip, Left/Right wrap focus between tabs and Home/End focus the first/last tab. Enter or Space activates a chat; arrows alone do not load it. Tab leaves the strip. Closing a focused tab keeps focus on a neighbor, or New chat when no tabs remain.
 ### Google AI Studio
 
-Settings → Accounts → Google AI Studio → Add key opens a local password field. It is not a chat input. Get or revoke a key at https://aistudio.google.com/apikey.
+**Settings › Models and agents › Add a key › Google AI Studio** opens a local password field. It is not a chat input. Get or revoke a key at https://aistudio.google.com/apikey.
 
 - **Check key** reads Google's native and OpenAI-compatible model catalogs, filters to compatible Gemini chat candidates, and reads their token limits. It does not generate text or save a credential.
 - **Test & forget** makes two small, potentially billable streaming requests using a synthetic tool and its result. It sends no chats or workspace files, creates no chat turns, writes no config, and clears the password field afterward. Clear / cancel and leaving the page also clear the form and cancel pending checks. This does not remove an already saved connection.
-- **Save & connect** requires the unchecked storage-consent box. It repeats the tool round-trip test, then writes the selected provider into the user config (mode 0600, not encrypted) and asks the daemon to reload providers without restarting. Existing non-Google providers are preserved. Only the tested model is enabled; Manage lets you choose a different one. A reload failure is reported separately from a successful save.
+- **Save & connect** requires the unchecked storage-consent box. It repeats the tool round-trip test, then writes the selected provider into the user config (mode 0600, not encrypted) and asks the daemon to reload providers without restarting. Existing non-Google providers are preserved. The tested model becomes the default and every compatible Gemini model joins the picker; Manage changes the key or the default. A reload failure is reported separately from a successful save.
 - **Remove saved key** removes the active config key and scrubs Google credentials from the config writer's `.bak` copy, then reloads providers. Backup-cleanup failures explicitly warn that a key may remain. This does not revoke the key at Google or remove external filesystem backups; revoke a throwaway key in AI Studio when finished.
 
 The form is a stable DOM island: no key is interpolated into HTML, renderer snapshots, or local storage. Password values and Google request errors are excluded from the inspection helper's diagnostics. Discovery/test replies and errors contain no credentials. JavaScript memory is released normally, not cryptographically wiped.

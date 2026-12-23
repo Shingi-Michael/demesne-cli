@@ -45,6 +45,7 @@ editor.addEventListener('input', () => renderComposer());
 window.fixture = {
   render() { composerSignature = ''; renderComposer(); },
   draft(text) { editor.value = text; renderComposer(); },
+  attachments(value) { const before = state.attachments; state.attachments = value; composerSignature = ''; renderComposer(); return before; },
   patch(patch) { Object.assign(state,patch); composerSignature = ''; renderComposer(); },
   question(value) { question = value; state.questions = value ? [value] : []; composerSignature = ''; renderComposer(); },
   preview(url) { attachmentPreviews.set('image',url); composerSignature = ''; renderComposer(); },
@@ -146,7 +147,12 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("Windows desktop chat red
     expect(await page.locator('#attach-row img').evaluate(node => decodeURIComponent(node.getAttribute('src') ?? ''))).toContain('width="20"');
     await page.evaluate(() => (window as any).fixture.patch({planOnly:true,activeTurnId:'turn'}));
     expect(await page.locator('#composer-mode').getAttribute('aria-label')).toBe('Mode: Plan');
+    // Words in the box steer the turn, so the button sends them; an empty box stops it.
+    expect(await page.locator('#composer .send').getAttribute('aria-label')).toBe('Send');
+    const attached = await page.evaluate(() => (window as any).fixture.attachments([]));
+    await page.evaluate(() => (window as any).fixture.draft(''));
     expect(await page.locator('#composer .send').getAttribute('aria-label')).toBe('Stop');
+    await page.evaluate(value => { (window as any).fixture.attachments(value); (window as any).fixture.draft('ready'); }, attached);
     await page.evaluate(() => (window as any).fixture.question({id:'q',questions:[{question:'Where?'}],answers:[],status:'waiting'}));
     expect(await page.locator('#composer .send').getAttribute('aria-label')).toBe('Send');
     expect(await page.locator('#attach-row').isHidden()).toBe(true);

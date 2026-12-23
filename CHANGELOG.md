@@ -6,6 +6,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Changed
 
+- **All chats** lists chats by day, with one line on what each one waits for, does, or was last asked. Its new search looks through what was said in every chat, not only the titles, and a result opens the chat at that message with the words marked.
 - **Settings › Models and agents** starts with what is ready to answer, one row for each: an agent tool has its model and where it works on the same row. What you could add comes after (browser sign-ins, the agent tools this computer doesn't have and where to get them, and one row for the API keys), then side work. Six groups are now three.
 - Claude Code's models in the picker are up to date: Claude Opus 5.6 and Claude Sonnet 5.6 take the place of 5.5. A chat you started on 5.5 keeps it.
 - With the sidebar folded, Settings opens it for as long as Settings is open, so its list of pages and the way back are always there; it folds again when you leave. The folded strip has Scheduled too, and its Settings icon is the gear from the open sidebar.

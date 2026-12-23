@@ -1,4 +1,4 @@
-import type {ReviewScope, ReviewResponse, CommandsResponse, NearbyAgent, FilePreview, ChatSource} from "@demesne/protocol";
+import type {ReviewScope, ReviewResponse, CommandsResponse, NearbyAgent, FilePreview, ChatSource, MessageHit} from "@demesne/protocol";
 import type { ThemeLibrary } from "@demesne/brand";
 
 /// An agent tool Demesne runs itself (Claude Code, Codex, Gemini).
@@ -345,6 +345,11 @@ export class DemesneClient {
     const trimmed = query?.trim();
     const path = trimmed ? `/v1/sessions?query=${encodeURIComponent(trimmed)}` : "/v1/sessions";
     return (await this.request<{ sessions: Session[] }>(path)).sessions;
+  }
+
+  /// What was said in any chat that isn't archived, the newest first.
+  async searchMessages(query: string): Promise<MessageHit[]> {
+    return (await this.request<{ hits: MessageHit[] }>(`/v1/search?query=${encodeURIComponent(query)}`)).hits;
   }
 
   async createSession(request: CreateSessionRequest): Promise<CreateSessionResponse> {

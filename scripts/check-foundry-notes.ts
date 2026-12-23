@@ -126,6 +126,9 @@ try {
   await page.keyboard.press("Enter");
   await step(116, async () => await pins.count() === 1 && await box.count() === 0 && (await pins.first().textContent()) === "1");
   await step(117, async () => (await notes.textContent()) === "1 note");
+  // The pointer still rests on the pin it dropped: no + comes up half behind it.
+  await page.waitForTimeout(1200);
+  assert.equal(await plus.isHidden(), true, "the + stays away from a pin");
 
   // A keep: read from the words, with a heart on its pin.
   const tag = await spot(".tag", 0.7, 0.5);

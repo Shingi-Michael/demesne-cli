@@ -258,9 +258,12 @@ export function watchFoundryNotes(root: HTMLElement, store: NoteStore, send: (ke
       // A place the frame told just before the pointer left it is no longer under the pointer. (The frame itself
       // never counts as hovered here: its own process has the pointer. What is around it does.)
       if (open || !section || !at || !stage.isConnected || !stage.matches(":hover")) return;
-      const plus = layerOf(section).querySelector<HTMLElement>(".fn-plus")!;
+      const layer = layerOf(section), plus = layer.querySelector<HTMLElement>(".fn-plus")!;
       put(plus, { left: at.left + 12, top: at.top - 26 });
       plus.hidden = false;
+      // A pin already where it would sit (the pointer still rests on the note just dropped): never half behind it.
+      const box = plus.getBoundingClientRect();
+      if ([...layer.querySelectorAll(".fn-pin")].some((pin) => { const p = pin.getBoundingClientRect(); return p.left < box.right && p.right > box.left && p.top < box.bottom && p.bottom > box.top; })) { plus.hidden = true; return; }
       if (rest) rest.at = { ...point };
     }, REST) };
   }

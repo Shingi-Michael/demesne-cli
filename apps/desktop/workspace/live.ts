@@ -210,7 +210,7 @@ function stepTarget(tool: ToolEntry) {
   if (tool.name === "open") return [tool.input.target, tool.input.app].filter((one): one is string => typeof one === "string" && Boolean(one)).map((one) => /^[a-z][a-z0-9+.-]*:\/\//i.test(one) ? pageName(one) : one.split(/[\\/]/).at(-1) ?? one).join(" in ");
   if (tool.name === "computer") return tool.input.action !== "screen" && typeof tool.input.app === "string" ? tool.input.app : "";
   if (tool.name === "show") return typeof tool.input.url === "string" ? pageName(tool.input.url) : String(tool.input.title ?? tool.input.path ?? "").split("/").at(-1) ?? "";
-  if (tool.name === "web_search") return typeof tool.input.query === "string" ? tool.input.query : "";
+  if (tool.name === "web_search" || tool.name === "search_files") return typeof tool.input.query === "string" ? tool.input.query : "";
   if (tool.name === "web_fetch") return (tool.detail ?? "").split("/")[0] ?? "";
   if (tool.name === "read_source") return sourceName(tool);
   if (tool.name.startsWith("github_")) {

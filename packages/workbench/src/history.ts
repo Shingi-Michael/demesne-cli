@@ -33,6 +33,9 @@ export function toolTarget(name: string, input: Record<string, unknown>): string
   // message_thread: who was told, and what for.
   if (name === "message_thread") return [input.thread, input.purpose].filter((part): part is string => typeof part === "string" && part.length > 0).join(" · ") || undefined;
   if (name === "move_path" && typeof input.from === "string" && typeof input.to === "string") return `${input.from} → ${input.to}`;
+  // search_files: what it looked for, then where.
+  if (name === "search_files" && typeof input.query === "string")
+    return `"${input.query}"${typeof input.path === "string" && !/^\.?\/?$/.test(input.path) ? ` in ${input.path}` : ""}`;
   // run_tests: the files it ran, and the test names it asked for; nothing for the whole suite.
   if (name === "run_tests") {
     const files = Array.isArray(input.files) ? input.files.filter((file): file is string => typeof file === "string") : [];

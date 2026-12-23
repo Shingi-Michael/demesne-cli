@@ -1287,7 +1287,6 @@ try {
   assert.equal(await where.locator(".wh-tile").count(), 0, "no monogram tile: it doesn't greet you");
   assert.match(await where.locator(".card-head").innerText(), /This computer[\s\S]*master[\s\S]*uncommitted/, "where it runs and the branch with what's uncommitted");
   assert.equal(await where.locator(".env-dot.on").count(), 1, "the daemon is a quiet dot while it's fine");
-  assert.equal(await where.locator(".env-start").count(), 0, "Start shows only when the daemon is off");
   await capture("02-where");
   assert.equal(await page.locator(".header-cards").count(), 0, "the top bar has no cards switch");
   if (percentage < 50) assert.equal(await page.locator("#cards [data-card=context]").count(), 0, "Context waits until the chat is half full");

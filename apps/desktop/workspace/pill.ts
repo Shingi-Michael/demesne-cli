@@ -11,7 +11,8 @@
 ///   at      the button you pressed ("Copied"): centred over it
 ///
 /// One pill per seat; a newer one takes the seat. It leaves by itself, and
-/// resting on it holds it. A seat that isn't on screen (sidebar folded, no
+/// resting on it holds it; one that says a state (the daemon stopped) stays
+/// until that is over. A seat that isn't on screen (sidebar folded, no
 /// cards) hands its pill to the middle.
 ///
 /// Read more: https://lawsofux.com/law-of-proximity/ (a message sits next to
@@ -21,7 +22,8 @@
 /// resting on it holds it).
 
 export type Seat = "middle" | "left" | "right" | "at";
-export type PillMark = "note" | "bang" | "tick" | "copy" | "tray" | "up" | "rule";
+/// "dot" is something going on, said without moving.
+export type PillMark = "dot" | "note" | "bang" | "tick" | "copy" | "tray" | "up" | "rule";
 export interface PillSpec {
   seat: Seat;
   mark: PillMark;
@@ -31,6 +33,10 @@ export interface PillSpec {
   /// At most one word to act on.
   action?: { label: string; run: () => void };
   seconds?: number;
+  /// Stays until it is taken away: a state, not a passing word.
+  stays?: boolean;
+  /// The whole story, on resting.
+  title?: string;
   /// The button an "at" pill sits over.
   anchor?: Element | null;
 }
@@ -44,7 +50,7 @@ const GAP = 10, SEAT_GAP = 6;
 /// Past this many letters the words wrap instead of running off the pill.
 const LONG = 64;
 
-const MARKS: Record<PillMark, string> = {
+const MARKS: Record<Exclude<PillMark, "dot">, string> = {
   note: '<path d="M9 8.2v5"/><circle cx="9" cy="5" r="1.1"/>',
   bang: '<path d="M9 4v6"/><circle cx="9" cy="13.2" r="1.1"/>',
   tick: '<path d="M4 9.5 7.5 13 14 5.5"/>',
@@ -77,10 +83,10 @@ export function placePill(spec: Pick<PillSpec, "seat">, stage: Stage): Place {
 }
 
 export function pillHTML(spec: PillSpec, seconds = pillSeconds(spec)): string {
-  const ring = seconds > 3 ? '<span class="mp-ring" aria-hidden="true"><svg viewBox="0 0 16 16"><circle class="mp-ring-bg" cx="8" cy="8" r="7"/><circle class="mp-ring-fg" cx="8" cy="8" r="7"/></svg></span>' : "";
+  const ring = seconds > 3 && !spec.stays ? '<span class="mp-ring" aria-hidden="true"><svg viewBox="0 0 16 16"><circle class="mp-ring-bg" cx="8" cy="8" r="7"/><circle class="mp-ring-fg" cx="8" cy="8" r="7"/></svg></span>' : "";
   return `<div class="mp-pill">`
-    + `<span class="mp-knot" aria-hidden="true"><svg viewBox="0 0 18 18">${MARKS[spec.mark]}</svg>${spec.need ? '<b class="pill-need"></b>' : ""}</span>`
-    + `<span class="mp-words" title="${esc(spec.words)}">${esc(spec.words)}</span>`
+    + `<span class="mp-knot" aria-hidden="true">${spec.mark === "dot" ? '<i class="pill-dot"></i>' : `<svg viewBox="0 0 18 18">${MARKS[spec.mark]}</svg>`}${spec.need ? '<b class="pill-need"></b>' : ""}</span>`
+    + `<span class="mp-words" title="${esc(spec.title ?? spec.words)}">${esc(spec.words)}</span>`
     + (spec.action ? `<button type="button" class="pill-act">${esc(spec.action.label)}</button>` : "")
     + ring + `</div>`;
 }
@@ -109,11 +115,11 @@ export function stageNow(anchor?: Element | null): Stage {
   };
 }
 
-interface Live { host: HTMLElement; spec: PillSpec; timer: ReturnType<typeof setInterval>; left: number; held: boolean }
+interface Live { host: HTMLElement; spec: PillSpec; seat: Seat; timer: ReturnType<typeof setInterval>; left: number; held: boolean }
 
-/// The pills on screen, one per seat.
+/// The pills on screen, one per seat, and the one that says a state.
 export class Pills {
-  private readonly live = new Map<Seat, Live>();
+  private readonly live = new Map<Seat | "state", Live>();
   private layer: HTMLElement | null = null;
 
   constructor() {
@@ -129,27 +135,32 @@ export class Pills {
   /// Dismiss just this notice, even if another has since taken its seat.
   show(spec: PillSpec): (() => void) | undefined {
     if (typeof document === "undefined" || !spec.words.trim()) return;
-    const place = placePill(spec, stageNow(spec.anchor));
+    let place = placePill(spec, stageNow(spec.anchor));
+    // A passing word doesn't take the seat of one that stays: it goes to the middle, above it when that is there too.
+    if (!spec.stays && place.seat === this.live.get("state")?.seat) place = placePill({ seat: "middle" }, stageNow());
+    const key = spec.stays ? "state" : place.seat;
     this.close(place.seat);
+    this.close(key);
     const seconds = pillSeconds(spec);
     const host = document.createElement("div");
-    host.className = `seat-pill ${place.seat}${spec.words.length > LONG ? " long" : ""}`;
+    host.className = `seat-pill ${place.seat}${spec.words.length > LONG ? " long" : ""}${spec.stays ? " stays" : ""}`;
     host.setAttribute("role", "status");
     host.style.setProperty("--mp-seconds", `${seconds}s`);
     host.innerHTML = pillHTML(spec, seconds);
-    const entry: Live = { host, spec, left: seconds * 1000, held: false, timer: setInterval(() => { if (entry.held) return; entry.left -= 100; if (entry.left <= 0) this.leave(place.seat); }, 100) };
+    const entry: Live = { host, spec, seat: place.seat, left: seconds * 1000, held: false, timer: setInterval(() => { if (entry.held || spec.stays) return; entry.left -= 100; if (entry.left <= 0) this.leave(key); }, 100) };
     const hold = (on: boolean) => { entry.held = on; host.classList.toggle("held", on); };
     host.addEventListener("pointerenter", () => hold(true));
     host.addEventListener("pointerleave", () => hold(false));
     host.addEventListener("focusin", () => hold(true));
     host.addEventListener("focusout", () => hold(false));
-    host.addEventListener("keydown", (event) => { if (event.key === "Escape") this.leave(place.seat); });
-    host.querySelector(".pill-act")?.addEventListener("click", () => { this.leave(place.seat); spec.action?.run(); });
+    host.addEventListener("keydown", (event) => { if (event.key === "Escape" && !spec.stays) this.leave(key); });
+    host.querySelector(".pill-act")?.addEventListener("click", () => { this.leave(key); spec.action?.run(); });
     this.put(host, place);
     this.ground().append(host);
-    this.live.set(place.seat, entry);
+    this.live.set(key, entry);
+    this.room();
     return () => {
-      if (this.live.get(place.seat) === entry) this.close(place.seat);
+      if (this.live.get(key) === entry) spec.stays ? this.leave(key) : this.close(key);
       else host.remove(); // It may still be playing its exit animation.
     };
   }
@@ -170,8 +181,10 @@ export class Pills {
     const style = host.style;
     style.left = `${place.left}px`;
     style.top = place.top == null ? "" : `${place.top}px`;
-    // The memory pill has the middle seat first: a notice sits just above it.
-    const taken = place.seat === "middle" && document.querySelector(".memory-pill") ? PILL_HEIGHT + 8 : 0;
+    // The memory pill has the middle seat first, then one that stays: a notice sits just above them.
+    const state = this.live.get("state");
+    const under = place.seat !== "middle" ? 0 : (document.querySelector(".memory-pill") ? 1 : 0) + (state?.seat === "middle" && state.host !== host ? 1 : 0);
+    const taken = under * (PILL_HEIGHT + 8);
     style.bottom = place.bottom == null ? "" : `${place.bottom + taken}px`;
     style.width = place.width == null ? "" : `${place.width}px`;
   }
@@ -179,25 +192,35 @@ export class Pills {
   /// The window changed size: every pill goes back beside its thing.
   private settle(): void {
     for (const entry of this.live.values()) {
-      const place = placePill(entry.spec, stageNow(entry.spec.anchor));
+      const place = placePill(entry.spec.stays || entry.seat !== "middle" ? entry.spec : { seat: "middle" }, stageNow(entry.spec.anchor));
+      if (entry.spec.stays) { entry.host.classList.replace(entry.seat, place.seat); entry.seat = place.seat; }
       this.put(entry.host, place);
     }
+    this.room();
   }
 
-  private leave(seat: Seat): void {
+  /// One that waits on you may stay a while: the sidebar's rows move up for it, so it covers none of them.
+  private room(): void {
+    const state = this.live.get("state");
+    document.body.classList.toggle("pill-at-foot", Boolean(state?.spec.need) && state?.seat === "left");
+  }
+
+  private leave(seat: Seat | "state"): void {
     const entry = this.live.get(seat);
     if (!entry) return;
     clearInterval(entry.timer);
     this.live.delete(seat);
+    this.room();
     entry.host.classList.add("leaving");
     setTimeout(() => entry.host.remove(), 450);
   }
 
-  close(seat: Seat): void {
+  close(seat: Seat | "state"): void {
     const entry = this.live.get(seat);
     if (!entry) return;
     clearInterval(entry.timer);
     this.live.delete(seat);
+    this.room();
     entry.host.remove();
   }
 }

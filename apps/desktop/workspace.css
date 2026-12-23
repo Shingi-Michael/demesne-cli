@@ -1042,13 +1042,10 @@ body.desktop #desktop-sidebar button:focus-visible { outline-offset: -2px; }
 .desktop #cards .env-r { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .desktop #cards .env-dot { display: inline-block; width: 6px; height: 6px; margin: 0 3.5px; border-radius: 50%; flex: none; }
 .desktop #cards .env-dot.on { background: var(--ok); opacity: 0.8; }
-.desktop #cards .env-dot.wait { background: var(--warn); }
-.desktop #cards .env-dot.off { background: var(--blossom); }
-.desktop #cards .env:is(.env-off, .env-wait) { color: var(--t2); }
+.desktop #cards .env-dot:not(.on) { background: var(--t4); }
 .desktop #cards .env-eff { display: inline-flex; gap: 2px; align-items: center; }
 .desktop #cards .env-eff i { width: 4px; height: 4px; border-radius: 50%; background: var(--t4); }
 .desktop #cards .env-eff i.on { background: currentColor; }
-.desktop #cards .env-start { position: absolute; top: 10px; right: 10px; color: var(--blossom); font-size: 13.5px; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--blossom) 45%, transparent); text-underline-offset: 3px; }
 .desktop #cards .env .card-body { padding-left: 10px; }
 .desktop #cards .env-more { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 13px; }
 .desktop #cards .env-k { color: var(--t3); }
@@ -2093,6 +2090,8 @@ body.desktop ::selection { background: color-mix(in srgb, var(--blossom) 30%, tr
 /* One height in every state, so nothing above it moves when an update comes. */
 .sidebar-release { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 29px; margin-top: auto; padding: 0 10px 8px; font-size: 11px; color: var(--blossom); white-space: nowrap; }
 .sidebar-release + .sidebar-foot { margin-top: 0; }
+/* "Demesne stopped" waits on you at the foot of the sidebar: the rows above move up for it (pill.ts). */
+.pill-at-foot .sidebar-release { margin-top: 44px; }
 #desktop-shell.sidebar-collapsed .sidebar-release { display: none; }
 .sidebar-release .rl-text { overflow: hidden; text-overflow: ellipsis; }
 .sidebar-release .rl-bar { flex: 1; min-width: 40px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--blossom) 22%, transparent); overflow: hidden; }
@@ -3383,6 +3382,8 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop #browser-split .bs-ring.on { animation: bs-ring 1500ms cubic-bezier(.32,.72,0,1) forwards; }
 @keyframes bs-ring { 0% { opacity: 0; transform: scale(.55); } 14% { opacity: 1; transform: scale(1); } 70% { opacity: .8; } 100% { opacity: 0; transform: scale(1.25); } }
 .desktop #browser-split .bs-view { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; outline: none; }
+/* The page itself keeps round corners, as the real view does (browser-host PAGE_CORNERS). */
+.desktop #browser-split:not(.home) .bs-view, .desktop #browser-split .bs-r-stage { border-radius: 12px; }
 .desktop #browser-split .bs-page { display: block; width: 100%; height: auto; margin: 0 auto; user-select: none; }
 .desktop #browser-split .bs-page[hidden] { display: none; }
 .desktop #browser-split .bs-view:focus-visible { box-shadow: inset 0 0 0 2px var(--hair2); }

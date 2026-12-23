@@ -517,6 +517,27 @@ async function api<T = unknown>(
 function notice(message: string, how: Partial<PillSpec> = {}) {
   pills.show({ seat: "middle", mark: "note", words: message, ...how });
 }
+/// The daemon went away (pass 296 A): one silver pill at the foot of the sidebar, where the app speaks for itself.
+/// "Starting Demesne again" while it is brought back; "Demesne stopped", with Start, only when that didn't work.
+let outageKey = "", outageTimer: ReturnType<typeof setTimeout> | undefined, outageOver: (() => void) | undefined;
+function renderOutage(next: Snapshot) {
+  const out = next.untrustedWorkspace || next.setup ? null : next.outage;
+  const key = out ? `${out.state} ${out.first} ${out.startable}` : "";
+  if (key === outageKey) return;
+  outageKey = key;
+  clearTimeout(outageTimer);
+  if (!out) { outageOver?.(); outageOver = undefined; return; }
+  const title = out.why ?? undefined;
+  const say = () => {
+    outageOver = out.state === "starting" ? pills.show({ seat: "left", mark: "dot", stays: true, title, words: out.first ? "Starting Demesne" : "Starting Demesne again" })
+      : out.startable ? pills.show({ seat: "left", mark: "bang", need: true, stays: true, title, words: "Demesne stopped", action: { label: "Start", run: () => void act(() => api("start-daemon")) } })
+      // It runs on another computer, or a scheduled task owns it: the window keeps asking.
+      : pills.show({ seat: "left", mark: "bang", need: true, stays: true, title, words: "Waiting for Demesne" });
+  };
+  // Usually back, or there, before you'd read it.
+  if (out.state === "starting") outageTimer = setTimeout(say, out.first ? 1200 : 400);
+  else say();
+}
 /// Something failed: the same pill, with the amber dot.
 function fail(error: unknown, how: Partial<PillSpec> = {}) {
   notice(errorWords(error), { mark: "bang", need: true, ...how });
@@ -1061,16 +1082,13 @@ function renderSidebar() {
       // Each project's line says its state on the right, so a closed project
       // still shows what it needs: a chat waiting on you, work in progress,
       // or how many chats it holds.
-      const link = active && state.connection !== "online" ? state.connection === "connecting" ? "connecting…" : "offline" : "";
       // Other agents at work here (Heartbeat): their marks lead the state, and
       // clicking them unfolds who they are, with Message.
       const here = agents.filter(agent => agent.project === projectSlug(path));
       const showing = here.length > 0 && agentsShown.has(path);
       const marks = here.length ? btn("agents-toggle", here.slice(0, 3).map(agentMark).join(""), { path }, "sidebar-agents")
         .replace("<button ", `<button title="${h(here.map(agent => `${agent.name} ${agentPlace(agent)}`).join(" · "))}" aria-label="${h(`${here.length} ${here.length === 1 ? "agent" : "agents"} working in ${name}`)}" aria-expanded="${showing}" `) : "";
-      const status = link ? `<span class="sidebar-project-state">${link}</span>`
-        // The face's ring shows the work; a folded project also says when one asks you.
-        : asking && !expanded ? `<span class="sidebar-project-state sidebar-say-state warn">${asks > 1 ? `${asks} ask` : "asks"} you</span>`
+      const status = asking && !expanded ? `<span class="sidebar-project-state sidebar-say-state warn">${asks > 1 ? `${asks} ask` : "asks"} you</span>`
         // An open project names its branch; a folded one, how many chats it holds.
         : expanded && active && state.session?.workspace?.gitBranch ? `<span class="sidebar-project-state sidebar-project-branch" title="On ${h(state.session.workspace.gitBranch)}">${ICON_BRANCH}<span>${h(state.session.workspace.gitBranch)}</span></span>`
         : here.length || expanded ? "" : `<span class="sidebar-group-count">${found.length || ""}</span>`;
@@ -2293,11 +2311,10 @@ function renderCards() {
   const showContext = c.percentage != null && contextInUse(c.percentage);
   const limits = currentPlan(), planTop = limits && planUsed(limits);
   const planHalfUsed = Boolean(planTop && planTop.window.usedPercent >= 50);
-  // The environment card leads in a project chat; a plain chat only gets it
-  // while the daemon isn't fine, so the chat keeps its width otherwise.
+  // The environment card leads in a project chat; a plain chat has none, so it keeps its width.
   const housed = housedHere(s), workspace = s.session?.workspace;
   const where = whereCard({ root, branch: workspace?.gitBranch, ahead: workspace?.gitAhead, behind: workspace?.gitBehind, uncommitted: s.files.filter((file) => file.status).length, model: housed ? { id: housed.model, displayName: housed.name, provider: "run by Demesne" } : s.model, reasoning: housed ? null : s.reasoning, capacity: c.capacity, connection: s.connection, server: s.server });
-  const showWhere = Boolean(root) || where.state !== "";
+  const showWhere = Boolean(root);
   // Screenshots waiting to go with your next message keep their own card;
   // the pictures of the turn that is running pile into one (pass 202 A), and
   // the pile goes when the answer is done (pass 247 A).
@@ -2330,7 +2347,7 @@ function renderCards() {
   const out: string[] = [];
   if (showWhere) {
     const open = cardsOpen.has("where");
-    out.push(`<section class="card env${open ? " open" : ""}${where.state ? ` env-${where.state}` : ""}" data-card="where"><button type="button" class="card-head" data-action="card-fold" data-args='{"name":"where"}' aria-expanded="${open}">${where.rows}</button>${where.state === "off" ? btn("start-daemon", "Start", {}, "env-start") : ""}<div class="card-body">${where.more}</div></section>`);
+    out.push(`<section class="card env${open ? " open" : ""}" data-card="where"><button type="button" class="card-head" data-action="card-fold" data-args='{"name":"where"}' aria-expanded="${open}">${where.rows}</button><div class="card-body">${where.more}</div></section>`);
   }
   const sourcesCard = sourcesCardHTML(sources, sourcesUsed, { ...sourceView, dragging, open: cardsOpen.has(SOURCES_CARD) });
   if (sourcesCard) out.push(sourcesCard);
@@ -6073,6 +6090,7 @@ function composerFrame(width: number) {
     Boolean(editor.value.trim()),
     Boolean(state.activeTurnId),
     state.queue,
+    state.held,
     state.restored,
     Date.now() < stopArmed,
     inSession(),
@@ -6134,9 +6152,12 @@ function composerFrame(width: number) {
   composerDOM.toggle(form, "restored", Boolean(state.restored && !question));
   composerDOM.toggle(form, "stop-armed", Date.now() < stopArmed);
   composerDOM.toggle(form, "stopping", Boolean(state.activeTurnId) && !question);
-  composerDOM.property(el("queue-label"), "hidden", Boolean(question) || !queued && !state.restored);
-  composerDOM.html(el("queue-label"),
-    `<span>${queued ? 'Queued <span class="muted">sends when this turn completes</span>' : 'Restored · not sent <span class="muted">the turn did not finish</span>'}</span>${btn("clear-queue", "Clear ×")}`);
+  const waits = Boolean(state.held) && !question;
+  composerDOM.toggle(form, "held", waits);
+  composerDOM.property(el("queue-label"), "hidden", Boolean(question) || !queued && !state.restored && !waits);
+  composerDOM.html(el("queue-label"), waits
+    ? `${btn("queue-action", h(state.held.split("\n")[0]!), { action: "edit" }, "held-words").replace("<button ", '<button title="Change it" ')}<span>sends when Demesne is back</span>`
+    : `<span>${queued ? 'Queued <span class="muted">sends when this turn completes</span>' : 'Restored · not sent <span class="muted">the turn did not finish</span>'}</span>${btn("clear-queue", "Clear ×")}`);
   const suggestion = nextSuggestion();
   const asking = state.approvals.length > 0 && !question;
   composerDOM.property(editor, "placeholder", asking
@@ -6152,7 +6173,8 @@ function composerFrame(width: number) {
       : suggestion ? `${suggestion}   Tab` : inAssistant() ? "Ask your assistant…" : "Continue the conversation…"
     : isPlain() ? "Ask anything…" : "Ask about this project…");
   composerDOM.property(editor, "disabled",
-    state.connection !== "online" ||
+    // While the daemon is away you write on: what you send waits above the composer (pass 296 A).
+    state.connection !== "online" && (!state.session || Boolean(question)) ||
     state.busy ||
     answeringQuestion ||
     Boolean(answered));
@@ -6184,7 +6206,7 @@ function composerFrame(width: number) {
   composerDOM.toggle(form, "has-draft", draft);
   composerDOM.property(form.querySelector<HTMLElement>(".hints")!, "hidden", Boolean(state.activeTurnId) || (session && draft));
   composerDOM.property(send, "disabled",
-    state.connection !== "online" || state.busy || answeringQuestion);
+    state.connection !== "online" && (!state.session || Boolean(question)) || state.busy || answeringQuestion);
   composerDOM.property(form.querySelector<HTMLElement>(".send>kbd")!, "hidden", Boolean(
     state.activeTurnId && !question,
   ));
@@ -9242,17 +9264,16 @@ function renderState(next: Snapshot) {
   const trust = next.untrustedWorkspace;
   const message = trust
     ? `Do you trust the files in ${trust}? Demesne will follow its instructions and may run commands there.`
-    : next.error ??
-      (next.connection === "connecting" ? "Connecting to the daemon…" : "");
+    // A lost connection is the sidebar's to say (renderOutage).
+    : next.outage ? "" : next.error ?? "";
+  renderOutage(next);
   const bannerKey = JSON.stringify([message, next.connection, trust]);
   if (bannerKey !== bannerSignature) {
     bannerSignature = bannerKey;
     el("banner").hidden = !message;
     const actions = trust
       ? ` ${btn("trust-workspace", "Trust folder")} ${btn("quit", "Quit")}`
-      : next.connection === "offline"
-        ? ` ${btn("connect", "Retry")} ${btn("start-daemon", "Start daemon")} ${btn("setup", "Setup")}`
-        : "";
+      : "";
     el("banner").innerHTML = `${h(message)}${actions}`;
   }
 }

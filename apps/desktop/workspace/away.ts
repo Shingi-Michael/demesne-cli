@@ -13,6 +13,9 @@ export type AwayAsk =
   | { kind: "permission"; id: string; verb: string; target: string; rule: string | null; allowedBefore: number; command?: string[] | string; cut?: true }
   | { kind: "question"; text: string; id?: string; index?: number; revision?: number; suggestions?: string[] };
 
+/// What it waits on, as one short line: "Wants to run git push", or its question.
+export const waitingWords = (ask: AwayAsk) => ask.kind === "question" ? ask.text : `Wants to ${ask.verb}${ask.target ? ` ${ask.target}` : ""}`;
+
 /// The first approval or question a chat waits on. A pending approval's
 /// summary is "tool: {arguments}", cut at 500 characters.
 export function waitingAsk(pending: PendingPermissionSnapshot[], questions: QuestionState[] = []): AwayAsk | null {

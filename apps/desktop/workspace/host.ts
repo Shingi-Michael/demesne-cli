@@ -2205,7 +2205,12 @@ export class WorkspaceHost {
       await this.refreshSessions();
       return;
     }
-    // All chats: the archived ones, newest first, and Restore.
+    // All chats: what was said in any of them (the assistant's own chat stays out).
+    if (method === "search-messages") {
+      const mine = this.assistant?.sessionId;
+      return { hits: (await this.client.searchMessages(string(args.query, "search", 200))).filter((hit) => hit.sessionId !== mine) };
+    }
+    // The archived ones, newest first, and Restore.
     if (method === "archived-list") {
       return { sessions: (await this.client.listArchivedSessions()).map((session) => ({ id: session.id, title: session.title, archivedAt: session.archivedAt ?? session.updatedAt, updatedAt: session.updatedAt, turns: session.turns.length, workspace: session.workspace?.root })) };
     }

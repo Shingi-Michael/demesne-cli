@@ -491,6 +491,34 @@ describe("DemesneStore", () => {
     store.close();
   });
 
+  test("finds the messages that hold the words, with the words around them", () => {
+    const store = new DemesneStore(":memory:");
+    const say = (title: string, ask: string, answer: string) => {
+      const { session } = store.createSession(title);
+      const { turn } = store.createTurn(session.id, ask);
+      store.startTurn(turn.id);
+      store.appendModelMessage(turn.id, { role: "user", content: ask });
+      store.appendModelMessage(turn.id, { role: "assistant", content: answer });
+      store.completeTurn(turn.id);
+      return { session, turn };
+    };
+    const first = say("Panel", "Why does the chat\nflicker?", "The border repaints the \"panel\" for each token.");
+    const second = say("Picker", "Slim it down", "The list no longer flickers.");
+    const gone = say("Gone", "flicker", "flicker");
+    store.archiveSession(gone.session.id);
+
+    // Newest first; the last word matches while you type it.
+    const hits = store.searchMessages("flick");
+    expect(hits.map((hit) => [hit.title, hit.role, hit.turnId])).toEqual([["Picker", "assistant", second.turn.id], ["Panel", "user", first.turn.id]]);
+    expect(hits[1]!.snippet).toBe("Why does the chat \u0002flicker\u0003?");
+    expect(hits[0]!.workspace).toBeNull();
+    // Every word must be there, and signs in what you type are only signs.
+    expect(store.searchMessages('repaints* "panel" (')).toHaveLength(1);
+    expect(store.searchMessages("list panel")).toEqual([]);
+    expect(store.searchMessages(" *() ")).toEqual([]);
+    store.close();
+  });
+
   test("searches titles and transcripts, excluding archived sessions", () => {
     const store = new DemesneStore(":memory:");
     const { session } = store.createSession("Parser work");

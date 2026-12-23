@@ -87,3 +87,5 @@ Desktop check commands and output locations are documented in the [desktop imple
 ## Pull requests
 
 Keep changes scoped. Lead the description with the concrete problem and resulting behavior, then list the checks actually run and any relevant limits. Do not claim a source-only check validated the installed build. Preserve unrelated local work, and do not stop a user’s active daemon just to run an isolated fixture.
+
+A change people can see or use adds a line to `CHANGELOG.md` and an entry to [What's new](docs/releases.md#how-the-changelog-is-kept).

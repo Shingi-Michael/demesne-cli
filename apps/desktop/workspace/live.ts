@@ -30,7 +30,7 @@ import { fileName, readPaths, stretchWords, stretches } from "./steps-fold.ts";
 import { noteKey, notesMessage, reviewRows, type DiffNote } from "./turn-review.ts";
 import { pointLabel, pointMessage, type PointPick, type PointSource, type Pointed } from "./point.ts";
 import { linkMockups, mentionedMockups, mockupRefs, splitMockupRefs, type MockupName } from "./foundry-mention.ts";
-import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsTab } from "./chats-page.ts";
+import { chatsPage as chatsPageHtml, type ChatsPageChat, type ChatsSearch, type ChatsTab } from "./chats-page.ts";
 import { scheduledPage } from "./scheduled-page.ts";
 import { agentMood, forYou, moodTitle, newSince, storiesOf, storyAgents, todayPage, unseenStories, whoName, type TodayUi } from "./today-page.ts";
 import { agentFace } from "@demesne/brand";
@@ -90,6 +90,7 @@ import { OpenTabs } from "./tabs.ts";
 import { GoogleAIForm } from "./google-ai-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
+import { keepNews, NEWS, newsSeen, startNews, unopened, whatsNewPage } from "./whats-new.ts";
 import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-icons.ts";
 import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
 import { pills, type PillSpec } from "./pill.ts";
@@ -2805,7 +2806,7 @@ function renderTabs() {
   if (chatOpen && current!.id !== tabClosed && tabs.open(current!.id, tabOn)) tabsSignature = "";
   if (chatOpen) tabOn = current!.id;
   const call = waitingElsewhere();
-  const here = pageOpen === "scheduled" ? "Scheduled" : pageOpen === "foundry" ? "Foundry" : pageOpen === "customize" ? "Customize" : pageOpen === "settings" ? "Settings" : pageOpen === "today" ? "Today" : pageOpen ? "All chats" : inAssistant() ? current?.title ?? "Assistant" : chatOpen ? "" : "New chat";
+  const here = pageOpen === "scheduled" ? "Scheduled" : pageOpen === "foundry" ? "Foundry" : pageOpen === "customize" ? "Customize" : pageOpen === "settings" ? "Settings" : pageOpen === "today" ? "Today" : pageOpen === "news" ? "What's new" : pageOpen ? "All chats" : inAssistant() ? current?.title ?? "Assistant" : chatOpen ? "" : "New chat";
   const shown = tabs.ids.filter((id) => byId.has(id));
   const tones = shown.map((id) => chatTone(byId.get(id)!));
   // The open chat's own time moves with every streamed word; its tab has no
@@ -4262,6 +4263,41 @@ function revealCompactedTurn(id: string) {
   if (compacted && (compacted.hiddenIds.has(id) || state.checkpoint.turnId === id))
     expandedCompactions.add(state.checkpoint.id);
 }
+/// Opens a chat from a page or the sidebar, in its own project, and says whether it did.
+async function openChatFrom(id: string, path: string | null): Promise<boolean> {
+  if (pageOpen) openPage("");
+  if (state?.session?.id === id) return true;
+  if (path && path !== (el("sidebar-sessions").dataset.workspace || state?.workspace)) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path, sessionId: id } }));
+  else await api("select-session", { id });
+  for (let tries = 0; tries < 80 && state?.session?.id !== id; tries++) await new Promise((done) => setTimeout(done, 50));
+  return state?.session?.id === id;
+}
+/// Scrolls to the words you searched for in a turn, and marks them for a few seconds.
+let foundTimer: ReturnType<typeof setTimeout> | undefined;
+function showFound(turnId: string, query: string) {
+  revealCompactedTurn(turnId);
+  mountFrom = "";
+  follow = false;
+  renderConversation();
+  const turn = document.getElementById(`turn-${turnId}`);
+  if (!turn) return;
+  const words = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []), ranges: Range[] = [];
+  const texts = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    const text = node.textContent!.toLowerCase();
+    if (!node.parentElement?.getClientRects().length) continue;
+    for (const word of words) for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) {
+      const range = document.createRange();
+      range.setStart(node, at); range.setEnd(node, at + word.length); ranges.push(range);
+    }
+  }
+  const first = ranges[0], stage = el("stage");
+  if (!first) return turn.scrollIntoView({ block: "start" });
+  stage.scrollTop += first.getBoundingClientRect().top - stage.getBoundingClientRect().top - stage.clientHeight / 3;
+  CSS.highlights.set("found", new Highlight(...ranges));
+  clearTimeout(foundTimer);
+  foundTimer = setTimeout(() => CSS.highlights.delete("found"), 6_000);
+}
 /// The chat's turns, and the thread beside it (its steps fold with the same clicks).
 function renderConversation() { renderChatTurns(); renderThreadSide(); }
 function renderChatTurns() {
@@ -4641,7 +4677,7 @@ function renderHero() {
 }
 /// A page in place of the conversation, opened from the sidebar: All chats
 /// (Active or Archived), Scheduled, Customize or Settings. "" when closed.
-type PageKind = ChatsTab | "scheduled" | "foundry" | "customize" | "settings" | "today";
+type PageKind = ChatsTab | "scheduled" | "foundry" | "customize" | "settings" | "today" | "news";
 let pageOpen: "" | PageKind = "";
 /// Today (agent socials): the feed, what is open in it, and when you last looked.
 let socialsView: SocialsView | null = null;
@@ -5145,7 +5181,7 @@ function settingsView(): SettingsView {
     section: settingsUi.section, query: settingsUi.query, fold: settingsUi.fold, error: settingsUi.error,
     mac: /Mac/i.test(navigator.platform), glass: document.documentElement.classList.contains("glass"), desktop: window.demesne.mode === "desktop", home: settingsInfo?.home ?? "",
     info: settingsInfo,
-    general: { openOn, awake: keepAwake, updates: updatesSetting() },
+    general: { openOn, awake: keepAwake, updates: updatesSetting(), news: unopened(newsSeen(localStorage)).length },
     notify: notifyOn,
     appearance: { theme: s.theme, themes: s.themes.map((name) => {
       const option = s.themeOptions.find((item) => item.name === name);
@@ -5242,7 +5278,8 @@ function openPage(kind: "" | PageKind) {
   pageOpen = kind;
   if (kind === "foundry") foundryLooked();
   sidebarSignature = heroSignature = "";
-  if (kind === "active" || kind === "archived") void loadArchived();
+  if (kind === "active" || kind === "archived") { if (was !== "active" && was !== "archived") Object.assign(chatsSearch, { query: "", hits: null, error: "" }); void loadArchived(); }
+  if (kind === "news") seeNews();
   if (kind === "scheduled") { if (was !== "scheduled") routineUi.error = ""; void loadRoutines(); }
   if (kind === "customize") { if (was !== "customize") Object.assign(customizeUi, { editing: null, error: "" }); void loadCustomize(); }
   if (kind === "foundry") {
@@ -5544,6 +5581,37 @@ async function loadArchived() {
   } catch { archivedChats = archivedChats ?? []; }
   renderPage();
 }
+let newsStarted = false;
+/// What's new was looked at, and these entries opened.
+function seeNews(opened: string[] = []) {
+  const seen = newsSeen(localStorage);
+  keepNews(localStorage, { opened: [...new Set([...seen.opened, ...opened])], looked: NEWS[0]?.id ?? "" });
+  document.dispatchEvent(new CustomEvent("demesne:news"));
+  if (opened.length) renderPage();
+}
+document.addEventListener("demesne:whats-new", () => { if (state && !state.setup) openPage("news"); });
+/// All chats' search: it looks a moment after you stop typing, and only the
+/// answer to what the field says now is shown.
+const chatsSearch: ChatsSearch = { query: "", hits: null };
+let chatsSearchTimer: ReturnType<typeof setTimeout> | undefined;
+function searchChats(query: string) {
+  const was = chatsSearch.query.trim();
+  chatsSearch.query = query;
+  if (query.trim() !== was) chatsSearch.error = "";
+  clearTimeout(chatsSearchTimer);
+  if (!query.trim()) chatsSearch.hits = null;
+  else chatsSearchTimer = setTimeout(async () => {
+    let hits: ChatsSearch["hits"] = null, error = "";
+    try { hits = (await api<{ hits: NonNullable<ChatsSearch["hits"]> }>("search-messages", { query: query.trim().slice(0, 200) })).hits; }
+    catch (reason) { error = errorWords(reason); }
+    if (chatsSearch.query !== query) return;
+    Object.assign(chatsSearch, { hits, error });
+    renderPage();
+  }, 140);
+  renderPage();
+}
+document.addEventListener("input", (event) => { if (event.target instanceof HTMLInputElement && event.target.id === "cp-q") searchChats(event.target.value); });
+document.addEventListener("submit", (event) => { if (event.target instanceof HTMLElement && event.target.matches(".cp-search")) event.preventDefault(); });
 async function loadRoutines(method = "routines", args: Record<string, unknown> = {}) {
   try {
     routinesHere = await api<Routine[]>(method, args);
@@ -5634,11 +5702,13 @@ function renderPage() {
     html = customizePage(customizeData, customizeUi, state.connectors, /Mac/i.test(navigator.platform));
   } else if (pageOpen === "settings") {
     html = settingsPage(settingsView());
+  } else if (pageOpen === "news") {
+    html = whatsNewPage(newsSeen(localStorage));
   } else if (pageOpen === "today") {
     html = todayPage(socialsView, todayUi);
   } else if (pageOpen === "active" || pageOpen === "archived") {
-    const active = state.sessions.filter((item) => item.turns && !deletedSessions.has(item.id)).map((item) => ({ id: item.id, title: item.title, at: item.updatedAt, workspace: item.workspace ?? null, here: item.workspace === here }));
-    html = chatsPageHtml(pageOpen, active, archivedChats);
+    const active = state.sessions.filter((item) => item.turns && !deletedSessions.has(item.id)).map((item) => ({ id: item.id, title: item.title, at: item.updatedAt, workspace: item.workspace ?? null, here: item.workspace === here, status: item.status, waiting: item.waiting, ask: item.ask, lastAsk: item.lastAsk }));
+    html = chatsPageHtml(pageOpen, active, archivedChats, chatsSearch);
   }
   // A link to a mockup only picks its page above, so the sidebar folds now, before the page is drawn at its width.
   syncFoundryWide();
@@ -7962,9 +8032,20 @@ async function dispatch(
   }
   if (action === "page-open") {
     const page = String(args.page ?? "");
-    return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived"].includes(page) ? page : "scheduled") as PageKind);
+    return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived", "news"].includes(page) ? page : "scheduled") as PageKind);
   }
   if (action.startsWith("foundry-")) return foundryAction(action, args);
+  if (action === "news-all") return seeNews(NEWS.map((entry) => entry.id));
+  if (action === "news-read" || action === "news-open") {
+    const entry = NEWS.find((item) => item.id === args.id);
+    if (!entry) return;
+    if (action === "news-read") return api("open-link", { url: entry.read });
+    seeNews([entry.id]);
+    if (entry.ask) { openPage(""); await api("new-session", { reuse: true, start: entry.ask }); return setDraft(entry.ask); }
+    if (entry.open && "page" in entry.open) openPage(entry.open.page);
+    else if (entry.open) await dispatch("settings-section", { id: entry.open.settings }, target);
+    return;
+  }
   if (action === "settings-section") {
     if (!isSettingsSection(args.id)) return;
     if (pageOpen !== "settings") openPage("settings");
@@ -8133,16 +8214,16 @@ async function dispatch(
     if (!pr) return;
     const text = prHandText(pr, prOpenSince);
     prOpenFor = null;
-    if (state?.session?.id !== id) {
-      const path = state?.sessions.find((item) => item.id === id)?.workspace;
-      if (path && path !== (el("sidebar-sessions").dataset.workspace || state?.workspace)) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path, sessionId: id } }));
-      else await api("select-session", { id });
-      for (let tries = 0; tries < 80 && state?.session?.id !== id; tries++) await new Promise((done) => setTimeout(done, 50));
-      if (state?.session?.id !== id) return;
-    }
+    if (!await openChatFrom(id, state?.sessions.find((item) => item.id === id)?.workspace ?? null)) return;
     renderSidebar();
     setDraft(text);
     return;
+  }
+  // A chat found by what was said in it opens at that message.
+  if (action === "chat-found") {
+    const id = String(args.id), words = chatsSearch.query;
+    if (!await openChatFrom(id, args.path ? String(args.path) : null) || !args.turn) return;
+    return showFound(String(args.turn), words);
   }
   if (action === "back-open") {
     backOpenFor = backOpenFor === String(args.id) ? null : String(args.id);
@@ -9138,6 +9219,7 @@ function renderState(next: Snapshot) {
   const wasStart = !state?.runs.length;
   const editorFocused = document.activeElement === editor;
   state = next;
+  if (!newsStarted && !next.setup) { newsStarted = true; if (startNews(localStorage, next.sessions.some((one) => one.turns))) document.dispatchEvent(new CustomEvent("demesne:news")); }
   sayBroke(next);
   if (lastSession !== next.session?.id) {
     swapWaiting(lastSession, next.session?.id ?? "");

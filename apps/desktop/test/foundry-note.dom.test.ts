@@ -122,4 +122,29 @@ describe.skipIf(process.env.DEMESNE_DOM_TESTS !== "1")("a mockup's frame says wh
     expect(await frame().evaluate(() => document.querySelectorAll("body *").length)).toBe(await frame().evaluate(() => new DOMParser().parseFromString(document.documentElement.outerHTML, "text/html").querySelectorAll("body *").length));
     expect(await frame().evaluate(() => document.querySelectorAll("[class*=fn-], [style*=outline]").length)).toBe(0);
   });
+
+  test("Esc and the send key go on to Foundry when the page had no use for them", async () => {
+    const keys = async () => (await heard()).filter((item) => item.state === "key").map((item) => (item as unknown as { key: string }).key);
+    await frame().evaluate(() => {
+      document.body.insertAdjacentHTML("beforeend", '<div id="dialog">A dialog</div><input id="typed">');
+      document.addEventListener("keydown", (event) => { if (event.key === "Escape") document.getElementById("dialog")?.remove(); });
+    });
+    await frame().locator("#save").focus();
+    // The first Esc closes the page's own dialog; the next is Foundry's.
+    await tab.keyboard.press("Escape");
+    await tab.waitForTimeout(80);
+    expect(await keys()).toEqual([]);
+    await tab.keyboard.press("Escape");
+    await tab.waitForTimeout(80);
+    expect(await keys()).toEqual(["Escape"]);
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.press("Control+Enter");
+    await tab.waitForTimeout(80);
+    expect(await keys()).toEqual(["Escape", "Enter"]);
+    // In a field, Esc is the field's.
+    await frame().locator("#typed").focus();
+    await tab.keyboard.press("Escape");
+    await tab.waitForTimeout(80);
+    expect(await keys()).toEqual(["Escape", "Enter"]);
+  });
 });

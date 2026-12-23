@@ -80,7 +80,7 @@ try {
   await step(71, async () => (await open.getAttribute("class"))!.includes("fd-open"));
   assert.equal(await page.locator("#page .fd-open").count(), 1, "only one grows");
   assert.equal(await page.locator("#page .fd-bar").count(), 1, "one canvas bar, on it");
-  assert.equal(await open.locator(".fd-ver-pill").textContent(), "v2");
+  assert.equal(await open.locator(".fd-ver-pill").textContent(), "v2 of 2");
   // It takes the whole width the page has, edge to edge (pass 263 A), centred on it.
   const width = await open.evaluate((item) => { const host = document.getElementById("stage")!, css = getComputedStyle(host), room = host.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), box = item.getBoundingClientRect(), stage = document.getElementById("stage")!.getBoundingClientRect(); return { item: box.width, want: room, left: box.left - stage.left, right: stage.right - box.right }; });
   assert.ok(Math.abs(width.item - width.want) <= 1, `the whole width there is (${width.item} vs ${width.want})`);
@@ -93,21 +93,24 @@ try {
   const frameAt = (version: number) => page!.frames().find((found) => found.url().startsWith(`foundry://artifact/${mockup.id}?v=${version}`) && found.parentFrame() === page!.mainFrame() && found.url().includes("stack=1"));
   await step(86, async () => !!frameAt(2));
 
-  // v2 pill expands inline version pills and switches to v1 in place, with v1's own line.
-  await open.getByRole("button", { name: "Switch version" }).click();
-  await open.getByRole("button", { name: "Version 1" }).click();
-  await step(90, async () => (await open.locator(".fd-ver-pill").textContent()) === "v1");
-  assert.match((await open.locator("iframe.fd-frame").getAttribute("src"))!, new RegExp(`${mockup.id}\\?v=1&`));
-  assert.equal(await open.locator(".fd-ver b").first().textContent(), "v1 · First take");
-  await open.getByRole("button", { name: "Switch version" }).click();
-  await open.getByRole("button", { name: "Version 2" }).click();
-  await step(95, async () => (await open.locator(".fd-ver-pill").textContent()) === "v2");
+  // Its other versions stand under it: one comes up to the top by its name, with its own line, and nothing loads again.
+  const at = (version: number) => page!.locator(`#page [data-fd="${mockup.id}:${version}"]`), pill = page.locator("#page .fd-open .fd-ver-pill");
+  await frameAt(2)!.evaluate(() => { (window as unknown as { kept: boolean }).kept = true; });
+  await at(1).getByRole("button", { name: "v1 · First take" }).click();
+  await step(90, async () => (await pill.textContent()) === "v1 of 2");
+  assert.ok((await at(1).getAttribute("class"))!.includes("fd-open"));
+  assert.match((await at(1).locator("iframe.fd-frame").getAttribute("src"))!, new RegExp(`${mockup.id}\\?v=1&`));
+  assert.equal(await at(1).locator(".fd-ver b").first().textContent(), "v1 · First take");
+  await at(2).locator(".fd-gen-ln button").click();
+  await step(95, async () => (await pill.textContent()) === "v2 of 2");
+  assert.ok(await frameAt(2)!.evaluate(() => (window as unknown as { kept?: boolean }).kept === true), "the mockup was never loaded again");
 
   // View source: the page's own source, then Show design back to the page.
   await open.getByRole("button", { name: "View source" }).click();
   await step(99, async () => /#dfe8f5/.test((await open.locator(".fd-code").textContent()) ?? ""));
   await page.screenshot({ path: join(output, "foundry-open-code.png") });
-  await open.getByRole("button", { name: "Show design" }).click();
+  // Esc is one step back: the design again, still open.
+  await page.keyboard.press("Escape");
   await open.locator(".fd-stage").waitFor();
 
   // Compare (step 4): v1 lies over v2, cut by a line you drag; nothing plays; then back.

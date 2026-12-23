@@ -52,6 +52,7 @@ import {
 import { ProviderAccounts, type ProviderEntry } from "./providers.ts";
 import { GoogleAIConnection } from "./google-ai.ts";
 import { BreakageWatch } from "./breakage.ts";
+import { FoundryMail, type MailPicture } from "./foundry-mail.ts";
 import { ThreadWatch } from "./thread-watch.ts";
 import { expandCustomCommand, loadCustomCommands, mergeSlashCommands, type CustomCommand } from "./custom-commands.ts";
 import { customizeView, newCustomizable, readCustomizable, writeCustomizable } from "./customize.ts";
@@ -246,6 +247,24 @@ export class WorkspaceHost {
     client: () => this.client,
     publish: () => this.publish(),
     merged: () => { void this.refreshFiles().catch(() => {}); void this.refreshProcesses(); },
+  });
+  /// Words from Foundry's page for the chats that made its mockups (the open one, or any other).
+  private readonly foundryMail = new FoundryMail({
+    client: () => this.client,
+    ready: async (id, text) => {
+      if (this.current?.session.id !== id) return text;
+      // You may open another chat meanwhile: this one then keeps the model it has.
+      await this.pinModel().catch((error) => { if (this.current?.session.id === id) throw error; });
+      return expandMentions(text, this.files.map((file) => file.path));
+    },
+    plans: (id) => this.plans.get(id) ?? false,
+    taken: (id, turn, text) => {
+      const session = this.current;
+      if (session?.session.id !== id) return;
+      session.ensureTurn(turn);
+      this.publish();
+      void this.nameChat(session, text);
+    },
   });
   /// Breakage alerts have loaded.
   breakageStarted: Promise<void> = Promise.resolve();
@@ -1169,6 +1188,26 @@ export class WorkspaceHost {
       if (JSON.stringify(asks) !== JSON.stringify(this.asks)) { this.asks = asks; this.publish(); }
     } catch { /* an older daemon; the line stays away */ }
   }
+  /// Pin the open chat's initial choice too, so another window cannot change the
+  /// model/effort of its next turn by moving the daemon-wide picker.
+  private async pinModel() {
+    const session = this.current!;
+    await this.inferenceReady;
+    if (this.current !== session) throw new Error("The session changed. Try the action again.");
+    if (!this.model.id || (session.session.preferredModel && (session.session.preferredModel !== this.model.id || session.session.preferredReasoning || !this.reasoning))) return;
+    const { session: saved } = await this.client.updateSession(session.session.id, { preferredModel: this.model.id, preferredReasoning: this.reasoning ?? null });
+    session.session.preferredModel = saved.preferredModel;
+    session.session.preferredReasoning = saved.preferredReasoning;
+  }
+  /// A chat with no name yet takes one from its first words.
+  private async nameChat(session: WorkspaceSession, content: string) {
+    if (!isPlaceholderTitle(session.session.title)) return;
+    const title = titleFromRequest(content);
+    try {
+      await this.client.updateSession(session.session.id, { title });
+      session.session.title = title;
+    } catch {}
+  }
   async submit(content: string, planOnly = this.planOnly, permissionMode: "ask" | "allow" = "ask", wait = false) {
     if (!this.current || this.connection !== "online")
       throw new Error("Connect to the daemon first.");
@@ -1206,15 +1245,7 @@ export class WorkspaceHost {
     this.error = null;
     this.publish();
     try {
-      await this.inferenceReady;
-      if (this.current !== session) throw new Error("The session changed. Try the action again.");
-      // Pin a chat's initial choice too, so another window cannot change the
-      // model/effort of its next turn by moving the daemon-wide picker.
-      if (this.model.id && (!session.session.preferredModel || (session.session.preferredModel === this.model.id && !session.session.preferredReasoning && this.reasoning))) {
-        const { session: saved } = await this.client.updateSession(id, { preferredModel: this.model.id, preferredReasoning: this.reasoning ?? null });
-        session.session.preferredModel = saved.preferredModel;
-        session.session.preferredReasoning = saved.preferredReasoning;
-      }
+      await this.pinModel();
       const expanded = expandMentions(
         content,
         this.files.filter((file) => file.status !== "D").map((file) => file.path),
@@ -1235,13 +1266,7 @@ export class WorkspaceHost {
         this.draftVersion++;
         this.restored = false;
       }
-      if (isPlaceholderTitle(session.session.title)) {
-        const title = titleFromRequest(content);
-        try {
-          await this.client.updateSession(id, { title });
-          session.session.title = title;
-        } catch {}
-      }
+      await this.nameChat(session, content);
       return { turnId: result.turn.id };
     } finally {
       this.busy = false;
@@ -1473,6 +1498,9 @@ export class WorkspaceHost {
       // Notes pinned on Foundry and not sent yet, kept by the daemon.
       "foundry-notes",
       "foundry-notes-set",
+      // Words from Foundry's page to the chat that made a mockup, open or not.
+      "foundry-send",
+      "foundry-sent",
       "google-ai-cancel", "anthropic-cancel", "compatible-cancel",
       // The sidebar's right-click menu acts on any chat or project.
       "delete-chat",
@@ -2127,6 +2155,15 @@ export class WorkspaceHost {
       if (!Array.isArray(args.notes)) throw new Error("Invalid notes");
       return this.client.foundrySetWaitingNotes(string(args.id, "artifact", 200), Number(args.version) || 1, args.notes as Record<string, unknown>[]);
     }
+    if (method === "foundry-send") {
+      if (this.connection !== "online") throw new Error("Connect to the daemon first.");
+      const pictures = (Array.isArray(args.pictures) ? args.pictures : []).slice(0, 10).map((picture): MailPicture => {
+        if (!isRecord(picture) || typeof picture.data !== "string") throw new Error("Invalid picture");
+        return { name: string(picture.name, "picture name", 200), mimeType: string(picture.mimeType, "picture type", 100), data: Buffer.from(picture.data, "base64") };
+      });
+      return this.foundryMail.send(string(args.letter, "message", 100), string(args.id, "chat", 200), string(args.text, "message"), pictures);
+    }
+    if (method === "foundry-sent") return this.foundryMail.state(string(args.letter, "message", 100));
     if (method === "foundry-data-set") return this.client.foundrySetData(string(args.id, "artifact", 200), string(args.name, "name", 200), args.value ?? null);
     if (method === "foundry-ask") return this.client.foundryAsk(string(args.id, "artifact", 200), string(args.question, "question", 8000));
     if (method === "foundry-branch") {
@@ -2438,6 +2475,7 @@ export class WorkspaceHost {
     if (this.panelWatchTimer) clearInterval(this.panelWatchTimer);
     this.breakage.stop();
     this.threads.stop();
+    this.foundryMail.stop();
     this.setup?.dispose();
     this.disposed = true;
     if (this.reconnectTimer) {

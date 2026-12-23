@@ -8,6 +8,7 @@ if (renderStart < 0 || renderEnd < renderStart) throw new Error("Missing product
 const renderScript = new Bun.Transpiler({ loader: "ts" }).transformSync(`
 const GoogleAIForm = window.GoogleAIForm;
 let foundryStagesStop = null, foundryNotesWatch = null, foundryErrorsWatch = null, foundrySitesWatch = null;
+function leaveFoundry() {}
 let pageOpen = 'settings', state = { workspace: '/fixture', processes: [], runs: [], approvals: [], questions: [] }, googleAIForm = null, revision = 0;
 const el = id => document.getElementById(id), follow = false, stepOpen = new Set(), overlay = null, currentMode = () => 'ask';
 ${live.slice(live.indexOf("function clearGoogleAIForm()"), live.indexOf('window.addEventListener("pagehide", clearGoogleAIForm);'))}

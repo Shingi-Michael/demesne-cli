@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { stageHTML } from "../foundry-page.ts";
-import { demoLine, fitScale, glanceRow, optionHead, YOURS } from "../foundry-stage.ts";
+import { demoLine, fitScale, flowMap, glanceRow, optionHead, readFlow, YOURS } from "../foundry-stage.ts";
 
 const page = { id: "a1", title: "Pin a chat", kind: "html" as const };
 const at = "2026-11-13T10:00:00Z";
@@ -55,4 +55,17 @@ test("styles get one row of small ones: the same page in each, at its own width,
   // Nothing in it is a control.
   expect(row).not.toMatch(/<button|<a |data-action/);
   expect(glanceRow("x", "t", options, -1, 1000, 2400)).toContain('data-ow="1000" data-oh="750"');
+});
+
+test("a flow's map is drawn by Foundry from what the page tells it, and nothing the page says is trusted", () => {
+  const flow = readFlow({ screens: ["Pick a trail", "Check the weather", "", 4, "Tell someone"], now: 1, exits: [{ says: "Looks good", to: "Tell someone" }, { to: "<Pick>" }, { says: "x" }] })!;
+  expect(flow).toEqual({ screens: ["Pick a trail", "Check the weather", "Tell someone"], now: 1, exits: [{ says: "Looks good", to: "Tell someone" }, { says: "", to: "<Pick>" }] });
+  const map = flowMap(flow);
+  expect(map.match(/data-flow="\d"/g)).toEqual(['data-flow="0"', 'data-flow="1"', 'data-flow="2"']);
+  expect(map).toMatch(/class="fd-tab on" data-flow="1" aria-current="step"/);
+  expect(map).toContain("Screen 2 of 3 · from here: <b>Looks good</b> → Tell someone · → &lt;Pick&gt;");
+  expect(flowMap({ ...flow, now: 2, exits: [] })).toContain("Screen 3 of 3 · the end of this flow");
+  // One screen is no flow; a place it doesn't have is the first.
+  expect(readFlow({ screens: ["Only"], now: 0 })).toBeNull();
+  expect(readFlow({ screens: ["A", "B"], now: 7 })!.now).toBe(0);
 });

@@ -119,7 +119,8 @@ try {
   await chip.click();
   const item = page.locator(`#page [data-fd="${record.id}:1"]`);
   await item.waitFor();
-  assert.match((await item.locator(".fd-ln").innerText()).replace(/\s+/g, " "), /Plans page, built.*Built · /);
+  assert.equal(await item.locator(".fd-bar-title").innerText(), "Plans page, built");
+  assert.match((await item.locator(".fd-utils-meta").innerText()).replace(/\s+/g, " "), /^Built · /);
   assert.match((await item.locator(".fd-ver").innerText()).replace(/\s+/g, " "), /Built like the mockup · matches from Plans page v1/);
   assert.match(await item.locator(".fd-ask").innerText(), /build Yearly first/);
   assert.equal(await item.locator(".fd-notes").count(), 0, "a record takes no notes");

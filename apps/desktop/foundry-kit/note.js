@@ -121,6 +121,10 @@
     soon();
   }, true);
   doc.documentElement.addEventListener("pointerleave", function (event) { if (event.isTrusted && point) { point = null; soon(); } });
+  // Pressing a control or typing makes the page yours: its demo doesn't start over on what you did.
+  function used(event) { if (event.isTrusted && control(event.target)) { doc.removeEventListener("pointerdown", used, true); doc.removeEventListener("input", used, true); tell({ state: "used" }); } }
+  doc.addEventListener("pointerdown", used, true);
+  doc.addEventListener("input", used, true);
   /* A click is a pin, exactly where it landed, held by the smallest piece under it. */
   doc.addEventListener("click", function (event) {
     if (!noting || !event.isTrusted || event.button !== 0 || control(event.target)) return;
@@ -159,6 +163,16 @@
     };
     reader.onerror = function () { tell({ state: "drop", refused: (file.name || "That picture") + " couldn't be read" }); };
     reader.readAsDataURL(file);
+  }, true);
+  /* Once you have clicked in the mockup the keyboard is here, where Foundry can't hear it: Esc and the send key that
+     the page did nothing with (no dialog closed, nothing was sent) go on to Foundry, as if pressed on it. */
+  addEventListener("keydown", function (event) {
+    var esc = event.key === "Escape", el = event.target;
+    if (!event.isTrusted || event.isComposing || (!esc && !(event.key === "Enter" && (event.metaKey || event.ctrlKey)))) return;
+    if (esc && el && el.closest && el.closest("input,textarea,select,[contenteditable]")) return;
+    var did = false, watch = new MutationObserver(function () { did = true; });
+    watch.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+    setTimeout(function () { watch.disconnect(); if (!did && !event.defaultPrevented) tell({ state: "key", key: esc ? "Escape" : "Enter" }); }, 0);
   }, true);
   addEventListener("scroll", soon, true);
   addEventListener("resize", soon);

@@ -239,6 +239,8 @@ export interface ModelToolCall {
   extra?: unknown;
 }
 
+/// A file in the workspace. Status "D" is one that was there at the last
+/// commit and has been deleted since: it counts as a change, not as a file.
 export interface WorkspaceFileInfo { path: string; byteLength: number | null; status: string | null; additions?: number; deletions?: number }
 /// Lines changed since the last commit, for the file viewer's margin.
 /// Ranges are inclusive line numbers in the current text; `removed` are the

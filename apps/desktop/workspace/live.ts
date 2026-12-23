@@ -23,6 +23,7 @@ import { awaySentences, lastPrompt, type AwayAsk, type AwayPart } from "./away.t
 import { StateReceiver, type StateUpdate } from "./state-wire.ts";
 import { codeDiff } from "@demesne/workbench/change-diff.ts";
 import { subagentPhrase } from "@demesne/workbench/subagent-phrases.ts";
+import { lastChecks } from "@demesne/workbench/turn-activity.ts";
 import { editRetries, editFailed, foundryResult, type EditAttempts } from "./edit-retries.ts";
 import { fileName, readPaths, stretchWords, stretches } from "./steps-fold.ts";
 import { noteKey, notesMessage, reviewRows, type DiffNote } from "./turn-review.ts";
@@ -89,6 +90,8 @@ import { chatIcon, DEMESNE_FACE, foldMark, SHAPES, type ChatIcon } from "./chat-
 import { MemoryPill, tidiesToShow } from "./memory-pill.ts";
 import { pills, type PillSpec } from "./pill.ts";
 import { lightRows } from "./row-light.ts";
+import { askDetails, askNote, askVerb } from "./approval-words.ts";
+import { failReason } from "./fail-reason.ts";
 import { CARD_LAP_MS, cardNews, cardWords } from "./card-light.ts";
 import { brokeNews, brokeSeen, type BrokeSeen } from "./broke-news.ts";
 import type {
@@ -318,6 +321,14 @@ const verb = (tool: ToolEntry) =>
     web_fetch: "Read",
     remember: tool.input.design === true ? tool.input.forget === true ? "Taste forgotten" : (typeof tool.input.learned_from === "string" && tool.input.learned_from.trim() ? "Taste learned" : "Design rule kept") : "Remembered",
     run_tests: "Ran tests",
+    command_logs: "Read a command's output",
+    command_stop: "Stopped a command",
+    notify_phone: "Notify your phone",
+    generate_image: "Made a picture",
+    capture_window: tool.detail ? "Looked at" : "Looked at a window",
+    personal_files: tool.input.action === "list" ? "Listed" : "Read",
+    search_personal_files: "Searched your files",
+    assistant_notes: tool.input.action === "read" ? "Read its notes" : "Wrote in its notes",
     routine: ROUTINE_VERBS[String(tool.input.action)] ?? "Routines",
     update_plan: "Planned",
     wait_for: "Waited for",
@@ -330,7 +341,7 @@ const verb = (tool: ToolEntry) =>
     move_path: "Move",
     delete_path: "Delete",
     git_diff: "Diff",
-    git_status: "Git",
+    git_status: "Git status",
     git_history: "History",
     session_tools: "Tool",
     recall_turn: "Recalled",
@@ -349,7 +360,10 @@ const verb = (tool: ToolEntry) =>
     github_reply: tool.input.comment ? "Replied on" : "Commented on",
     database: ({ list: "Looked for databases", schema: "Read the tables of", query: "Queried", explain: "Explained a query on", try: "Tried a change on" } as Record<string, string>)[String(tool.input.action)] ?? "Database",
     production: ({ errors: "Read production errors", error: "Read the error", logs: "Read production logs" } as Record<string, string>)[String(tool.input.action)] ?? "Production",
-  })[tool.name] ?? (tool.name === "heartbeat" ? HEARTBEAT_VERBS[String(tool.input.action)] ?? "Heartbeat" : tool.name.replaceAll("_", " "));
+  })[tool.name] ?? (tool.name === "heartbeat" ? HEARTBEAT_VERBS[String(tool.input.action)] ?? "Heartbeat" : toolWords(tool.name));
+/// A tool with no words of its own, in words: "mcp__linear__search_issues"
+/// reads "Linear · search issues".
+const toolWords = (name: string) => name.replace(/^mcp__(.+?)__/, "$1 · ").replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 /// The model's own browser, as the step rows name what it did there.
 const BROWSER_VERBS: Record<string, string> = { open: "Opened", read: "Read the page", text: "Read the page", click: "Clicked", type: "Typed", choose: "Chose", extract: "Read the table", save: "Saved the page", state: "Read the app's state", key: "Pressed", scroll: "Scrolled", hover: "Pointed at",
   back: "Went back", forward: "Went forward", reload: "Reloaded", wait: "Waited", picture: "Looked at the page", hand_over: "Handed you the page", close: "Closed its browser" };
@@ -500,7 +514,7 @@ function notice(message: string, how: Partial<PillSpec> = {}) {
 }
 /// Something failed: the same pill, with the amber dot.
 function fail(error: unknown, how: Partial<PillSpec> = {}) {
-  notice(error instanceof Error ? error.message : String(error), { mark: "bang", need: true, ...how });
+  notice(errorWords(error), { mark: "bang", need: true, ...how });
 }
 async function act(task: () => Promise<unknown>) {
   try {
@@ -1331,7 +1345,14 @@ tabPins?.addEventListener("pointerleave", () => { hideGlance(); glanceQuiet = ""
 tabPins?.addEventListener("pointerdown", glanceDown);
 // The "N more" chip follows the strip as it scrolls and as the window resizes.
 tabStrip?.addEventListener("scroll", () => updateTabsMore(), { passive: true });
-if (tabStrip && typeof ResizeObserver !== "undefined") new ResizeObserver(() => updateTabsMore()).observe(tabStrip);
+// The strip narrows when "4 more" or a chat's call appears beside it, and with
+// the window: the open tab comes back into view, unless you scrolled away.
+let tabsHeld = true;
+for (const away of ["wheel", "touchmove"] as const) tabStrip?.addEventListener(away, () => { tabsHeld = false; }, { passive: true });
+if (tabStrip && typeof ResizeObserver !== "undefined") new ResizeObserver(() => {
+  if (tabsHeld) tabStrip.querySelector(".bar-tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  updateTabsMore();
+}).observe(tabStrip);
 document.getElementById("workspace-more")?.addEventListener("click", () => showMoreTabs());
 // A middle click closes a tab.
 tabStrip?.addEventListener("auxclick", (event) => {
@@ -1568,7 +1589,6 @@ let sourceText = "", sourceFocus = false, sourceFreshTimer: ReturnType<typeof se
 const sourceName = (tool: ToolEntry) => state?.sources.find((source) => source.id === tool.input.id)?.name ?? "a source";
 /// A step that read one of your sources says so, in pink.
 const yourSource = (tool: ToolEntry) => tool.state !== "failed" && tool.state !== "denied" && state?.sources.length && sourceOfStep(state.sources, tool) ? '<span class="your-source"> · your source</span>' : "";
-const cleanError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^.*?:\s*(?=[A-Z])/, "");
 /// Keeps a source, slides its row in, and opens the card to show it.
 async function keepSource(args: Record<string, unknown>) {
   const source = await api<{ id: string }>("source-add", args);
@@ -2416,7 +2436,7 @@ async function openPreview(path: string, source?: Element) {
     if (data?.absolute) await api("open-preview", { absolute: data.absolute });
     return;
   }
-  const loading = api<FilePreview>("file-preview", { path }).then((data) => ({ data }), (error: unknown) => ({ error: error instanceof Error ? error.message.replace(/^.*?:\s*(?=[A-Z])/, "") : String(error) }));
+  const loading = api<FilePreview>("file-preview", { path }).then((data) => ({ data }), (error: unknown) => ({ error: errorWords(error) }));
   if (chatPreview()) await closePreview();
   const got = await loading;
   if (state?.session?.id !== sessionId) return;
@@ -2704,7 +2724,7 @@ function rimState(phase: string): Rim {
   }
   const last = state.runs.at(-1);
   if (!last || active(last)) return null;
-  const check = tools(last).find((t) => t.phase === "verify" && t.name === "run_command" && t.input.background !== true && (t.state === "failed" || t.state === "denied"));
+  const check = lastChecks(tools(last)).find((t) => t.state === "failed" || t.state === "denied");
   if (last.status !== "failed" && !check) return null;
   rimFailShown = last.id;
   if (rimFailSeen === last.id) return null;
@@ -2816,7 +2836,7 @@ function renderTabs() {
   updateTabsMore();
   // Scrolled into view only when it changes: scrolling asks the browser to lay out the page.
   const focus = strip.contains(document.activeElement) ? document.activeElement as HTMLElement : selected;
-  if (focus && focus.id !== tabsInView) { tabsInView = focus.id; focus.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  if (focus && focus.id !== tabsInView) { tabsInView = focus.id; tabsHeld = true; focus.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 }
 let tabsInView = "";
 /// Past the bar's width the tabs scroll under a soft fade, and a chip says how
@@ -2855,6 +2875,8 @@ function placeTabJoin() {
   const next = `${left},${right}`;
   if (next === tabJoin) return;
   tabJoin = next;
+  // No open tab in sight, no gap: the page's own fallbacks say where things go then.
+  if (right <= left) { page.style.removeProperty("--tab-l"); page.style.removeProperty("--tab-r"); return; }
   page.style.setProperty("--tab-l", `${left}px`);
   page.style.setProperty("--tab-r", `${right}px`);
 }
@@ -2863,6 +2885,7 @@ function showMoreTabs() {
   if (!strip) return;
   const box = strip.getBoundingClientRect();
   const hidden = [...strip.querySelectorAll<HTMLElement>(".bar-tab")].filter((tab) => { const r = tab.getBoundingClientRect(); return r.right > box.right + 1 || r.left < box.left - 1; });
+  tabsHeld = false;
   const target = hidden.find((tab) => tab.classList.contains("t-warn")) ?? hidden.find((tab) => tab.getBoundingClientRect().left >= box.left) ?? hidden[0];
   target?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
 }
@@ -2944,7 +2967,8 @@ function toolTarget(run: WorkspaceRun, tool: ToolEntry) {
   if (tool.name === "read_source") return h(sourceName(tool));
   // A try names its steps: click “Add”, type “Milk”, press Enter.
   if (tool.name === "use_skill") return `<span class="step-skill">${h(String(tool.input.name ?? ""))}</span>`;
-  const base = (tool.detail ?? tool.name).replace(/^\$\s*/, "");
+  // A tool with nothing to name is its verb alone, never its raw name again.
+  const base = (tool.detail ?? "").replace(/^\$\s*/, "");
   // A command by its program's name: the full path is on hover.
   if (tool.name === "run_command") return h(base.replace(/^\S*\//, ""));
   // A file by its name first, the folder dim after it; a read of several
@@ -2996,7 +3020,7 @@ const stepIconFor = (kind: string) => kind === "agent" ? DEMESNE_FACE
   : chatIcon(kind in SHAPES ? kind as ChatIcon : "other", `step-ico k-${kind in SHAPES ? kind : "other"}`);
 const stepIcon = (tool: ToolEntry, historical = false) => {
   if (!historical && editFailed(tool)) return stepIconFor("warning");
-  const kind = tool.name === "run_command" ? "run"
+  const kind = tool.name === "run_command" || tool.name === "run_tests" ? "run"
     : tool.phase === "change" || ["foundry_edit", "foundry_save"].includes(tool.name) ? "edit"
     : tool.name === "foundry_compare" ? "check" : tool.name === "foundry_read" ? "read"
     : tool.name === "search_files" || tool.name === "web_search" ? "search"
@@ -3199,10 +3223,12 @@ function askedSignature(run: WorkspaceRun): string {
 }
 /// A step that read or wrote one file a preview can show: its path.
 const stepPreviewPath = (tool: ToolEntry) => ["read_file", "write_file", "edit_file"].includes(tool.name) && typeof tool.input.path === "string" && previewable(tool.input.path) ? tool.input.path : "";
+/// Tools with no step of their own, so they don't count as one either.
+const UNSHOWN_TOOLS = new Set([UPDATE_PLAN, "tool_search", "use_tool", "agents"]);
 function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   // The plan is the ribbon; loading tools (tool_search) is plumbing; waiting
   // on, asking or stopping background agents shows on their crew line.
-  if (tool.name === UPDATE_PLAN || tool.name === "tool_search" || tool.name === "use_tool" || tool.name === "agents") return "";
+  if (UNSHOWN_TOOLS.has(tool.name)) return "";
   if (isSend(tool)) return firstSend(run, tool) ? askStep(run) : "";
   // Finding who to ask is part of asking: no row of its own beside the one above.
   if (tool.name === "heartbeat" && tool.input.action === "agents" && run.entries.some((entry) => entry.type === "tool" && isSend(entry))) return "";
@@ -3222,24 +3248,29 @@ function toolRow(run: WorkspaceRun, tool: ToolEntry, historical = false) {
   const key = `${run.id}:${tool.id}`, open = hasFileEdit(tool) ? fileEditsOpen.has(key) : stepOpen.has(key), canFold = foldable(tool);
   const now = tool.state === "running" || tool.drafting, served = serving(tool)?.serves;
   const cli = cliAgent(tool);
+  // A step that didn't work says so one way, whatever it was; a test run says how its tests did.
+  const bad = tool.state === "failed" || tool.state === "denied", tests = tool.name === "run_tests" ? (tool.message ?? "").split("\n")[0]! : "";
+  const badMeta = `<span class="danger">×</span> ${h(tests || (tool.exitCode != null ? `exit ${tool.exitCode}` : tool.state))}`;
   const meta = historical && editFailed(tool) ? h(tool.state) : served ? `<span class="pv-live" aria-hidden="true"></span>${h(new URL(served).host)}` : tool.name === "browser" && tool.input.action === "hand_over" && now ? `<span class="amber">waiting for you</span>` : tool.waiting
     ? `<span class="amber">${tool.name === "ask_user" || state?.questions.some((q) => q.toolCallId === tool.toolCallId) ? "waiting for your answer" : "waiting for you"}</span>`
     : tool.phase === "change"
-      ? tool.drafting ? "writing…" : tool.state === "done" ? counts(totals(run, tool)) : `<span class="${tone(tool.state)}">${h(tool.state)}</span>`
+      ? tool.drafting ? "writing…" : tool.state === "done" ? counts(totals(run, tool)) : bad ? badMeta : `<span class="${tone(tool.state)}">${h(tool.state)}</span>`
       : tool.name === "run_command" && tool.input.background === true && tool.state === "done"
         ? "background"
         : now
           ? subagentSteps(tool) || ""
           : tool.state === "done"
-            ? `<span class="success">✓</span> ${tool.exitCode != null && tool.exitCode !== 0 ? `exit ${tool.exitCode} · ` : ""}${isAgentStep(tool) && subagentSteps(tool) ? `${subagentSteps(tool)} · ` : ""}${duration(tool.durationMs)}`
-            : tool.state === "failed" || tool.state === "denied"
-              ? `<span class="danger">×</span> ${tool.exitCode != null ? `exit ${tool.exitCode}` : h(tool.state)}`
+            ? `<span class="success">✓</span> ${tool.exitCode != null && tool.exitCode !== 0 ? `exit ${tool.exitCode} · ` : ""}${isAgentStep(tool) && subagentSteps(tool) ? `${subagentSteps(tool)} · ` : ""}${tests ? `${h(tests)} · ` : ""}${duration(tool.durationMs)}`
+            : bad
+              ? badMeta
               : `<span class="muted">${h(mark(tool.state))}</span> ${h(tool.state)}`;
+  const words = toolTarget(run, tool);
+  const target = words && `<code class="target"${stepPreviewPath(tool) ? ` data-preview-path="${h(stepPreviewPath(tool))}"` : ""} title="${h(tool.name === "read_files" ? readPaths(tool).join("\n") || tool.detail || tool.name : tool.detail ?? tool.name)}">${words}</code>`;
   const row = btn(
     canFold ? "step" : "tool",
     // A running step keeps its own icon and plain words: the working line
     // under the turn carries the cube and the silver.
-    `${cli ? `<span class="agent-face step-face" data-provider="${h(cli)}" aria-hidden="true">${agentFace(cli, now ? "focus" : "calm")}</span>` : stepIcon(tool, historical)}<span class="verb">${served ? "Serving" : cli ? h(CLI_NAMES[cli]!) : h(verb(tool))}</span><code class="target"${stepPreviewPath(tool) ? ` data-preview-path="${h(stepPreviewPath(tool))}"` : ""} title="${h(tool.name === "read_files" ? readPaths(tool).join("\n") || tool.detail || tool.name : tool.detail ?? tool.name)}">${toolTarget(run, tool)}</code>${yourSource(tool)}${cli && tool.subagentWhy ? `<span class="auto-chip" title="${h(tool.subagentWhy)}">auto</span>` : ""}${canFold ? CHEVRON : ""}<span class="sp"></span><small class="meta">${meta}</small>`,
+    `${cli ? `<span class="agent-face step-face" data-provider="${h(cli)}" aria-hidden="true">${agentFace(cli, now ? "focus" : "calm")}</span>` : stepIcon(tool, historical)}<span class="verb">${served ? "Serving" : cli ? h(CLI_NAMES[cli]!) : h(verb(tool))}</span>${target}${yourSource(tool)}${cli && tool.subagentWhy ? `<span class="auto-chip" title="${h(tool.subagentWhy)}">auto</span>` : ""}${canFold ? CHEVRON : ""}<span class="sp"></span><small class="meta">${meta}</small>`,
     { runId: run.id, id: tool.id },
     `tool-row ${!historical && editFailed(tool) ? "failed" : ""} ${tool.waiting ? "waiting" : ""} ${open ? "open" : ""}`,
   ).replace("<button ", `<button aria-expanded="${canFold ? open : "false"}" `);
@@ -3272,11 +3303,11 @@ function retryRow(run: WorkspaceRun, group: EditAttempts) {
   const verify = latest.name === "foundry_compare", pending = latest.state === "running";
   const verb = broken ? (verify ? "Check failed" : "Edit failed")
     : pending ? (verify ? "Checking" : "Editing") : latest.state === "stopped" ? "Stopped" : verify ? "Verified" : "Updated";
-  const title = group.label || "Foundry page";
-  const detail = group.attempts.map((attempt, index) => {
-    const reason = editFailed(attempt) ? (attempt.message || attempt.state).split("\n")[0] : "";
-    return toolRow(run, attempt, true) + (reason ? `<div class="retry-note">Attempt ${index + 1}: ${h(reason)}</div>` : "");
-  }).join("");
+  const title = group.label || "Foundry page", file = first.name === "edit_file" || first.name === "write_file";
+  const why = (attempt: ToolEntry) => failReason(attempt.message ?? "", attempt.state);
+  // One try is its reason alone; several are the tries in order, each with its own.
+  const detail = group.attempts.length === 1 ? `<div class="retry-note">${h(why(first))}</div>` : group.attempts.map((attempt, index) =>
+    toolRow(run, attempt, true) + (editFailed(attempt) ? `<div class="retry-note">Attempt ${index + 1}: ${h(why(attempt))}</div>` : "")).join("");
   const saved = foundryResult(latest);
   const note = latest.state === "done" ? [latest.input.note, saved.note, latest.input.description, saved.description, latest.input.claim].find(value => typeof value === "string" && value.trim()) : "";
   const foundryEdits = latest.name === "foundry_edit" && latest.state === "done" && Array.isArray(latest.input.edits)
@@ -3284,8 +3315,8 @@ function retryRow(run: WorkspaceRun, group: EditAttempts) {
         Boolean(edit && typeof edit.find === "string" && typeof edit.replace === "string" && edit.find !== edit.replace)) : [];
   const excerpts = foundryEdits.map(edit => `<pre class="retry-diff"><del>${h(edit.find.slice(0, 1200))}</del><ins>${h(edit.replace.slice(0, 1200))}</ins></pre>`).join("");
   const changes = hasFileEdit(latest) ? counts(totals(run, latest)) : "";
-  const meta = latest.waiting ? "Waiting for approval" : group.attempts.length === 1 ? "Details" : `${group.attempts.length} attempts`;
-  return `<details class="explored stretch edit-retries" data-detail="${h(key)}"${detailsOpen.has(key) ? " open" : ""}><summary>${stepIconFor(broken ? "warning" : verify ? "check" : "edit")}<span class="verb">${verb}</span><span class="files" title="${h(title)}">${h(title)}</span>${CHEVRON}<span class="sp"></span><small class="meta">${changes} ${h(meta)}</small></summary><div>${note ? `<div class="retry-note">${h(note)}</div>` : ""}${excerpts}${detail}</div></details>`;
+  const meta = latest.waiting ? '<span class="amber">waiting for you</span>' : group.attempts.length > 1 ? `${group.attempts.length} attempts` : broken ? `<span class="danger">×</span> ${h(latest.state)}` : "";
+  return `<details class="explored stretch edit-retries" data-detail="${h(key)}"${detailsOpen.has(key) ? " open" : ""}><summary>${stepIconFor(broken ? "warning" : verify ? "check" : "edit")}<span class="verb">${broken && group.attempts.length === 1 ? (verify ? "Check" : "Edit") : verb}</span><span class="files" title="${h(title)}">${file ? fileFirst(title) : h(title)}</span>${CHEVRON}<span class="sp"></span><small class="meta">${changes} ${meta}</small></summary><div>${note ? `<div class="retry-note">${h(note)}</div>` : ""}${excerpts}${detail}</div></details>`;
 }
 /// The pictures a finished turn's steps took, small beside its step count
 /// while the steps are folded away (pass 247 A): the newest three, then how
@@ -3443,7 +3474,7 @@ function stepFold(run: WorkspaceRun, tool: ToolEntry) {
     const tab = (label: string, on: boolean, action: string, args: Record<string, unknown>) => btn(action, label, args, `pv-btn${on ? " on" : ""}`);
     return `<div class="step-fold pv" data-preview="${h(key)}"><div class="pv-bar"><span class="pv-live" aria-hidden="true"></span><span class="pv-url" title="${h(url)}">${h(host)}</span><span class="sp"></span>${tab("Desktop", !phone, "preview-width", { key, phone: false })}${tab("Phone", phone, "preview-width", { key, phone: true })}${tab(pointing === key ? "Pointing · Esc" : "⌖ Point", pointing === key, "preview-point", { key }).replace("<button ", '<button title="Point at something in the page; it goes in your next message with the code behind it" ')}${tab("Reload", false, "preview-reload", { key })}${tab("Output", false, "preview-output", { key })}${tab("Open ↗", false, "open-link", { url })}</div><div class="pv-view${phone ? " phone" : ""}"><iframe src="${h(url)}" name="pv-${h(key)}" title="Preview of ${h(host)}" sandbox="allow-scripts allow-same-origin allow-forms allow-modals" referrerpolicy="no-referrer"></iframe></div></div>`;
   }
-  const text = record ? `${record.stdout}${record.stderr ? `\n${record.stderr}` : ""}`.trim().split("\n").slice(-40).join("\n") : "";
+  const text = record ? [record.stdout, record.stderr].map((part) => part.trim()).filter(Boolean).join("\n").split("\n").slice(-40).join("\n") : "";
   const body = text ? `<pre class="out">${h(text)}</pre>` : `<div class="out muted">${record?.outputLoaded === false ? "Loading output…" : record ? "No output." : "Output not recorded."}</div>`;
   const back = record?.serves ? btn("preview-output", "Preview", { key }, "pv-btn pv-back") : "";
   return `<div class="step-fold"><div class="fold-cmd">$ ${h(String(tool.detail ?? "").replace(/^\$\s*/, ""))}${back}</div>${body}</div>`;
@@ -3733,12 +3764,7 @@ function runHTML(run: WorkspaceRun, index: number) {
   steps += parkedLines(run);
   flush();
   const receipt = run.receipt,
-    checks = items.filter(
-      (tool) =>
-        tool.phase === "verify" &&
-        tool.name === "run_command" &&
-        tool.input.background !== true,
-    ),
+    checks = lastChecks(items),
     passed =
       checks.length > 0 &&
       checks.every((tool) => tool.state === "done" && tool.exitCode === 0),
@@ -3756,15 +3782,17 @@ function runHTML(run: WorkspaceRun, index: number) {
     );
     const error =
       run.status === "failed"
-        ? `${closed?.type === "notice" ? closed.text : "Failed"}${run.entries.some((e) => e.type === "assistant") ? "" : " · no final response"}`
+        ? run.entries.some((e) => e.type === "assistant") ? closed?.type === "notice" ? closed.text : "Failed"
+          : `${(closed?.type === "notice" ? closed.text : "Failed").replace(/\.$/, "")} · no final response`
         : ["cancelled", "interrupted"].includes(run.status)
-          ? `Stopped by you · ${items.filter((t) => t.state === "stopped").length} command${items.filter((t) => t.state === "stopped").length === 1 ? "" : "s"} interrupted`
+          ? stoppedWords(run, items.filter((t) => t.state === "stopped" && t.name === "run_command").length, closed?.type === "notice" ? closed.text : "")
           : "";
     const changed = items.filter((t) => t.phase === "change" && t.state === "done");
     const paths = [...new Set(changed.flatMap((t) => t.changes?.map((c) => c.path) ?? [String(t.input.path ?? t.detail ?? "")]))];
     const total = changed.reduce((sum, t) => { const each = totals(run, t); return { added: sum.added + each.added, removed: sum.removed + each.removed }; }, { added: 0, removed: 0 });
-    const steps = items.length, thought = run.entries.some((e) => e.type === "reasoning");
-    const model = agentWords(receipt?.model ?? "") ?? (receipt?.model ?? "").split("/").at(-1) ?? "";
+    // The threads it started stay in view when the steps are folded: nothing of theirs unfolds.
+    const steps = items.filter((tool) => !UNSHOWN_TOOLS.has(tool.name) && !(tool.name === "start_threads" && tool.state === "done")).length;
+    const model = answeredBy(receipt?.model ?? "");
     const speed = receipt?.tokensPerSecond ? `${Math.round(receipt.tokensPerSecond)} tok/s` : "";
     // "model · 1.7s · 38 tok/s", then what changed, the checks, the steps.
     const parts = [
@@ -3772,8 +3800,8 @@ function runHTML(run: WorkspaceRun, index: number) {
       [model ? h(model) : "", receipt?.durationMs != null ? duration(receipt.durationMs) : "", speed].filter(Boolean).join(" · "),
       files ? btn("review-turn", `${files === 1 ? "1 file changed" : `${files} files changed`} ${counts(total)}${CHEVRON}`, { id: run.id }, `receipt-files${reviewOpen.has(run.id) ? " open" : ""}`).replace("<button ", `<button aria-expanded="${reviewOpen.has(run.id)}" title="${h(paths.join("\n"))}" `) : "",
       checks.length ? `<span class="receipt-checks ${passed ? "success" : failed ? "danger" : ""}" title="${h(checks.map((check) => check.detail ?? check.name).join("\n"))}">${passed ? "checks passed" : failed ? "checks failed" : stopped ? "checks stopped" : "checks unknown"}</span>` : "",
-      run.status === "completed" && (steps || thought)
-        ? btn("toggle-steps", fold ? (steps ? `${steps} step${steps === 1 ? "" : "s"}` : "thinking") : "hide steps", { id: run.id }, "receipt-steps") + (fold ? receiptShots(run) : "")
+      run.status === "completed" && steps
+        ? btn("toggle-steps", fold ? `${steps} step${steps === 1 ? "" : "s"}` : "hide steps", { id: run.id }, "receipt-steps") + (fold ? receiptShots(run) : "")
         : "",
       receipt?.mode === "Plan" || run.planOnly ? "plan" : "",
       mailReply(run),
@@ -3787,7 +3815,7 @@ function runHTML(run: WorkspaceRun, index: number) {
       canAskAgain(run, files) ? btn("ask-again", `${ICON_AGAIN}${otherModel(run) ? `Ask again on ${h(otherModel(run))}` : "Ask again"}`, { turnId: run.id }, "receipt-action ask-again").replace("<button ", '<button title="Ask the same thing again; the answers share this spot with ‹ › to compare" ') : "",
     ].filter(Boolean).join("");
     // A turn that only answered needs no receipt: its time is on the ask.
-    const bare = run.status === "completed" && !files && !checks.length && !steps && !thought && !(receipt?.mode === "Plan" || run.planOnly) && !model && !mailReply(run) && !versionArrows(run);
+    const bare = run.status === "completed" && !files && !checks.length && !steps && !(receipt?.mode === "Plan" || run.planOnly) && !model && !mailReply(run) && !versionArrows(run);
     footer = bare ? "" : `<div class="turn-receipt">${parts.map((part) => `<span>${part}</span>`).join("")}${actions ? `<span class="receipt-actions">${actions}</span>` : ""}</div>`;
   }
   const trail = "";
@@ -3802,6 +3830,17 @@ function runHTML(run: WorkspaceRun, index: number) {
   const review = reviewOpen.has(run.id) && !live ? reviewHTML(run.id) : "";
   const day = assistantDay(run, index);
   return `${day ? `<div class="day-line"><span>${h(day)}</span></div>` : ""}${request}<div class="response ${live ? "running" : run.status === "failed" ? "failed" : ""}">${body}${trail}${footer}${review}</div>${queued}`;
+}
+/// The model that answered, by the name the composer and the picker give it.
+/// A turn no model answered (compacting with nothing to compact) has none.
+function answeredBy(id: string) {
+  if (!id || id === "Model not recorded") return "";
+  return agentWords(id) ?? modelWords({ id, displayName: models.find((item) => sameModel(item.id, id))?.displayName ?? (sameModel(state!.model.id, id) ? state!.model.displayName : null) });
+}
+/// Why a turn that didn't finish stopped: you stopped it, or Demesne did.
+function stoppedWords(run: WorkspaceRun, commands: number, said: string) {
+  if (run.status === "interrupted") return said && !/\bdaemon\b/i.test(said) ? said : "Demesne closed before this finished";
+  return `Stopped by you${commands ? ` · ${commands} command${commands === 1 ? "" : "s"} interrupted` : ""}`;
 }
 /// The turn's changed files under its receipt: a header line per file, its
 /// changes with a little context, and the notes left on its lines.
@@ -4211,7 +4250,7 @@ function renderChatTurns() {
     }
     const signature = JSON.stringify([checkpoint.id, historyOpen, compacted.summary, compacted.count]);
     if (signature !== compactionCardSignature) {
-      compactionCard.innerHTML = `<div class="compaction-heading"><strong>Conversation summary</strong><span class="muted">${compacted.count} earlier turns ${historyOpen ? "expanded" : "collapsed"}</span></div><div class="compaction-summary">${markdown(compacted.summary)}</div><button type="button" data-action="toggle-compacted-history" aria-expanded="${historyOpen}" class="compaction-toggle">${historyOpen ? "Collapse older conversation" : "Expand full history"}</button>`;
+      compactionCard.innerHTML = `<div class="compaction-heading"><strong>Conversation summary</strong><span class="muted">${compacted.count} earlier turn${compacted.count === 1 ? "" : "s"} ${historyOpen ? "expanded" : "collapsed"}</span></div><div class="compaction-summary">${markdown(compacted.summary)}</div><button type="button" data-action="toggle-compacted-history" aria-expanded="${historyOpen}" class="compaction-toggle">${historyOpen ? "Collapse older conversation" : "Expand full history"}</button>`;
       compactionCardSignature = signature;
       changed = true;
     }
@@ -4896,7 +4935,7 @@ async function customizeCall(method: string, args: Record<string, unknown> = {})
     customizeUi.error = "";
     return result;
   } catch (error) {
-    customizeUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error);
+    customizeUi.error = errorWords(error);
     renderPage();
     return undefined;
   }
@@ -4934,7 +4973,7 @@ async function loadSignins(from?: string) {
     signins.from = signins.data.from ?? "";
     // The sites you ticked stay ticked while they are still there to bring.
     signins.picked = signins.picked.filter((site) => signins.data!.sites.some((one) => one.site === site && !one.never));
-  } catch (error) { signins.data = { sources: [], from: null, sites: [], kept: [], error: error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error) }; }
+  } catch (error) { signins.data = { sources: [], from: null, sites: [], kept: [], error: errorWords(error) }; }
   signins.busy = ""; renderPage();
 }
 /// Settings › Memory (pass 291 A): both halves for the project open now.
@@ -4945,7 +4984,7 @@ async function loadMemoryPage() {
     const view = await api<MemoryView>("memory-read", { root: memoryPage.root });
     memoryPage.data = { you: view.you, project: view.project ? { name: projectLabel(view.project.root), lines: view.project.lines, tidy: view.project.tidy } : null };
     memoryPage.error = "";
-  } catch (error) { memoryPage.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+  } catch (error) { memoryPage.error = errorWords(error); }
   renderPage();
 }
 /// A line's new words, saved on Enter or when the field loses focus; Esc keeps the old ones.
@@ -4953,7 +4992,7 @@ async function saveMemoryEdit(input: HTMLInputElement, keep: boolean) {
   if (!memoryPage.editing) return;
   memoryPage.editing = "";
   const to = input.value.trim(), text = input.dataset.text ?? "";
-  if (keep && to && to !== text) await api("memory-edit", { root: memoryPage.root, scope: input.dataset.scope, text, to }).catch((error) => { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); });
+  if (keep && to && to !== text) await api("memory-edit", { root: memoryPage.root, scope: input.dataset.scope, text, to }).catch((error) => { settingsUi.error = errorWords(error); });
   return loadMemoryPage();
 }
 document.addEventListener("keydown", (event) => {
@@ -5020,7 +5059,7 @@ async function settingsCall(method: string, args: Record<string, unknown> = {}) 
     settingsInfo = await api<SettingsInfo>(method, args);
     settingsUi.error = "";
   } catch (error) {
-    settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error);
+    settingsUi.error = errorWords(error);
   }
   renderPage();
 }
@@ -5388,7 +5427,8 @@ function watchFoundryDocs(root: HTMLElement) {
   foundryDocWatch = new IntersectionObserver((entries) => entries.forEach((entry) => { if (entry.isIntersecting) fill(entry.target as HTMLElement); }), { rootMargin: "800px 0px" });
   docs.forEach((element) => foundryDocWatch!.observe(element));
 }
-const errorWords = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^.*?: /, "");
+/// What went wrong, in the host's own words (the bridge takes Electron's off).
+function errorWords(error: unknown) { return error instanceof Error ? error.message : String(error); }
 async function loadArchived() {
   try {
     const result = await api<{ sessions: Array<{ id: string; title: string; archivedAt: string; workspace?: string }> }>("archived-list");
@@ -5407,7 +5447,7 @@ async function loadRoutines(method = "routines", args: Record<string, unknown> =
     }
   } catch (error) {
     routinesHere = routinesHere ?? [];
-    routineUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error);
+    routineUi.error = errorWords(error);
   }
   renderPage();
   if (method === "routine-add") document.querySelector<HTMLInputElement>("#routine-new input")?.focus({ preventScroll: true });
@@ -5677,6 +5717,37 @@ async function fitDropped(url: string): Promise<{ data: string; type: string } |
 }
 /// Files the daemon couldn't read: their chips say why, and they aren't sent.
 let refusedFiles: { id: string; filename: string; why: string }[] = [];
+/// What each waiting file was made from, so picking another place for a new
+/// chat can attach it again there: the daemon keeps a file with its chat.
+const attachedAs = new Map<string, { name: string; mimeType: string; data: string }>();
+async function attach(file: { name: string; mimeType: string; data: string }) {
+  const sent = await api("attach", file) as { id: string } | undefined;
+  if (sent?.id) attachedAs.set(sent.id, file);
+  return sent;
+}
+/// Big pastes and refused files wait with their own chat, as the words do.
+/// (The host keeps the files that could be read.) `taking` is set while a new
+/// chat moves to another place: everything waiting goes with it.
+const waitingIn = new Map<string, { pastes: Paste[]; refused: typeof refusedFiles }>();
+let taking: { name: string; mimeType: string; data: string }[] | null = null;
+function swapWaiting(from: string, to: string) {
+  if (taking) {
+    if (!to) return;
+    const files = taking;
+    taking = null;
+    void (async () => {
+      for (const file of files) await attach(file).then((sent) => { if (sent?.id && file.mimeType.startsWith("image/")) attachmentPreviews.set(sent.id, `data:${file.mimeType};base64,${file.data}`); }, () => {});
+      composerSignature = ""; renderComposer();
+    })();
+    return;
+  }
+  if (from) waitingIn.set(from, { pastes: [...pastes], refused: refusedFiles });
+  const own = waitingIn.get(to);
+  // Pasted before the first chat was open: it belongs to that one.
+  if (!from && !own) return;
+  pastes.splice(0, pastes.length, ...(own?.pastes ?? []));
+  refusedFiles = own?.refused ?? [];
+}
 /// A file that isn't a picture (pass 205 A): sent whole, read by the daemon.
 async function attachFile(file: File) {
   const refuse = (why: string) => { refusedFiles = [...refusedFiles, { id: crypto.randomUUID(), filename: file.name || "file", why }]; composerSignature = ""; renderComposer(); };
@@ -5687,7 +5758,7 @@ async function attachFile(file: File) {
     data = url.slice(url.indexOf(",") + 1);
   } catch { return refuse(file.size ? "can’t be read" : "a folder? drop it on Sources"); }
   try {
-    await api("attach", { name: file.name || "file", mimeType: file.type && !isPicture(file) ? file.type : "application/octet-stream", data });
+    await attach({ name: file.name || "file", mimeType: file.type && !isPicture(file) ? file.type : "application/octet-stream", data });
     composerSignature = ""; renderComposer();
   } catch (error) { refuse(refusal(error instanceof Error ? error.message : String(error), file.name)); }
 }
@@ -5700,7 +5771,7 @@ async function attachFiles(files: File[]) {
     try { fitted = await readPicture(file, { side: 4096, bytes: 15 * 1024 * 1024 }); }
     catch { notice(`${file.name || "That image"} couldn't be read.`, { mark: "bang", need: true }); continue; }
     const url = fitted.url;
-    const image = await api("attach", { name: file.name || "pasted-image.png", mimeType: fitted.type, data: url.slice(url.indexOf(",") + 1) }) as { id: string } | undefined;
+    const image = await attach({ name: file.name || "pasted-image.png", mimeType: fitted.type, data: url.slice(url.indexOf(",") + 1) });
     if (image?.id) { attachmentPreviews.set(image.id, url); composerSignature = ""; renderComposer(); renderConversation(); }
   }
 }
@@ -5788,11 +5859,17 @@ async function pickWhere(args: Record<string, any>) {
     return;
   }
   const here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
-  if (args.plain) { if (!isPlain()) await api("new-session", { plain: true, reuse: true, draft }); }
-  else if (args.folder) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { fresh: true, draft } }));
-  else if (path === here) { if (isPlain()) await api("new-session", { reuse: true, draft }); }
-  else if (path) document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { path, fresh: true, draft } }));
+  // The pastes and files waiting with the words go along too.
+  taking = state.attachments.flatMap((one) => attachedAs.get(one.id) ?? []);
+  try {
+    if (args.plain) { if (!isPlain()) await api("new-session", { plain: true, reuse: true, draft }); }
+    else if (args.folder || (path && path !== here)) await new Promise<void>((done) => document.dispatchEvent(new CustomEvent("demesne:open-project", { detail: { ...(args.folder ? {} : { path }), fresh: true, draft, settled: done } })));
+    else if (path === here) { if (isPlain()) await api("new-session", { reuse: true, draft }); }
+  } catch (error) { taking = null; throw error; }
   editor.focus({ preventScroll: true });
+  // The new chat can land just after the answer does; a folder you didn't pick after all never does.
+  for (let waited = 0; taking && waited < 2_000; waited += 50) await new Promise((done) => setTimeout(done, 50));
+  taking = null;
 }
 // Esc folds the where choices, from a choice or from the composer, before
 // anything else Esc does.
@@ -5838,6 +5915,7 @@ function composerFrame(width: number) {
     state.questions.map((q) => [q.id, q.status, q.answers?.length]),
     state.session?.autoApprove,
     state.session?.acceptEdits,
+    state.session?.orchestrate,
     state.planOnly,
     answeringQuestion,
     isPlain(),
@@ -5894,7 +5972,7 @@ function composerFrame(width: number) {
   const suggestion = nextSuggestion();
   const asking = state.approvals.length > 0 && !question;
   composerDOM.property(editor, "placeholder", asking
-    ? "Or tell demesne what to do instead…"
+    ? "Or tell Demesne what to do instead…"
     : question
     ? answered ? "Your answers are saved. Choose Resume to continue." : question.status === "paused" ? "Type your answer to carry on…" : question.questions[questionIndex()]?.suggestions?.length ? "Answer, or pick one above…" : "Type your answer…"
     : inSession()
@@ -5931,10 +6009,10 @@ function composerFrame(width: number) {
     ? armed ? `Press ${k("Esc")} again to stop` : `${draft ? `<span class="queue-hint">${asking ? `${k("Enter")} send instead` : `${k("↵")} steer · ${k("⌥↵")} after this turn`}</span>` : ""}<span class="stop-word">■ Stop</span>`
     : "send");
   // The send mark sits in the box's corner, faint until there is something
-  // to send; while a turn runs it is Stop.
+  // to send; while a turn runs it is Stop, until you type something to steer it with.
   const send = form.querySelector<HTMLButtonElement>(".send")!;
   composerDOM.property(send, "hidden", Boolean(question) && !draft);
-  composerDOM.attribute(send, "aria-label", state.activeTurnId && !question ? "Stop" : "Send");
+  composerDOM.attribute(send, "aria-label", state.activeTurnId && !question && !draft ? "Stop" : "Send");
   composerDOM.toggle(form, "has-draft", draft);
   composerDOM.property(form.querySelector<HTMLElement>(".hints")!, "hidden", Boolean(state.activeTurnId) || (session && draft));
   composerDOM.property(send, "disabled",
@@ -5965,7 +6043,7 @@ function composerDraft(width: number) {
   }
   const mentions = [...editor.value.matchAll(/(?:^|\s)@([^\s]+)/g)]
     .map((match) => match[1]!)
-    .filter((path) => state!.files.some((file) => file.path === path || (path.endsWith("/") && file.path.startsWith(path))));
+    .filter((path) => state!.files.some((file) => file.status !== "D" && (file.path === path || (path.endsWith("/") && file.path.startsWith(path)))));
   const notes = diffNotes.size && !question ? btn("notes-clear", `${diffNotes.size} note${diffNotes.size === 1 ? "" : "s"} on the changes ×`, {}, "chip notes-chip").replace("<button ", '<button title="Sent with your next message. Click to drop them." ') : "";
   const points = question ? "" : pointed.map((point) => btn("point-remove", `${point.picture ? `<img class="point-pic" alt="" src="data:image/png;base64,${h(point.picture)}">` : "⌖ "}${h(pointLabel(point))} ×`, { id: point.id }, `chip point-chip${point.foundry ? " foundry" : ""}`).replace("<button ", `<button title="${h(point.foundry ? `On ${point.foundry.title} v${point.foundry.version}` : point.source ? `${point.source.path}:${point.source.line}` : point.where === "browser" ? `On ${point.page}; the page, selector${point.look ? ", measurements" : ""}${point.picture ? " and a picture of it" : ""} go with your message` : "Source not found; the page and selector go with your message")}. Click to drop it." `)).join("");
   // Notes pinned on Foundry and not sent: they go with the next message here (a click shows them).
@@ -6048,11 +6126,11 @@ function renderApproval() {
     ? `<pre>$ ${h(command)}</pre><small>in ${h(folder)}${approval.summary && approval.summary !== command && !approval.summary.startsWith("host command") ? ` · ${h(approval.summary)}` : ""}</small>`
     : hunks
       ? `<pre class="approval-diff">${hunks.map((hunk) => [...lines(hunk.oldText).map((line) => `<span class="del">- ${h(line)}</span>`), ...lines(hunk.newText).map((line) => `<span class="add">+ ${h(line)}</span>`)].join("")).join('<span class="muted">⋯</span>')}</pre>`
-      : `<pre>${h(JSON.stringify(input, null, 2))}</pre>`;
+      : askDetails(approval);
   const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
-  const verb = isCommand ? "Run" : hunks ? (input.mode === "append" ? "Append to" : "Edit") : (approval.summary || approval.name).replace(/^./, (c) => c.toUpperCase()),
+  const verb = isCommand ? "Run" : hunks ? (input.mode === "append" ? "Append to" : "Edit") : askVerb(approval),
     target = isCommand ? clip(short, 64) : hunks ? relative(input.path) : "",
-    note = isCommand ? `in ${h(folder)} · not sandboxed` : hunks ? counts({ added, removed }) : h(approval.name),
+    note = isCommand ? "" : hunks ? counts({ added, removed }) : h(askNote(approval, (path) => state!.files.some((file) => file.status !== "D" && file.path === relative(path)))),
     icon = isCommand ? APPROVAL_ICONS.command : hunks ? APPROVAL_ICONS.edit : APPROVAL_ICONS.other;
   // The always-allow scope in words: the exact command, or the folder.
   const rule = approval.rule ? approval.rule.slice(approval.rule.indexOf(":") + 1).replace(/ \*$/, " …") : "";
@@ -6067,11 +6145,11 @@ function renderApproval() {
   const habit = habitual(approval);
   const always = approval.rule ? btn("permission", habit ? `Always here ${k("↵")}` : "Always", { id: approval.id, decision: "allow_always" }, habit ? "allow" : "always").replace("<button ", `<button title="${h(scope)} · saved to your config (${h(approval.rule)})" `) : "";
   slot.innerHTML =
-    `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(verb)}</span>${target ? `<code${isCommand ? ` title="${h(where)}"` : ""}>${h(target)}</code>` : ""}${isCommand ? "" : `<span class="approval-note">· ${note}</span>`}${habit ? `<span class="approval-note habit" title="You've allowed this ${approval.allowedBefore} times in a row in this project">· allowed ${approval.allowedBefore}×</span>` : ""}<span class="approval-space"></span>` +
-    (isCommand ? "" : btn("approval-show", approvalOpen ? "hide" : hunks ? "diff" : "details", {}, `approval-show${approvalOpen ? " open" : ""}`)) +
+    `<div class="approval-row" role="group" aria-label="Approval">${icon}<span class="approval-verb">${h(verb)}</span>${target ? `<code${isCommand ? ` title="${h(where)}"` : ""}>${h(target)}</code>` : ""}${note ? `<span class="approval-note">· ${note}</span>` : ""}${habit ? `<span class="approval-note habit" title="You've allowed this ${approval.allowedBefore} times in a row in this project">· allowed ${approval.allowedBefore}×</span>` : ""}<span class="approval-space"></span>` +
+    (isCommand || !preview ? "" : btn("approval-show", approvalOpen ? "hide" : hunks ? "diff" : "details", {}, `approval-show${approvalOpen ? " open" : ""}`)) +
     (habit ? always + btn("permission", "Once", { id: approval.id, decision: "allow_once" }, "always") : btn("permission", `Allow ${k("↵")}`, { id: approval.id, decision: "allow_once" }, "allow") + always) +
     btn("permission", `Deny ${k("Esc")}`, { id: approval.id, decision: "deny" }, "deny") +
-    `</div>${isCommand ? "" : `<div class="approval-fold command-inset"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
+    `</div>${isCommand || !preview ? "" : `<div class="approval-fold"${approvalOpen ? "" : " hidden"}>${preview}</div>`}`;
 }
 /// The site a browser approval asks to open, when it is one: "Browse example.com".
 const browserSiteAsk = (approval: WorkspaceApproval) => approval.name === "browser" && !approval.overlap && (approval.input as Record<string, unknown>)?.action === "open" && /^Browse \S+$/.test(approval.summary ?? "") ? approval.summary!.slice(7) : "";
@@ -6860,7 +6938,7 @@ function renderCompletion() {
     completionItems = [...mockups, ...state.files
       .filter(
         (file) =>
-          !/[\s]/.test(file.path) && file.path.toLowerCase().includes(query),
+          file.status !== "D" && !/[\s]/.test(file.path) && file.path.toLowerCase().includes(query),
       )
       .slice(0, 100)
       .map((file) => ({
@@ -7105,7 +7183,9 @@ async function submitText(value = editor.value, wait = false) {
     editor.value = "";
     renderComposer();
     composerSent();
+    const sent = state.attachments;
     await api("submit", { text: value, wait });
+    for (const one of sent) attachedAs.delete(one.id);
     return;
   }
   clearTimeout(draftTimer);
@@ -7281,7 +7361,9 @@ async function submitText(value = editor.value, wait = false) {
   }
   followLatest();
   composerSent();
+  const sent = state.attachments;
   await api("submit", { text: value });
+  for (const one of sent) attachedAs.delete(one.id);
 }
 /// The moment a message leaves: the composer takes `sent` for one beat, so a
 /// theme can mark it (Milky Way's Horizon lets a dawn rise behind the box).
@@ -7751,7 +7833,7 @@ async function dispatch(
   }
   if (action === "mem-forget" || action === "mem-put-back") {
     try { await api(action === "mem-forget" ? "memory-forget" : "memory-put-back", { root: memoryPage.root, scope: args.scope, ...(action === "mem-forget" ? { text: args.text } : {}) }); }
-    catch (error) { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+    catch (error) { settingsUi.error = errorWords(error); }
     if (action === "mem-put-back") settingsUi.fold = "";
     return loadMemoryPage();
   }
@@ -7764,13 +7846,13 @@ async function dispatch(
       const done = await api<{ set: number; sites: string[] }>("browser-signins-bring", { root: signins.root, from: signins.from, sites: signins.picked });
       signins.picked = [];
       signins.said = `Brought in ${done.sites.length} ${done.sites.length === 1 ? "site" : "sites"}: ${done.sites.join(", ")}`;
-    } catch (error) { signins.said = `!${error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error)}`; }
+    } catch (error) { signins.said = `!${errorWords(error)}`; }
     signins.busy = "";
     return loadSignins();
   }
   if (action === "signins-remove") {
     try { await api("browser-signins-remove", { root: signins.root, site: String(args.site) }); }
-    catch (error) { settingsUi.error = error instanceof Error ? error.message.replace(/^.*?: /, "") : String(error); }
+    catch (error) { settingsUi.error = errorWords(error); }
     return loadSignins();
   }
   // A setting changes in place; the page stays to show it took.
@@ -7971,6 +8053,7 @@ async function dispatch(
   if (action === "detach") {
     const at = windowShots.findIndex((shot) => shot.id === args.id);
     if (at >= 0) { windowShots.splice(at, 1); renderCards(); }
+    attachedAs.delete(String(args.id));
     return api("detach", { id: args.id });
   }
   if (action === "preview-file") return openPreview(String(args.path ?? ""), target);
@@ -8195,7 +8278,7 @@ async function dispatch(
         notice("Discarded", { seat: "right", mark: "tick" });
       }
     } catch (error) {
-      fail(error instanceof Error ? error.message.replace(/^.*?: /, "") : error, { seat: "right" });
+      fail(error, { seat: "right" });
     } finally {
       raceBusy.delete(race);
       renderConversation();
@@ -8218,7 +8301,7 @@ async function dispatch(
       // About your files, so it speaks from the right seat, under the cards.
       notice(verb === "apply" ? "The change is in your files" : verb === "undo" ? "Taken back out of your files" : "Discarded", { seat: "right", mark: verb === "apply" ? "tray" : "tick" });
     } catch (error) {
-      fail(error instanceof Error ? error.message.replace(/^.*?: /, "") : error, { seat: "right" });
+      fail(error, { seat: "right" });
     } finally {
       handoffBusy.delete(id);
       renderConversation();
@@ -8878,6 +8961,7 @@ function renderState(next: Snapshot) {
   state = next;
   sayBroke(next);
   if (lastSession !== next.session?.id) {
+    swapWaiting(lastSession, next.session?.id ?? "");
     lastSession = next.session?.id ?? "";
     reviewOpen.clear(); reviewFiles.clear(); diffNotes.clear(); noteEditing = null;
     pointed.length = 0;
@@ -9130,7 +9214,9 @@ document.addEventListener("submit", (event) => {
     if (form.id === "composer") {
       if (pendingQuestion()) await submitText();
       else if (state?.activeTurnId) {
-        if ((event as SubmitEvent).submitter) await api("cancel");
+        // The button is Stop only while the box is empty; with words in it, it sends them as Enter does.
+        if ((event as SubmitEvent).submitter && !form.classList.contains("has-draft")) await api("cancel");
+        else if (state.approvals.length && editor.value.trim()) await denyInstead(editor.value);
         else await submitText();
       } else await submitText();
     }
@@ -9188,7 +9274,7 @@ function timelineFacts(stage: HTMLElement): TurnFacts[] {
     if (!node || !node.isConnected) return [];
     const items = tools(run);
     const edited = [...new Set(items.filter((t) => t.phase === "change" && t.state === "done").flatMap((t) => t.changes?.map((c) => c.path) ?? [String(t.input.path ?? t.detail ?? "")]).filter(Boolean))];
-    const check = items.find((t) => t.phase === "verify" && t.name === "run_command" && t.input.background !== true && (t.state === "failed" || t.state === "denied"));
+    const check = lastChecks(items).find((t) => t.state === "failed" || t.state === "denied");
     const failed = check ? { name: String(check.detail ?? check.name).replace(/^\$\s*/, ""), at: clock(run.createdAt).slice(0, 5) }
       : run.status === "failed" ? { name: "the turn failed", at: clock(run.createdAt).slice(0, 5) } : null;
     return [{
@@ -9314,7 +9400,7 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault(); event.stopPropagation();
   const asked = fieldLink(sourceText);
   if ("error" in asked) { sourceView.error = asked.error; sourceFocus = true; renderCards(); return; }
-  void keepSource({ url: asked.url }).catch((error: unknown) => { sourceView.error = cleanError(error); sourceFocus = true; renderCards(); });
+  void keepSource({ url: asked.url }).catch((error: unknown) => { sourceView.error = errorWords(error); sourceFocus = true; renderCards(); });
 }, true);
 document.addEventListener("dragend", () => { dragDepth = 0; el("drop-zone").hidden = true; dragging(false); });
 document.addEventListener("drop", (event) => {

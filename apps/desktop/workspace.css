@@ -416,7 +416,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .desktop .mp-row.dim { color: var(--t3); }
 .desktop .mp-row.selected { background: var(--tone2); color: var(--t1); }
 /* Pass 83 A: the menu / and @ open is one quiet panel like the model picker. */
-.desktop #completion { right: auto; width: min(380px, 100%); max-height: min(360px, 46vh); padding: 6px; border-radius: 12px; }
+.desktop #completion { right: auto; width: min(560px, 100%); max-height: min(360px, 46vh); padding: 6px; border-radius: 12px; }
 .desktop #completion .cm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .desktop #completion .cm-list::-webkit-scrollbar { display: none; }
 .desktop .cm-group { padding: 8px 9px 3px; color: var(--t4); font-size: 11.5px; }
@@ -1066,9 +1066,9 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
    the turn waits on sits at the end of the conversation instead. Answered,
    it folds into one "Asked" line among the steps. */
 .desktop #question:empty { display: none; }
-.desktop #question .ask-card { max-width: 780px; margin: -30px auto 18px; }
+.desktop #question .ask-card { max-width: 780px; margin: -12px auto 18px; }
 .desktop .ask-slot { margin: 6px 0 10px; }
-.desktop .ask-card { position: relative; display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
+.desktop .ask-card { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .desktop .ask-q { display: flex; align-items: baseline; gap: 9px; padding: 0 2px; }
 .desktop .ask-q i { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); transform: translateY(-1px); }
 .desktop .ask-n { margin-left: auto; flex: none; color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1479,6 +1479,10 @@ html[data-theme="demesne"] body.desktop {
   --ink-fg: 232 235 244; --ink-base: 8 9 13; --ink-deep: 3 4 7;
 }
 html[data-theme="demesne-light"] body.desktop { --ink-fg: 36 40 58; --ink-base: 239 240 247; --ink-deep: 253 253 255; }
+/* What floats over a pale page throws a pale shadow. */
+html[data-theme*="light"] body.desktop { --glass-drop: rgb(20 24 48 / .2); }
+/* The pale page is tinted at its top, never white: what fades behind the threads ribbon fades into that. */
+html[data-theme="demesne-light"] body.desktop { --ribbon-shade: color-mix(in srgb, rgb(var(--ink-base)) 95%, var(--acc)); }
 html[data-theme="demesne"] body.desktop, html[data-theme="demesne-light"] body.desktop {
   --shell: rgb(var(--ink-base)); --shell-glass: rgb(var(--ink-base) / var(--shell-a, 0.325)); --panel: rgb(var(--ink-deep)); --panel-glass: rgb(var(--ink-deep) / var(--panel-a, 0.5)); --panel-edge: rgb(var(--ink-fg) / 0.045);
   --panel-inset: inset 0 2px 12px rgb(0 0 0 / 0.12);
@@ -1626,8 +1630,10 @@ html.fullscreen :is(#desktop-sidebar, #desktop-toolbar) { -webkit-app-region: no
 
 /* The rim says the state (pass 74 B): the panel's edge carries the chat's
    state. Work: a blue light runs along it. Wait: a still amber arc on top.
-   A failed check or turn: a short red dash until you touch the window. */
-#desktop-shell > .live-app::after { content: ""; position: absolute; inset: 0; z-index: 30; border-radius: inherit; padding: 1.5px; pointer-events: none; opacity: 0; transition: opacity 220ms var(--ease, ease);
+   A failed check or turn: a short red dash until you touch the window. Neither
+   crosses the open tab, which is one piece with the page; the dash sits on
+   both sides of it, so it reads as this chat's and never as a neighbour's. */
+#desktop-shell > .live-app::after { content: ""; position: absolute; inset: 0; z-index: 30; clip-path: polygon(0 0, var(--tab-l, 0px) 0, var(--tab-l, 0px) 3px, var(--tab-r, 0px) 3px, var(--tab-r, 0px) 0, 100% 0, 100% 100%, 0 100%); border-radius: inherit; padding: 1.5px; pointer-events: none; opacity: 0; transition: opacity 220ms var(--ease, ease);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 /* The running light is a sheet that turns behind the rim's cut-out. Only its
    transform changes, so the window composes it and nothing is painted again:
@@ -1640,7 +1646,7 @@ html.fullscreen :is(#desktop-sidebar, #desktop-toolbar) { -webkit-app-region: no
 .rim-light > i { position: absolute; left: 50%; top: 50%; width: hypot(100cqw, 100cqh); aspect-ratio: 1; transform: translate(-50%, -50%) rotate(300deg); will-change: transform;
   background: conic-gradient(transparent 0deg, color-mix(in srgb, var(--acc) 25%, transparent) 22deg, var(--acc) 40deg, color-mix(in srgb, var(--acc) 25%, transparent) 58deg, transparent 80deg, transparent 360deg); }
 #desktop-shell > .live-app.rim-wait::after { opacity: 1; background: conic-gradient(from -50deg, color-mix(in srgb, var(--warn) 90%, transparent) 0deg, var(--warn) 50deg, color-mix(in srgb, var(--warn) 90%, transparent) 100deg, color-mix(in srgb, var(--warn) 22%, transparent) 130deg, color-mix(in srgb, var(--warn) 22%, transparent) 330deg, color-mix(in srgb, var(--warn) 90%, transparent) 360deg); }
-#desktop-shell > .live-app.rim-fail::after { opacity: 1; background: conic-gradient(from -9deg, var(--bad) 0deg, var(--bad) 18deg, transparent 19deg, transparent 360deg); }
+#desktop-shell > .live-app.rim-fail::after { opacity: 1; background: linear-gradient(90deg, transparent calc(var(--tab-l, 50%) - 72px), var(--bad) calc(var(--tab-l, 50%) - 16px), var(--bad) calc(var(--tab-r, 50%) + 16px), transparent calc(var(--tab-r, 50%) + 72px)) top / 100% 3px no-repeat; }
 @media (prefers-reduced-motion: no-preference) { .rim-work > .rim-light > i { animation: rim-turn 3.2s linear infinite; } }
 @keyframes rim-turn { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(360deg); } }
 @keyframes live-breathe { 50% { opacity: 0.35; } }
@@ -1675,7 +1681,7 @@ html.glass .bar-tab.on { background: var(--panel-glass, var(--panel)); }
 .bar-tab-new { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm, 8px); background: none; font-size: 17px; line-height: 1; color: var(--t3); cursor: pointer; }
 .bar-tab-new:hover { background: var(--tone2); color: var(--t1); }
 /* A chat elsewhere needs you: one amber line that takes you there. */
-#workspace-call { min-width: 0; max-width: min(260px, 28%); }
+#workspace-call { flex: none; min-width: 0; max-width: min(260px, 28%); }
 #workspace-call .bar-call { max-width: 100%; }
 #workspace-call:empty { display: none; }
 .bar-call { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 260px; height: 26px; padding: 0 10px 0 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent); font: 12px Inter, system-ui, sans-serif; color: var(--warn); white-space: nowrap; cursor: pointer; }
@@ -2122,7 +2128,11 @@ body.desktop ::selection { background: color-mix(in srgb, var(--blossom) 30%, tr
 .desktop .catch-up > i { width: 6px; height: 6px; border-radius: 50%; background: var(--blossom, #f2b6c8); flex: none; transform: translateY(-1px); }
 .desktop .catch-up b { font-weight: 600; color: var(--t1); }
 /* Big pastes fold up (pass 115): a chip in the composer and in the sent message. */
-.desktop #attach-row .att.paste { gap: 8px; padding: 0 26px 0 8px; height: 32px; max-width: 260px; font-size: 12px; color: var(--t2); }
+/* The same size and × as the files beside it. */
+.desktop #attach-row .att.paste { gap: 8px; padding: 0 12px 0 7px; max-width: 260px; overflow: visible; font-size: 12px; color: var(--t2); }
+.desktop #attach-row .att.paste .pc-ic { width: 28px; height: 28px; border-radius: 7px; background: color-mix(in srgb, var(--t1) 14%, transparent); color: var(--t2); }
+.desktop #attach-row .att.paste .att-name { padding: 0; color: var(--t1); font-size: 12.5px; }
+.desktop #attach-row .att.paste .att-x { top: -5px; right: -5px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface2); box-shadow: 0 0 0 1px var(--hair); color: var(--t2); font-size: 10px; line-height: 16px; }
 .desktop .pc-ic { display: inline-grid; place-items: center; flex: none; width: 22px; height: 18px; border-radius: 4px; background: var(--tone2); font: 600 8px var(--mono, ui-monospace, monospace); color: var(--t3); letter-spacing: .02em; }
 .desktop .request .paste-chip { display: block; margin-top: 6px; }
 .desktop .request .paste-chip summary { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px 3px 5px; border-radius: 8px; background: var(--tone2); box-shadow: inset 0 0 0 1px var(--hair); font-size: 12px; color: var(--t2); cursor: pointer; list-style: none; }
@@ -2173,7 +2183,9 @@ body.desktop ::selection { background: color-mix(in srgb, var(--blossom) 30%, tr
 .desktop #threads-ribbon { position: sticky; top: -28px; z-index: 4; box-sizing: border-box; height: 58px; max-width: 780px; margin: -28px auto 2px; }
 @media (max-width: 1150px) { .desktop #threads-ribbon { top: -22px; margin-top: -22px; } }
 /* What scrolls behind the ribbon fades out under it, so the open list never fights with the chat. */
-.desktop #threads-ribbon .plan-ribbon.tr::before { content: ""; position: absolute; inset: -6px -32px -16px -64px; z-index: -1; pointer-events: none; background: linear-gradient(var(--ink) calc(100% - 20px), transparent); }
+.desktop #threads-ribbon .plan-ribbon.tr::before { content: ""; position: absolute; inset: -6px -32px -16px -64px; z-index: -1; pointer-events: none; opacity: 0; background: linear-gradient(color-mix(in srgb, var(--ribbon-shade, var(--ink)) 92%, transparent) calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 32px), transparent); animation: ribbon-shade linear both; animation-timeline: scroll(nearest block); animation-range: 0 48px; }
+/* Only once the chat has scrolled is there anything to fade; at the top the sky stays whole. */
+@keyframes ribbon-shade { from { opacity: 0; } to { opacity: 1; } }
 .desktop #threads-ribbon .plan-ribbon.tr { position: absolute; left: 32px; right: 0; top: 6px; margin: 0; padding: 0; }
 .desktop .live-app.has-threads #conversation .plan-ribbon:not(.ended) { top: 30px; }
 @media (max-width: 1150px) { .desktop .live-app.has-threads #conversation .plan-ribbon:not(.ended) { top: 36px; } }
@@ -3170,6 +3182,12 @@ html[data-theme="demesne-light"] body.desktop { --k-read: #3f78c9; --k-search: #
 .desktop .tool-row .ask-d.step-face { width: 16px; height: 16px; }
 .desktop .turn-receipt .receipt-action .ico.ico16, .desktop .turn-receipt .receipt-files .chev.ico16 { width: 14px; height: 14px; }
 .desktop :is(#composer, #ts-composer) .send .send-arrow.ico16 { width: 20px; height: 20px; stroke-width: 1.5; }
+/* On the lit button the arrow stands alone: its own circle inside the square read as two buttons. */
+.desktop :is(#composer, #ts-composer).has-draft .send .send-arrow .tint { display: none; }
+/* Words typed while it works steer it, so the lit button sends them; Stop comes back when the box is empty. */
+.desktop #composer.stopping.has-draft .send { color: var(--on-dusk); }
+.desktop #composer.stopping.has-draft .send .send-arrow { display: block; }
+.desktop #composer.stopping.has-draft .send .send-stop { display: none; }
 .desktop .code-header button { display: grid; place-items: center; width: 22px; height: 18px; color: var(--t3); }
 .desktop .code-header button:hover { color: var(--t1); }
 .desktop .code-header button.copied { color: var(--k-run); }
@@ -3566,8 +3584,8 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) .sidebar-release:i
    https://developer.mozilla.org/en-US/docs/Web/CSS/mask-composite */
 @property --threads-a { syntax: "<angle>"; inherits: false; initial-value: -90deg; }
 @keyframes threads-light { from { --threads-a: -90deg; } to { --threads-a: 270deg; } }
-.desktop :is(#completion, #overlay.popover, #context-card, #sidebar-glance) { border: 0; border-radius: 16px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 9%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 70%, var(--surface)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px rgb(0 0 0 / .85), 0 24px 60px -20px rgb(0 0 0 / .7); }
-.desktop :is(#threads-ribbon .plan-ribbon.tr .pr-card, .compaction-card) { position: relative; border: 0; border-radius: 18px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 9%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px rgb(0 0 0 / .85); }
+.desktop :is(#completion, #overlay.popover, #context-card, #sidebar-glance) { border: 0; border-radius: 16px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 9%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 70%, var(--surface)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px var(--glass-drop, rgb(0 0 0 / .85)), 0 24px 60px -20px rgb(0 0 0 / .7); }
+.desktop :is(#threads-ribbon .plan-ribbon.tr .pr-card, .compaction-card) { position: relative; border: 0; border-radius: 18px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 9%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px var(--glass-drop, rgb(0 0 0 / .85)); }
 /* A group's chats hang from a hairline under its folder, through the
    column the folder and the row marks share; the open chat is a short pink
    bar on that line, pink marking where you are. Pinned has no folder, so
@@ -3605,7 +3623,8 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer).restored { box-shadow: 0 0 0 1px var(--composerRestoredBorder), var(--mw-drop); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer).stop-armed { box-shadow: 0 0 0 1px var(--composerStoppedBorder), var(--mw-drop); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer) .composer-box { background: none; box-shadow: none; border-radius: var(--composer-radius, 12px) var(--composer-radius, 12px) 0 0; }
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer) .composer-bar { position: relative; padding: 4px 10px 6px; }
+/* inset: auto drops the offsets an older bar was placed by; with them it sat 12px left and 8px up in a chat, but not on Home. */
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer) .composer-bar { position: relative; inset: auto; padding: 4px 10px 6px; }
 /* The horizon, and the point of light that runs along it. */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer) .composer-bar::before,
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#composer, #ts-composer) .composer-bar::after { content: ""; position: absolute; top: 0; height: 1px; pointer-events: none; }
@@ -3630,8 +3649,8 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) body.desktop :is(#
    https://www.nngroup.com/articles/recognition-and-recall/ */
 @property --chip-a { syntax: "<angle>"; inherits: false; initial-value: -90deg; }
 @keyframes chip-light { from { --chip-a: -90deg; } to { --chip-a: 270deg; } }
-.desktop .fd-chip { position: relative; width: min(560px, 100%); gap: 14px; padding: 8px 10px 8px 8px; border-radius: 18px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 9%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px rgb(0 0 0 / .85); }
-.desktop .fd-chip:hover, .desktop .fd-chip[aria-pressed="true"] { background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 12%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 12%, transparent), 0 18px 36px -18px rgb(0 0 0 / .85); }
+.desktop .fd-chip { position: relative; width: min(560px, 100%); gap: 14px; padding: 8px 10px 8px 8px; border-radius: 18px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 9%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 10%, transparent), 0 18px 36px -18px var(--glass-drop, rgb(0 0 0 / .85)); }
+.desktop .fd-chip:hover, .desktop .fd-chip[aria-pressed="true"] { background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--t1) 12%, transparent), transparent 60%), color-mix(in srgb, var(--surface3) 94%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--t1) 12%, transparent), 0 18px 36px -18px var(--glass-drop, rgb(0 0 0 / .85)); }
 .desktop .fd-chip::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; padding: 1px; pointer-events: none; background: conic-gradient(from var(--chip-a), color-mix(in srgb, var(--t1) 9%, transparent), color-mix(in srgb, var(--t1) 58%, transparent), color-mix(in srgb, var(--t1) 9%, transparent) 30%, color-mix(in srgb, var(--t1) 9%, transparent) 70%, color-mix(in srgb, var(--t1) 32%, transparent), color-mix(in srgb, var(--t1) 9%, transparent)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 .desktop .fd-chip-thumb { position: relative; width: 144px; height: 90px; overflow: hidden; border-radius: 11px; background: color-mix(in srgb, var(--t1) 6%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--t1) 10%, transparent); color: var(--t2); }
 .desktop .fd-chip-thumb .ico { width: 22px; height: 22px; }

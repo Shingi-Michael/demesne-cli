@@ -68,3 +68,23 @@ test("pictures and readable files attach, a model without vision gets the names 
     await expect(f.client.submitTurn(sessionId, { content: "Again", attachmentIds: ["missing"] })).rejects.toThrow("attach it again");
   } finally { host.dispose(); await f.close(); }
 });
+
+test("an attached file waits in its own chat while you look at another one", async () => {
+  const f = await fixture({ providerId: "test", modelId: "test", async listModels() { return []; }, async *stream() { yield { type: "text_delta", delta: "Noted." }; yield { type: "finish", reason: "stop" }; } });
+  const host = hostFor(f);
+  try {
+    await host.connect();
+    const first = host.current!.session.id;
+    await host.handle("attach", { sessionId: first, name: "notes.txt", mimeType: "text/plain", data: Buffer.from("hi").toString("base64") });
+    const second = await host.newSession("Another chat");
+    expect(host.snapshot().attachments).toEqual([]);
+    await host.select(first);
+    expect(host.snapshot().attachments).toMatchObject([{ filename: "notes.txt" }]);
+    // Once sent it doesn't come back.
+    await host.submit("Read it");
+    await eventually(() => host.current!.runs().at(-1)?.status === "completed");
+    await host.select(second);
+    await host.select(first);
+    expect(host.snapshot().attachments).toEqual([]);
+  } finally { host.dispose(); await f.close(); }
+});

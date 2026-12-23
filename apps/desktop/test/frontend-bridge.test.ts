@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createDesktopBridge, type DesktopInvoke } from "../frontend-bridge.ts";
+import { createDesktopBridge, requestError, type DesktopInvoke } from "../frontend-bridge.ts";
 import type { WorkspaceSnapshot, StateUpdate } from "../workspace/state-wire.ts";
 
 const snapshot = (revision: number): StateUpdate => ({
@@ -52,10 +52,18 @@ describe("desktop bridge", () => {
     expect(transport.calls).toEqual([{ command: "desktop_request", args: { method: "submit", args: { text: "Build it.", sessionId: "session" } } }]);
     expect(transport.bridge.mode).toBe("desktop");
   });
+  test("a refused request says only the host's own words", async () => {
+    const electron = (words: string) => new Error(`Error invoking remote method 'demesne:request': ${words}`);
+    expect(requestError(electron("Error: Couldn't switch: the chat is working.")).message).toBe("Couldn't switch: the chat is working.");
+    expect(requestError(electron("TypeError: fetch failed")).message).toBe("fetch failed");
+    expect(requestError(new Error("Sidecar stopped.")).message).toBe("Sidecar stopped.");
+    expect(requestError("plain words").message).toBe("plain words");
+    await expect(fixture(true).bridge.request("submit")).rejects.toThrow(/^Sidecar stopped\.$/);
+  });
   test("a failed ready request reaches the recoverable error shell", async () => {
     const transport = fixture(true);
     transport.bridge.ready();
-    await Promise.resolve();
+    await Bun.sleep(0);
     expect(transport.errors).toHaveLength(1);
     expect(String(transport.errors[0])).toContain("Sidecar stopped");
   });

@@ -11,10 +11,8 @@ body.desktop kbd { font-family: "JetBrains Mono", monospace; }
 .ico { flex: none; display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 /* New chat and Search sit above the groups; who you are and Settings stay below. */
 .sidebar-nav { display: flex; flex-direction: column; gap: 1px; margin-bottom: 8px; }
-.sidebar-nav button, #sidebar-open-project { display: flex; width: 100%; align-items: center; gap: 11px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--t2); font-size: 13.5px; text-align: left; }
-.sidebar-nav button:hover, #sidebar-open-project:hover { background: var(--surface2); color: var(--t1); }
-#sidebar-open-project { margin-bottom: 8px; flex: none; }
-#sidebar-open-project .ico { color: var(--t3); }
+.sidebar-nav button { display: flex; width: 100%; align-items: center; gap: 11px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--t2); font-size: 13.5px; text-align: left; }
+.sidebar-nav button:hover { background: var(--surface2); color: var(--t1); }
 .sidebar-nav button.on { background: var(--surface2); color: var(--t1); }
 .sidebar-nav button .ico, .sidebar-search .ico { color: var(--t3); }
 /* The Assistant row's mark sits at the row's end, where a chat's time would. */
@@ -23,7 +21,10 @@ body.desktop kbd { font-family: "JetBrains Mono", monospace; }
 .sidebar-foot { display: flex; align-items: center; gap: 9px; height: 40px; margin: auto -12px -10px; padding: 0 12px 0 22px; box-shadow: 0 -1px 0 var(--hair); color: var(--t2); }
 .sidebar-avatar { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--tone2); color: var(--t1); font-size: 10px; font-weight: 600; }
 .sidebar-you { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.sidebar-plan { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t4); font-size: 11.5px; }
+/* Shown whole or not at all: the words follow an empty first line item, so a word that doesn't fit wraps below the one line that shows. */
+.sidebar-plan { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; height: 17px; overflow: hidden; white-space: nowrap; color: var(--t4); font-size: 11.5px; line-height: 17px; }
+.sidebar-plan::before { content: ""; width: 0; height: 17px; }
+.sidebar-foot-button + .sidebar-foot-button { margin-left: -6px; }
 .sidebar-foot-button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--r-sm); color: var(--t3); transition: background-color 140ms var(--ease), color 140ms var(--ease); }
 .sidebar-foot-button:hover { background: var(--surface2); color: var(--t1); }
 .sidebar-foot-button .ico { width: 15px; height: 15px; }
@@ -371,7 +372,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .brand-version { align-self: flex-end; margin-left: 2px; padding-bottom: 2px; font-size: 11.5px; font-weight: 500; color: var(--blossom); }
 .desktop-primary { padding: 13px 18px; border-radius: 8px; font-size: 14px; gap: 50px; color: var(--strong); background: var(--accentSurface); }
 .desktop-error-content h1 { font-size: 30px; line-height: 1.3; letter-spacing: -.8px; }
-#desktop-error-message { background: var(--surface); padding: 18px; border: 1px solid var(--rule); border-radius: 8px; font-size: 14px; }
+#desktop-error-message { background: var(--surface); color: var(--t1); padding: 18px; border: 1px solid var(--rule); border-radius: 8px; font-size: 14px; }
 .desktop #overlay.sheet { width: min(580px, calc(100% - 40px)); max-width: calc(100% - 40px); border: 1px solid var(--borderBright); border-radius: 12px; }
 .desktop .modal-title { flex-wrap: wrap; padding: 20px 20px 14px; font-size: 18px; font-weight: 550; gap: 8px; letter-spacing: -.3px; }
 .desktop .modal-title > span { flex-basis: 100%; order: 2; font-size: 12px; font-weight: 400; color: var(--secondary); letter-spacing: 0; }
@@ -507,7 +508,7 @@ html[data-theme="demesne-light"] .sidebar-session-age { color: #686c73; }
 .desktop #setup header > .setup-mark { display: flex; align-items: center; gap: 8px; }
 .desktop #setup header > .setup-mark .brand-symbol { width: 22px; height: 22px; }
 .desktop #setup header > .setup-mark b { color: var(--strong); font-weight: 600; }
-.desktop .setup-steps { gap: 10px; font-size: 11px; }
+.desktop .setup-steps { align-items: center; gap: 10px; font-size: 11px; }
 .desktop .setup-steps > span:not(.muted) { background: var(--accentSurface); padding: 4px 8px; border-radius: 8px; }
 .desktop .setup-body { padding: 44px 32px; }
 .desktop .setup-column { max-width: 640px; }
@@ -630,6 +631,8 @@ body.desktop kbd { border: 0; border-radius: var(--r-sm); background: var(--tone
 .desktop #setup input { border: 0; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair2); }
 .desktop #setup footer .right > button, .desktop-primary { border: 0; border-radius: var(--r); }
 body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--acc) 55%, transparent); outline-offset: 2px; }
+/* Sidebar rows run to the edge of a scroller, which would cut the ring's sides off. */
+body.desktop #desktop-sidebar button:focus-visible { outline-offset: -2px; }
 /* Motion: what appears rises in, what folds eases, what you point at tints. */
 @keyframes desktop-rise { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
 @keyframes desktop-appear { from { opacity: 0; transform: translateY(4px); } }
@@ -1387,7 +1390,7 @@ body.desktop button:focus-visible, body.desktop textarea:focus-visible { outline
 .ov-ring.warn circle + circle { stroke: var(--warn, #e0a84a); }
 .ov-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--t2); font-size: 12px; }
 
-.ap-preview { padding: 14px; border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--blossom, #f2b6c8) 14%, transparent), color-mix(in srgb, var(--acc) 14%, transparent)); box-shadow: 0 0 0 1px var(--hair); }
+.ap-preview { margin-top: 20px; padding: 14px; border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--blossom, #f2b6c8) 14%, transparent), color-mix(in srgb, var(--acc) 14%, transparent)); box-shadow: 0 0 0 1px var(--hair); }
 .ap-win { display: grid; grid-template-columns: 34% 1fr; gap: 8px; height: 172px; padding: 8px; border-radius: 10px; background: var(--shell-glass, var(--surface)); box-shadow: 0 0 0 1px var(--hair2); }
 .ap-side { display: flex; flex-direction: column; gap: 3px; padding: 4px; }
 .ap-mark { margin: 0 0 6px 6px; color: var(--t1); font-weight: 700; }
@@ -2046,10 +2049,10 @@ html[data-theme="demesne-light"] .sidebar-row-actions .sidebar-pr.merged { color
 body.desktop textarea, body.desktop input { caret-color: var(--blossom); }
 body.desktop ::selection { background: color-mix(in srgb, var(--blossom) 30%, transparent); }
 .sidebar-session.selected .sidebar-session-mark:not(.warn, .acc, .working, .bad) { visibility: visible; width: 6px; height: 6px; margin: 0 5px; background: var(--blossom); }
-.sidebar-release { margin-top: auto; padding: 0 10px 8px; font-size: 11px; color: var(--blossom); white-space: nowrap; }
+/* One height in every state, so nothing above it moves when an update comes. */
+.sidebar-release { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 29px; margin-top: auto; padding: 0 10px 8px; font-size: 11px; color: var(--blossom); white-space: nowrap; }
 .sidebar-release + .sidebar-foot { margin-top: 0; }
 #desktop-shell.sidebar-collapsed .sidebar-release { display: none; }
-.sidebar-release[data-state="downloading"], .sidebar-release[data-state="ready"] { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .sidebar-release .rl-text { overflow: hidden; text-overflow: ellipsis; }
 .sidebar-release .rl-bar { flex: 1; min-width: 40px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--blossom) 22%, transparent); overflow: hidden; }
 .sidebar-release .rl-bar b { display: block; height: 100%; background: var(--blossom); transition: width .3s; }
@@ -2061,7 +2064,7 @@ body.desktop ::selection { background: color-mix(in srgb, var(--blossom) 30%, tr
 .sidebar-release .rl-check:hover { background: color-mix(in srgb, var(--blossom) 10%, transparent); }
 .sidebar-release .rl-check:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 .sidebar-release .rl-dim { color: var(--t3); }
-.sidebar-release[data-state="checking"] { display: flex; align-items: center; gap: 7px; min-height: 22px; }
+.sidebar-release[data-state="checking"] { gap: 7px; }
 .sidebar-release .rl-spin { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--blossom) 30%, transparent); border-top-color: var(--blossom); animation: rl-spin .8s linear infinite; }
 @keyframes rl-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sidebar-release .rl-spin { animation: none; } .sidebar-release .rl-check { transition: none; } }
@@ -2673,9 +2676,9 @@ html.mac-chrome #desktop-toolbar #briefing-sheet * { -webkit-app-region: no-drag
    starts on one line (49px in); a project's chats hang from its folder. */
 body.desktop { --side-folder: #5fb0c8; }
 html[data-theme="demesne-light"] body.desktop { --side-folder: #2f8aa6; }
-#desktop-sidebar :where(.sidebar-nav button, .sidebar-search, #sidebar-open-project) { height: 34px; gap: 12px; font-size: 14px; }
+#desktop-sidebar :where(.sidebar-nav button, .sidebar-search) { height: 34px; gap: 12px; font-size: 14px; }
 #desktop-sidebar .sidebar-search input { font-size: 14px !important; }
-#desktop-sidebar :where(.sidebar-nav button, .sidebar-search, #sidebar-open-project) .ico,
+#desktop-sidebar :where(.sidebar-nav button, .sidebar-search) .ico,
 #desktop-sidebar .sidebar-group-icon { width: 19px; height: 19px; fill: currentColor; fill-opacity: .2; stroke-width: 1.9; color: var(--t2); }
 #desktop-sidebar :where(.sidebar-nav button.on) { background: color-mix(in srgb, var(--acc) 16%, transparent); color: var(--t1); }
 #desktop-sidebar :where(.sidebar-nav button.on) .ico { color: var(--acc); fill-opacity: .3; }
@@ -2959,10 +2962,9 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 .sidebar-label-button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: var(--r-sm); color: var(--t3); }
 .sidebar-label-button:hover { background: var(--surface2); color: var(--t1); }
 .sidebar-label-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-#desktop-sidebar #sidebar-open-project.sidebar-label-button { width: 22px; height: 22px; padding: 0; gap: 0; }
 #sidebar-housed { flex: none; margin: 4px 0 6px; }
 .sidebar-housed-label { margin-top: 4px; }
-.sidebar-today { height: 22px; padding: 0 6px; border-radius: var(--r-sm); color: var(--t3); font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.sidebar-today { height: 22px; margin-right: -2px; padding: 0 6px; border-radius: var(--r-sm); color: var(--t3); font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .sidebar-today:hover { background: var(--surface2); color: var(--t1); }
 .sidebar-today b { color: var(--acc); font-weight: 500; }
 .sidebar-assistant { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border-radius: var(--r); color: var(--t2); font-size: 13.5px; text-align: left; }
@@ -3038,14 +3040,13 @@ html[data-theme="demesne-light"] #desktop-sidebar .agent-face { box-shadow: 0 0 
 
 /* Settings facelift (take two): each page has its own tone (--page), a soft light behind the title,
    a summary card on top, glass groups, a bright switch, steppers on numbers, and a tinted nav row. */
-#page[data-kind="settings"] { overflow-x: clip; }
 .st-page { position: relative; isolation: isolate; }
 #page[data-kind="settings"] .cp-title { font-size: 30px; letter-spacing: -.01em; }
 
 
 
 /* glass groups */
-#page[data-kind="settings"] .st-head { margin: 30px 2px 10px; color: var(--t2); font-size: 13.5px; font-weight: 500; }
+#page[data-kind="settings"] .st-head { margin: 30px 0 10px; color: var(--t2); font-size: 13.5px; font-weight: 500; }
 #page[data-kind="settings"] .st-group { overflow: hidden; border-radius: 14px;
   background: linear-gradient(180deg, rgb(var(--ink-fg) / .055), rgb(var(--ink-fg) / .025));
   box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgb(var(--ink-fg) / .07); }
@@ -3505,10 +3506,11 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .
 /* × only on the open tab and the one under the pointer (a tab you clicked away from keeps focus). */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-toolbar .bar-tab:not(.on, :hover) .bar-tab-close { opacity: 0; }
 /* Milky Way before the app is up, and when it can't come up: the galaxy alone on the night sky, about
-   where Home's sky will be (the flagship arrives with Home). They wear Demesne's own
-   light or dark, whichever the app last wore, until its theme is known (frontend.ts). */
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
+   where Home's sky will be (the flagship arrives with Home). look.ts sets the theme you left
+   before the first paint; an unset one still counts as Demesne's own. */
+html:not([data-theme]) body.desktop { --blossom: #d5dbf0; }
+html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error) { position: relative; isolation: isolate; }
+html:is(:not([data-theme]), [data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell > :is(#desktop-home, #desktop-error)::before { display: none; }
 /* The browser's home (a new tab, and before the model opens a page): the same sky over the top of the
    page, the logo under it. */
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .desktop #browser-split.home .bs-home { position: relative; overflow: hidden; }
@@ -3521,7 +3523,6 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #sidebar-projects 
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #sidebar-projects > * { flex: none; }
 /* Cassiopeia, small, on the release line it names (Demesne's own themes):
    no longer a drawing in the room the list leaves. */
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) .sidebar-release:is([data-state="name"], :not([data-state])) { display: flex; align-items: center; gap: 8px; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) .sidebar-release:is([data-state="name"], :not([data-state]))::before { content: ""; flex: none; width: 30px; height: 12px; background: currentColor; opacity: .75;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12'%3E%3Cpath d='M1.5 9.5 6.6 4.6 13 7.4 19.3 2.2 28.4 6.4' fill='none' stroke='%23000' stroke-width='.8' opacity='.6'/%3E%3Cg%3E%3Ccircle cx='1.5' cy='9.5' r='1.25'/%3E%3Ccircle cx='6.6' cy='4.6' r='.95'/%3E%3Ccircle cx='13' cy='7.4' r='1.25'/%3E%3Ccircle cx='19.3' cy='2.2' r='.95'/%3E%3Ccircle cx='28.4' cy='6.4' r='1.25'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12'%3E%3Cpath d='M1.5 9.5 6.6 4.6 13 7.4 19.3 2.2 28.4 6.4' fill='none' stroke='%23000' stroke-width='.8' opacity='.6'/%3E%3Cg%3E%3Ccircle cx='1.5' cy='9.5' r='1.25'/%3E%3Ccircle cx='6.6' cy='4.6' r='.95'/%3E%3Ccircle cx='13' cy='7.4' r='1.25'/%3E%3Ccircle cx='19.3' cy='2.2' r='.95'/%3E%3Ccircle cx='28.4' cy='6.4' r='1.25'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
@@ -3694,7 +3695,9 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-shell:not
 html:is([data-theme="demesne"], [data-theme="demesne-light"]).mac-chrome #desktop-shell:not(.sidebar-collapsed) #desktop-sidebar { padding-top: 44px; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-nav { gap: 2px; margin-bottom: 14px; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-new { height: 34px; border-radius: 999px; background: linear-gradient(180deg, var(--sg-pill-a), var(--sg-pill-b)); box-shadow: inset 0 1px 0 var(--sg-pill-light), inset 0 0 0 1px var(--sg-pill-edge); }
-html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-nav button:not(.sidebar-new), .sidebar-search) { height: 30px; font-size: 13px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-nav button:not(.sidebar-new), .sidebar-search, .st-back, .st-nav) { height: 30px; font-size: 13px; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-search input { font-size: 13px !important; }
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-you { font-size: 13px; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-label > span, .sidebar-group-toggle > span) { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--t4); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-project-name { font-size: 13px; font-weight: 500; color: var(--t2); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-project.active .sidebar-project-name { color: var(--t1); }
@@ -3706,6 +3709,8 @@ html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) .sidebar-session.selected::after { display: none; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-session { height: 30px; font-size: 13px; border-radius: 999px; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) :is(.sidebar-session, .sidebar-rename, .sidebar-more) { padding-left: 14px; border-radius: 999px; }
+/* Show more and "No chats yet" start where the titles do: past the mark and its gap. */
+html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) :is(.sidebar-more, .sidebar-empty) { padding-left: 43.5px; }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-session.selected,
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar :is(.sidebar-project-chats, .sidebar-group-chats) .sidebar-session.selected { color: var(--t1); background: linear-gradient(180deg, var(--sg-pill-a), var(--sg-pill-b)); box-shadow: inset 0 1px 0 var(--sg-pill-light), inset 0 0 0 1px var(--sg-pill-edge); }
 html:is([data-theme="demesne"], [data-theme="demesne-light"]) #desktop-sidebar .sidebar-say-state.sidebar-say-state { color: var(--t3) !important; }

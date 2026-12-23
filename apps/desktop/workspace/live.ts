@@ -149,9 +149,10 @@ const h = (value: unknown) =>
 const shortcut = (key: string) => /Mac/i.test(navigator.platform) ? key.replace(/^Ctrl\+/, "⌘") : key;
 const k = (key: string) => `<kbd>${h(shortcut(key))}</kbd>`;
 /// A model by its name, or its id in words when the provider gives no name:
-/// "qwen/qwen3.8-27b-instruct" reads "Qwen3.8 27B Instruct".
+/// "qwen/qwen3.8-27b-instruct" reads "Qwen3.8 27B Instruct". A GPT keeps its dashes ("GPT-6.2-Sol"),
+/// as its own name does, so it doesn't change once the catalog is read.
 const modelWords = (model: { id: string; displayName?: string | null }) => model.displayName?.trim() || model.id.split("/").at(-1)!.split(/[-_]/).filter(Boolean)
-  .map((word) => /^\d+(\.\d+)?[bkm]$/i.test(word) ? word.toUpperCase() : /^(gpt|glm|llm|vl|it)$/i.test(word) ? word.toUpperCase() : word.replace(/^./, (c) => c.toUpperCase())).join(" ");
+  .map((word) => /^\d+(\.\d+)?[bkm]$/i.test(word) ? word.toUpperCase() : /^(gpt|glm|llm|vl|it)$/i.test(word) ? word.toUpperCase() : word.replace(/^./, (c) => c.toUpperCase())).join(/(^|\/)gpt-/i.test(model.id) ? "-" : " ");
 /// The agent tool whose chat this is (agent-cli.ts), or null for a model's chat.
 const housedHere = (snapshot: Snapshot | null = state) => snapshot?.session ? snapshot.housed?.find((agent) => agent.sessionId === snapshot.session!.id) ?? null : null;
 const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" };
@@ -1149,7 +1150,7 @@ function renderRowMenu() {
   } else {
     const path = rowMenu.path, here = document.getElementById("sidebar-sessions")?.dataset.workspace || state.workspace;
     const count = state.sessions.filter((one) => one.workspace === path).length;
-    menu.innerHTML = item("New chat here", "new") + item("Show in Finder", "reveal") + line
+    menu.innerHTML = item("New chat here", "new") + item(/Mac/i.test(navigator.platform) ? "Show in Finder" : /Win/i.test(navigator.platform) ? "Show in Explorer" : "Show in Files", "reveal") + line
       + (count ? item("Archive all its chats", "archive-all", String(count)) : "")
       + (path === here ? '<p class="row-menu-note">Open another project to remove this one.</p>'
         : rowMenuSure ? item("Remove from Demesne?", "remove", "", "danger sure") + `<p class="row-menu-note">${count ? `Its ${count} ${count === 1 ? "chat is" : "chats are"} deleted. ` : ""}The folder and your code stay on disk.</p>`
@@ -2537,12 +2538,13 @@ const isLightTheme = (name: string) => {
 };
 function renderFoot() {
   if (!state) return;
-  const you = state.you || "You", first = you.split(/\s+/)[0] || you;
+  const you = state.you || document.body.dataset.user || "You", first = you.split(/\s+/)[0] || you;
   const plan = state.model.provider === "Codex" ? "Codex plan" : state.chatgptAccount?.planEnabled ? "ChatGPT plan" : state.model.provider || "";
   const light = isLightTheme(state.theme);
   const limits = currentPlan(), top = limits && planUsed(limits);
   const used = top ? `${Math.round(top.window.usedPercent)}% used` : "";
-  const planLine = [plan, used].filter(Boolean).join(" · ");
+  // There's room for one of the two: how much is used, once the plan says it. Resting on it says both.
+  const planLine = [plan, used].filter(Boolean).join(" · "), short = used || plan;
   const html = [first, planLine, light].join("\0");
   const foot = document.querySelector<HTMLElement>(".sidebar-foot");
   if (!foot || foot.dataset.html === html) return;
@@ -2550,8 +2552,9 @@ function renderFoot() {
   el("sidebar-avatar").textContent = first[0]?.toUpperCase() ?? "";
   el("sidebar-you").textContent = first;
   el("sidebar-you").title = you;
-  el("sidebar-plan").textContent = planLine;
-  el("sidebar-plan").title = state.chatgptAccount?.email ?? plan;
+  // Whole or not at all: in its own box it wraps out of sight when it doesn't fit (workspace.css).
+  el("sidebar-plan").innerHTML = short ? `<span>${h(short)}</span>` : "";
+  el("sidebar-plan").title = [planLine, state.chatgptAccount?.email].filter(Boolean).join("\n");
   const theme = el("sidebar-theme"), word = light ? "Dark theme" : "Light theme";
   theme.innerHTML = light ? ICON_MOON : ICON_SUN;
   theme.title = word;
@@ -4533,8 +4536,10 @@ function renderHero() {
     asks: state.asks,
     shown: { ask: awayAskShown },
   }) : [];
-  // Back to the chat you were last in, with the last thing you asked there.
-  const last = [...here].filter((session) => session.turns > 0).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+  // Back to the chat you were last in, with the last thing you asked there. One the sentences name
+  // (it waits, works or a routine ran it) is a click away already, so it isn't said twice.
+  const said = new Set([...waiting, ...busy].map((session) => session.id).concat(ran.map((run) => run.sessionId)));
+  const last = [...here].filter((session) => session.turns > 0 && !said.has(session.id)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
   const asked = waiting.find((session) => session.id === awayAskShown)?.ask;
   const pickTitle = last && chatTitle(last.id);
   const signature = JSON.stringify([sentences, asked, last && [last.id, pickTitle, last.lastAsk, age(last.updatedAt)]]);
@@ -5017,6 +5022,12 @@ function applyInk() {
   if (inkName === "neutral") delete document.documentElement.dataset.ink;
   else document.documentElement.dataset.ink = inkName;
 }
+/// What the window opens in next time, before the app is up (look.ts).
+function keepLook() {
+  const root = document.documentElement, { theme, appearance, ink } = root.dataset;
+  if (!theme) return;
+  try { localStorage.setItem("demesne-look", JSON.stringify({ theme, appearance, ink, style: root.style.cssText })); } catch { /* storage may be off */ }
+}
 applyGlass(); applyInk();
 async function settingsCall(method: string, args: Record<string, unknown> = {}) {
   try {
@@ -5080,6 +5091,7 @@ function renderSettingsNav() {
   const sidebar = document.getElementById("desktop-sidebar"), nav = document.getElementById("settings-nav");
   if (!sidebar || !nav) return;
   const open = pageOpen === "settings";
+  if (open !== sidebar.classList.contains("settings-open")) document.dispatchEvent(new CustomEvent("demesne:settings-open", { detail: open }));
   sidebar.classList.toggle("settings-open", open);
   nav.hidden = !open;
   if (!open) { settingsNavHtml = ""; return; }
@@ -5502,7 +5514,7 @@ document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
   if (!(input instanceof HTMLInputElement) || !input.matches("[data-glass]")) return;
   glassLevel = Math.min(100, Math.max(0, Number(input.value) || 0));
-  applyGlass();
+  applyGlass(); keepLook();
 });
 document.getElementById("page")?.addEventListener("input", (event) => {
   const input = event.target as HTMLElement;
@@ -6681,7 +6693,7 @@ function renderOverlay() {
     const { candidates, selected, loading, armed, message, staleDays } = state.cleanup;
     const chosen = new Set(selected);
     title = "Clean up chats";
-    subtitle = loading ? "looking…" : `${chosen.size} of ${candidates.length} selected`;
+    subtitle = loading ? "looking…" : candidates.length ? `${chosen.size} of ${candidates.length} selected` : "";
     filter = false;
     footerNote = message ?? "Deleting can't be undone. The open chat and running ones are never listed.";
     const GROUPS: Record<string, string> = { empty: "Empty", missing: "Folder gone", archived: "Archived", unfinished: "Never finished", quick: "Quick questions", stale: `Not used in ${staleDays}+ days` };
@@ -7730,7 +7742,11 @@ async function dispatch(
     return openPage(!page || pageOpen === page ? "" : (["foundry", "customize", "settings", "active", "archived"].includes(page) ? page : "scheduled") as PageKind);
   }
   if (action.startsWith("foundry-")) return foundryAction(action, args);
-  if (action === "settings-section") return isSettingsSection(args.id) ? settingsSection(args.id) : undefined;
+  if (action === "settings-section") {
+    if (!isSettingsSection(args.id)) return;
+    if (pageOpen !== "settings") openPage("settings");
+    return settingsSection(args.id);
+  }
   if (action === "settings-fold") { settingsUi.fold = settingsUi.fold === args.fold ? "" : String(args.fold); return renderPage(); }
   if (action === "system-theme-toggle") {
     const source=state?.systemThemeSource;
@@ -7739,6 +7755,7 @@ async function dispatch(
     return saveSystemThemeSource(args.enabled===true,path);
   }
   if (action === "update-check") { document.dispatchEvent(new Event("demesne:check-update")); return; }
+  if (action === "update-restart") { document.dispatchEvent(new Event("demesne:restart-update")); return; }
   if (action === "settings-local") {
     if (args.key === "openOn") { openOn = args.value === "last" ? "last" : "home"; try { localStorage.setItem("demesne-open-on", openOn); } catch {} }
     if (args.key === "activityBorder" && typeof args.value === "boolean") {
@@ -7746,7 +7763,7 @@ async function dispatch(
       try { localStorage.setItem("demesne-activity-border", activityBorder ? "on" : "off"); } catch {}
       renderStatus();
     }
-    if (args.key === "ink" && isInk(args.value)) { inkName = args.value; try { localStorage.setItem("demesne-ink", inkName); } catch {} applyInk(); }
+    if (args.key === "ink" && isInk(args.value)) { inkName = args.value; try { localStorage.setItem("demesne-ink", inkName); } catch {} applyInk(); keepLook(); }
     if (args.key === "homeSky" && isHomeSky(args.value)) { homeSkyPiece = args.value; try { localStorage.setItem("demesne-home-sky", homeSkyPiece); } catch {} homeSky?.setPiece(homeSkyPiece); }
     if (args.key === "updates") { const next = await api<AppUpdate>("desktop-update", { action: args.value === true ? "on" : "off" }).catch(() => null); if (next) appUpdate = next; }
     if (args.key === "awake") { keepAwake = args.value === true; try { localStorage.setItem("demesne-awake", keepAwake ? "on" : "off"); } catch {} renderAwake(); }
@@ -8617,9 +8634,8 @@ function applyPalette(next: Snapshot) {
   for (const [name,color] of Object.entries(colors)) document.documentElement.style.setProperty(`--${name}`,color);
   document.documentElement.dataset.theme=fallback ? resolved!.name : next.theme;
   document.documentElement.dataset.appearance=dark?"dark":"light";
-  // What the starting screen wears next time (frontend.ts).
-  try { localStorage.setItem("demesne-appearance",dark?"dark":"light"); } catch {}
   renderedPalette=colors;
+  keepLook();
 }
 systemAppearance.addEventListener("change",()=>{if(window.demesne.mode!=="desktop" && state?.theme==="system"){applyPalette(state);renderFoot();}});
 document.addEventListener("demesne:system-appearance",()=>{if(state?.theme==="system"){applyPalette(state);renderFoot();}});
@@ -9993,7 +10009,7 @@ function renderSetup() {
         "chatgpt",
         "custom",
       ] as const;
-    body = `<h1>Where should demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
+    body = `<h1>Where should Demesne run its model?</h1><p>${probes.filter((p) => p.reachable).length ? `Found ${probes.filter((p) => p.reachable).length} local server${probes.filter((p) => p.reachable).length === 1 ? "" : "s"}.` : "No local servers detected."} You can change this later in Settings.</p>${list(options.map((option, index) => (typeof option === "string" ? row(index, option === "chatgpt" ? "Continue with ChatGPT" : option === "openrouter" ? "OpenRouter" : "Custom URL", option === "chatgpt" ? "Use your ChatGPT plan · browser sign-in" : option === "openrouter" ? "Hosted models · sign in with your browser" : "Any OpenAI-compatible endpoint", "", index === setup.providerIndex) : row(index, h(option.target.label), `${h(option.target.url)} · ${option.reachable ? `${option.models.length} models` : "not reachable"}`, option.reachable ? '<span class="muted">detected</span>' : "", index === setup.providerIndex))))}<p class="setup-note">${setup.probes === null ? "Checking local servers…" : "Unreachable servers stay listed so you can start them and press r to rescan."}</p>`;
     left = `${k("↑↓")} choose ${button("r", `${k("r")} rescan`)} ${button("escape", `${k("Esc")} quit`)}`;
   }
   if (step === "model") {
@@ -10058,7 +10074,7 @@ function renderSetup() {
     );
   }
   if (step === "done") {
-    body = `<h1><span class="success">✓</span> demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
+    body = `<h1><span class="success">✓</span> Demesne is ready</h1><p>Connected to ${h(setup.provider?.target.label)} · ${h(model)} · ${num(setup.review.contextWindow)} context</p><div class="saved"><span class="success">Saved</span><span>${h(setup.configPath)}</span>${setup.saved?.backup ? `<small>previous file → ${h(setup.saved.backup.split("/").at(-1))}</small>` : ""}</div><div class="setup-next"><div class="muted">NEXT</div>${[
       ["Open project", "start a session in your selected project"],
       ["Settings", "change your provider, model, or theme"],
     ]

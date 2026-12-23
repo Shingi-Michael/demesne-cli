@@ -11,6 +11,9 @@ export async function prepareUi(out: string) {
   // DEMESNE_NO_MINIFY=1 keeps names readable in a renderer CPU profile.
   const bundle = await Bun.build({ entrypoints: [join(desktop, "frontend.ts")], outdir: out, target: "browser", format: "esm", external: ["electron"], minify: !process.env.DEMESNE_NO_MINIFY, splitting: true });
   if (!bundle.success) throw new Error(bundle.logs.map(String).join("\n"));
+  // The look comes first, as a plain script in <head>: a module would run after the first paint.
+  const look = await Bun.build({ entrypoints: [join(desktop, "look.ts")], outdir: out, target: "browser", format: "iife", minify: true });
+  if (!look.success) throw new Error(look.logs.map(String).join("\n"));
   writeFileSync(join(out, "ui.css"), readFileSync(join(workspace, "ui.css"), "utf8").replaceAll(/node_modules\/@fontsource\/[a-z-]+\/files\//g, "vendor/fonts/"));
   cpSync(join(workspace, "live.css"), join(out, "live.css"));
   writeFileSync(join(out, "index.html"), readFileSync(join(desktop, "index.html"), "utf8").replaceAll("node_modules/katex/dist/katex.min.css", "vendor/katex/katex.min.css"));

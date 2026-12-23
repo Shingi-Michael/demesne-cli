@@ -163,6 +163,11 @@ const AGENTS_POLL_MS = 15_000;
 
 /** All privileged operations stay here. The web renderer gets snapshots and a
  * fixed set of actions, never a daemon token, shell, arbitrary URL, or filesystem API. */
+/// A name as a person says it, or "" for an account that is nobody's name (root, unknown).
+export function personName(name: string): string {
+  const said = name.trim();
+  return /^(unknown|root|user|admin|ubuntu|runner)$/i.test(said) ? "" : said.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
 /// Who is at the keyboard, for the sidebar's foot: the account's full name
 /// on macOS, otherwise the login name.
 const YOU = (() => {
@@ -172,7 +177,7 @@ const YOU = (() => {
       if (full) return full;
     }
   } catch { /* fall back to the login name */ }
-  try { return userInfo().username; } catch { return ""; }
+  try { return personName(userInfo().username); } catch { return ""; }
 })();
 const HISTORY_CHATS = 4, HISTORY_EVENTS = 80_000;
 /// A chat, or a project folder (Settings), whose memory a call is about.

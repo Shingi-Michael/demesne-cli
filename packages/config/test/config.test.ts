@@ -206,7 +206,11 @@ context_window = 8192
     const directory = temporaryDirectory();
     const path = writeConfig(directory, `them = "dark"\n`);
     expect(() => loadConfig({ env: {}, userConfigPath: path, projectConfigPath: null }))
-      .toThrow(/unknown key "them"/);
+      .toThrow(`${path}: unknown key "them"`);
+    // A key inside a table says which file and which table.
+    const nested = writeConfig(temporaryDirectory(), `[ui]\nintros = true\n`);
+    expect(() => loadConfig({ env: {}, userConfigPath: nested, projectConfigPath: null }))
+      .toThrow(`${nested} [ui]: unknown key "intros"`);
   });
 
   test("reports invalid TOML with the file path", () => {

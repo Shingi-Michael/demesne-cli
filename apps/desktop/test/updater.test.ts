@@ -176,6 +176,9 @@ test("the release line checks when clicked, and says what it found", () => {
   expect(updateCheckLine({ ...idle, checked: 1_000 }, 1_000 + 12 * 60_000)).toEqual({ title: "Demesne 0.8.8", line: "Checked 12 min ago · this is the newest", tone: "", can: true });
   expect(updateCheckLine({ ...idle, problem: "Couldn't reach GitHub" })).toMatchObject({ tone: "bad", can: true });
   expect(updateCheckLine({ state: "downloading", version: "0.8.8", to: "0.8.9", progress: 0.2 })).toMatchObject({ can: false });
+  // Once it's downloaded, Settings offers Restart, as the line above your name does.
+  expect(updateCheckLine({ state: "ready", version: "0.8.8", to: "0.8.9" })).toMatchObject({ can: false, restart: true });
+  expect(updateCheckLine({ state: "ready", version: "0.8.8", to: "0.8.9", waiting: true })).toEqual({ title: "Demesne 0.8.8", line: "0.8.9 is downloaded. It restarts when this finishes", tone: "", can: false });
 });
 
 test("a finished download goes in the next time it opens, unless that version failed", async () => {

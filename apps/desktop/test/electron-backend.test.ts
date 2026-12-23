@@ -23,5 +23,6 @@ test("a backend that stopped says why in its own last words", async () => {
   try { await expect(bridge.request("desktop-bootstrap")).rejects.toThrow("That folder is gone."); }
   finally { await bridge.close(); }
   expect(stoppedWords("noise\nDemesne desktop: Use --server only once.\n", 1)).toBe("Use --server only once.");
+  expect(stoppedWords("Demesne desktop: config.toml has two mistakes:\n  line 3\n  line 9\n", 1)).toBe("config.toml has two mistakes:\n  line 3\n  line 9.");
   expect(stoppedWords("Bun crashed", "SIGKILL")).toContain("stopped (SIGKILL)");
 });

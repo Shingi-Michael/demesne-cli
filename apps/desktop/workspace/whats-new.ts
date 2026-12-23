@@ -23,6 +23,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: readonly NewsEntry[] = [
+  { id: "steps-open", day: "2026-12-23", title: "Open any step to see what it found", line: "A failed step says why, and a long command is shown whole before you allow it.", ask: "Search this project for TODO and tell me what is left to do.", read: "https://www.nngroup.com/articles/progressive-disclosure/" },
   { id: "foundry-place", day: "2026-12-23", title: "Foundry opens fast and keeps your place", line: "Only mockups near you load, and your notes go to the chat that made the mockup.", open: { page: "foundry" }, read: "https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API" },
   { id: "chat-search", day: "2026-12-23", title: "Search what was said in any chat", line: "All chats goes by day, says what each one is doing, and finds the words inside them.", open: { page: "active" }, read: "https://sqlite.org/fts5.html" },
   { id: "models-page", day: "2026-12-23", title: "Models and agents on one screen", line: "What is ready to answer comes first, each with its model and where it works.", open: { settings: "providers" }, read: "https://www.nngroup.com/articles/progressive-disclosure/" },

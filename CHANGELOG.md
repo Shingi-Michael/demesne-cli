@@ -7,6 +7,8 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 ### Added
 
 - **What's new**: after an update the line above your name says so, and opens a page of every change you can see, newest first. **Open** goes to it, **Try it** starts a chat with the words ready, and **Read ↗** opens an article on the idea. A dot marks what you haven't opened yet. It is also in **Settings › General › Updates**.
+- **Steps open in place**: click a finished step in a chat and what it found unfolds under it, such as a file, a search with the matched words marked, a git diff, or what each failing test wanted and got. A step that failed says why on a line under it, without a click.
+- **A long command is written out whole before you allow it**, one command per line, above the composer, on Home and beside a thread. A notification can't show all of one, so it offers only **Deny**.
 
 ### Changed
 

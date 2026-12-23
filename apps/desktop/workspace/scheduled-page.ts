@@ -2,6 +2,7 @@
 /// when and then what.
 import type { Routine } from "@demesne/protocol";
 import { dayWord } from "./chats-page.ts";
+import { clockWords, whenInClock } from "./clock.ts";
 
 const h = (value: unknown) =>
   String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -14,7 +15,6 @@ const aheadWord = (date: string, now: number) => {
   const days = Math.round((new Date(then.getFullYear(), then.getMonth(), then.getDate()).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
   return days <= 0 ? "today" : days === 1 ? "tomorrow" : then.toLocaleDateString([], { weekday: "long" });
 };
-const clock = (date: string) => new Date(date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export interface ScheduledView {
   routines: Routine[] | null;
@@ -32,7 +32,7 @@ const onOff = (on: boolean, action: string, args: Record<string, unknown>, name:
 export function scheduledPage(view: ScheduledView, now = Date.now()) {
   const routines = view.routines;
   const rows = routines === null ? '<p class="cp-empty">Reading your routines…</p>' : [
-    ...routines.map((routine) => `<div class="sp-row${routine.on ? "" : " off"}"><span class="sp-when" title="${h(routine.text)}">${h(routine.when ?? routine.at)}</span><span class="sp-what"><b>${h(routine.prompt)}</b><span class="sp-sub">${routine.on && routine.next ? `Next ${h(aheadWord(routine.next, now))} at ${h(clock(routine.next))}` : routine.on ? "" : "Off"}${routine.runs.length ? ` · ran ${routine.runs.length}×` : ""}</span></span><span class="sp-where">${h(routine.assistant ? "Assistant" : projectWords(routine.workspace))}</span>${btn("routine-remove", "Delete", { id: routine.id }, "sp-remove").replace("<button ", `<button aria-label="${h(`Delete ${routine.prompt}`)}" `)}${onOff(routine.on, "routine-set", { id: routine.id }, routine.prompt)}</div>`),
+    ...routines.map((routine) => `<div class="sp-row${routine.on ? "" : " off"}"><span class="sp-when" title="${h(routine.text)}">${h(whenInClock(routine.when ?? routine.at))}</span><span class="sp-what"><b title="${h(routine.prompt)}">${h(routine.prompt)}</b><span class="sp-sub">${routine.on && routine.next ? `Next ${h(aheadWord(routine.next, now))} at ${h(clockWords(routine.next))}` : routine.on ? "" : "Off"}${routine.runs.length ? ` · ran ${routine.runs.length}×` : ""}</span></span><span class="sp-where">${h(routine.assistant ? "Assistant" : projectWords(routine.workspace))}</span>${btn("routine-remove", "Delete", { id: routine.id }, "sp-remove").replace("<button ", `<button aria-label="${h(`Delete ${routine.prompt}`)}" `)}${onOff(routine.on, "routine-set", { id: routine.id }, routine.prompt)}</div>`),
   ].join("") || '<p class="cp-empty">No routines yet. Write one below.</p>';
   const week = now - 7 * 86_400_000;
   const runs = (routines ?? []).flatMap((routine) => routine.runs.filter((run) => Date.parse(run.at) >= week).map((run) => ({ ...run, routine })))
@@ -40,7 +40,7 @@ export function scheduledPage(view: ScheduledView, now = Date.now()) {
   const runRows = runs.map((run) => {
     const here = !run.routine.workspace || run.routine.workspace === view.here;
     const open = btn(here ? "select-session" : "project-session", "Open ›", { id: run.sessionId, ...(run.routine.workspace ? { path: run.routine.workspace } : {}) }, "sp-open");
-    return `<div class="sp-row"><span class="sp-when">${h(dayWord(run.at, new Date(now)))} · ${h(clock(run.at))}</span><span class="sp-what">${h(run.routine.prompt)}<span class="sp-sub"> · ${h(run.routine.assistant ? "Assistant" : projectWords(run.routine.workspace))}</span></span>${open}</div>`;
+    return `<div class="sp-row"><span class="sp-when">${h(dayWord(run.at, new Date(now)))} · ${h(clockWords(run.at))}</span><span class="sp-what">${h(run.routine.prompt)}<span class="sp-sub"> · ${h(run.routine.assistant ? "Assistant" : projectWords(run.routine.workspace))}</span></span>${open}</div>`;
   }).join("");
   const count = routines ? routines.length : "";
   return `<h1 class="cp-title">Scheduled</h1><p class="cp-lede">Chats that start on their own. Each run is a chat in its project, listed like any other.</p>`

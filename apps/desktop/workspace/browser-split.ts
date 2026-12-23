@@ -66,13 +66,16 @@ export const SPLIT_MIN = 360, CHAT_MIN = 380;
 export const splitWidth = (wanted: number, total: number) => Math.round(Math.max(SPLIT_MIN, Math.min(Math.max(SPLIT_MIN, total - CHAT_MIN), wanted)));
 
 /// What the model is doing, as a few words at the end of the address (pass 256). Nothing once it is done:
-/// the bar is then just a browser bar. `took` is true while you hold a page the model did not ask for.
+/// the bar is then just a browser bar. `took` is true while you hold a page a running turn may still want.
 export function splitDoing(ask: { reason: string } | null, working: string | null, took = false): { tone: "ask" | "mine" | "now"; words: string } | null {
   if (ask) return { tone: "ask", words: `${ask.reason}, then go back to the chat` };
   if (took) return { tone: "mine", words: "Yours · the model waits" };
   if (working) return { tone: "now", words: working };
   return null;
 }
+
+/// An address as the bar shows it: without http(s)://, and nothing for a page not open yet.
+export const shownAddress = (url: string | undefined) => (url ?? "").replace(/^https?:\/\//i, "").replace(/^about:blank$/, "");
 
 /// The page's address can open in your own browser only when it is a web address.
 export const openableOutside = (url: string | undefined) => /^https?:\/\//i.test(url ?? "");

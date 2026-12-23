@@ -3,9 +3,10 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { DesktopOutput } from "../host-protocol.ts";
 import { validateRequest } from "./policy.ts";
 
-/// What the UI host said before it stopped: "Demesne desktop: <why>" on stderr.
-export function stopReason(said: string): string | null {
-  return said.match(/^Demesne desktop: ([\s\S]*\S)\s*$/m)?.[1] ?? null;
+/// Why the backend stopped, for the person: its own last words, or that it stopped and where to look.
+export function stoppedWords(said: string, how: number | string | null): string {
+  const why = said.match(/(?:^|[\s\S]*\n)Demesne desktop: ([\s\S]*\S)/)?.[1];
+  return why ? (/[.!?]$/.test(why) ? why : `${why}.`) : `The part of Demesne that runs your chats stopped (${how ?? "no reason given"}). desktop.log in Demesne’s logs folder says more.`;
 }
 /** The daemon remains independent; this process owns only the existing UI host. */
 type HostChild = ChildProcessWithoutNullStreams & EventEmitter;
@@ -36,10 +37,11 @@ export class Backend {
       if (!this.closing) this.options.emit("demesne:desktop-error", { message });
     };
     child.on("error", (error: Error) => fail(`Desktop backend could not start: ${error.message}`));
-    // Its last words (host.ts writes them) are why it stopped, so they are what the window says.
-    // They can arrive just after "exit", so it waits for the pipe, though never for long.
+    // When it stopped by itself it said why on the way out: that is what the window shows.
+    // The words can arrive just after "exit", so it waits for the pipe, though never for long.
     child.on("exit", (code: number | null, signal: string | null) => {
-      const stopped = () => fail(stopReason(said) ?? `The desktop backend exited (${code ?? signal})`);
+      this.options.log(`Desktop backend exited (${code ?? signal})`);
+      const stopped = () => fail(stoppedWords(said, code ?? signal));
       if (this.closing || child.stderr.readableEnded) { stopped(); return; }
       const wait = setTimeout(stopped, 250);
       child.stderr.once("end", () => { clearTimeout(wait); stopped(); });

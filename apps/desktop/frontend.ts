@@ -43,10 +43,9 @@ const bridge = createDesktopBridge(invoke, showError);
 window.demesne = bridge.bridge;
 const projectName = (path: string) => path.replace(/[\\/]$/, "").split(/[\\/]/).at(-1) || path;
 const errorMessage = (error: unknown): string => {
-  // Electron names its own channel in front of every refusal; people get the words after it.
-  if (error instanceof Error) return error.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "");
-  if (error && typeof error === "object" && "message" in error) return String(error.message);
-  return String(error || "The desktop backend stopped responding.");
+  const said = error instanceof Error ? error.message : error && typeof error === "object" && "message" in error ? String(error.message) : String(error || "The desktop backend stopped responding.");
+  // Electron puts its own words in front of an error that crossed from the app.
+  return said.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, "");
 };
 function setBusy(value: boolean, message?: string) {
   busy = value;

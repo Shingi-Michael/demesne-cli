@@ -13,7 +13,8 @@ import { splitNextPrompt } from "../../../packages/protocol/src/next-prompt.ts";
 import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts";
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
-import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { clockWords } from "./clock.ts";
+import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -805,7 +806,7 @@ export function nextWords(next: string | null | undefined, now = new Date()) {
   if (!next) return "";
   const at = new Date(next);
   if (Number.isNaN(at.getTime())) return "";
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?([AP])M$/i, (_, half: string) => ` ${half.toLowerCase()}m`);
+  const time = clockWords(at);
   const day = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
   return day <= 0 ? `next ${time}` : day === 1 ? `tomorrow ${time}` : `next ${at.toLocaleDateString([], { weekday: "short" })}`;
 }
@@ -1669,7 +1670,8 @@ function renderBrowserSplit() {
   const working = run && last && last.state === "running" && !ask ? `${verb(last as unknown as ToolEntry)} ${stepTarget(last as unknown as ToolEntry)}`.trim() : null;
   // A page you hand back stops being a new tab: the model carries on where it was.
   if (split.home && !split.held) split.home = false;
-  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took);
+  // Nobody waits once the turn is over: the page is then simply open, with no words and no amber edge.
+  const doing = outsideDoing(split.outside) ?? splitDoing(ask, took ? null : working, took && Boolean(run));
   const yours = splitYours();
   aside.classList.toggle("yours", yours && !split.home);
   aside.classList.toggle("done", !run);
@@ -1719,13 +1721,13 @@ function renderSplitReplay(aside: HTMLElement) {
   const want = frames.map((one, index) => `<button type="button" data-replay="${index}" class="${index === at ? "on" : ""}" aria-label="Step ${index + 1}: ${h(one.label)}" title="${h(one.label)}"></button>`).join("");
   if (dots.innerHTML !== want) dots.innerHTML = want;
   const url = aside.querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = frame.url;
+  if (url && document.activeElement !== url) url.value = shownAddress(frame.url);
 }
 function endSplitReplay() {
   if (!splitReplay) return;
   splitReplay = null;
   const url = el("browser-split").querySelector<HTMLInputElement>(".bs-url");
-  if (url && document.activeElement !== url) url.value = split.frame?.url ?? "";
+  if (url && document.activeElement !== url) url.value = shownAddress(split.frame?.url);
   renderBrowserSplit();
 }
 /// "Replay browser" under a finished turn: the pictures the daemon kept of each step that did something.
@@ -1748,8 +1750,8 @@ function placeSplitView() {
   let rect: { x: number; y: number; width: number; height: number } | null = null;
   if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.home && document.visibilityState === "visible") {
     const box = view.getBoundingClientRect();
-    // While the page is yours its amber edge stays in sight around it.
-    const edge = aside.classList.contains("yours") ? 2 : 0;
+    // While the page is yours and the model waits, its amber edge stays in sight around it.
+    const edge = aside.classList.contains("yours") && !aside.classList.contains("done") ? 2 : 0;
     // Anything of ours over the area (a notice, a card) would be under the real page: it steps aside instead.
     const clear = [0.06, 0.5, 0.94].every((kx) => [0.06, 0.5, 0.94].every((ky) => { const top = document.elementFromPoint(box.left + box.width * kx, box.top + box.height * ky); return Boolean(top && view.contains(top)); }));
     if (clear && box.width >= 160 && box.height >= 160) rect = { x: box.left + edge, y: box.top + edge, width: box.width - edge * 2, height: box.height - edge * 2 };
@@ -1772,13 +1774,13 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   url.readOnly = !page;
   url.tabIndex = page ? 0 : -1;
   url.placeholder = split.home ? "Type an address" : "";
-  const shown = split.home ? "" : split.frame?.url ?? "";
-  if (document.activeElement !== url) url.value = shown.replace(/^https?:\/\//, "").replace(/^about:blank$/, "");
+  if (document.activeElement !== url) url.value = split.home ? "" : shownAddress(split.frame?.url);
   url.title = split.frame?.title ?? "";
   const words = aside.querySelector<HTMLElement>(".bs-doing")!;
   const html = doing ? `<i></i><span>${h(doing.words)}</span>` : "";
   if (words.dataset.html !== html) { words.innerHTML = html; words.dataset.html = html; }
   words.className = `bs-doing ${doing?.tone ?? ""}`;
+  words.title = doing?.words ?? "";
   words.hidden = !doing || split.home;
   aside.querySelector<HTMLElement>(".bs-load")!.hidden = !(split.frame?.loading && !split.home);
   // Pointing works on the page itself (the real view in the window), and doesn't take it from the model.
@@ -1800,7 +1802,7 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   if (shield.dataset.html !== shieldHtml) { shield.innerHTML = shieldHtml; shield.dataset.html = shieldHtml; }
   shield.hidden = !guard;
   shield.classList.toggle("off", guard?.on === false);
-  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked} ad${guard.blocked === 1 ? "" : "s"} and trackers kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
+  shield.title = !guard ? "" : guard.on ? `${guard.blocked ? `${guard.blocked === 1 ? "1 ad or tracker" : `${guard.blocked} ads and trackers`} kept off this page.` : "Ads, trackers and cookie banners are kept off."} Click to turn this off for ${site}.` : `Ads and trackers are let through on ${site}. Click to block them again.`;
   shield.setAttribute("aria-label", shield.title);
   const zoom = aside.querySelector<HTMLButtonElement>(".bs-zoom")!, zoomed = split.home ? "" : zoomWords(split.frame?.zoom);
   if (zoom.textContent !== zoomed) zoom.textContent = zoomed;
@@ -2622,7 +2624,8 @@ function renderStatus() {
   const working = Boolean(state.activeTurnId) && !["approval", "waiting", "failed"].includes(phase);
   // The composer names the model and the context used, and a session's top
   // bar carries its live state, so a session has no status bar.
-  el("status").dataset.quiet = String(phase === "ready");
+  // Offline and connecting are the banner's to say.
+  el("status").dataset.quiet = String(["ready", "offline", "connecting"].includes(phase));
   el("status").hidden = inSession();
   const housedAgent = housedHere(), modelChip = el("composer-model");
   // An agent's chat runs that agent: its name, and no model to pick.
@@ -5627,6 +5630,12 @@ let composerSignature = "",
 let composerSlot = "chat", questionDraftVersion = 0;
 let answeringQuestion = false;
 let composerSession: string | null = null, heldChatDraft: string | null = null;
+/// Since when the composer has stood without a chat (from the start, while the window opens its first one).
+let noChatSince = 0;
+/// Enter came before the window had its first chat: your message goes as soon as it does.
+/// (Earlier still, before this script listened, that Enter was a new line at the end.)
+let sendWaits = /\S[^\S\n]*\n$/.test(editor.value);
+if (sendWaits) editor.value = editor.value.trimEnd();
 /// The question the turn waits on, which the composer answers. An open
 /// question doesn't hold the composer: you answer it in its card.
 function pendingQuestion() { return state?.questions.find((q) => !q.open); }
@@ -6960,8 +6969,8 @@ function renderCompletion() {
     .querySelector(".selected")
     ?.scrollIntoView({ block: "nearest" });
 }
-/// When you last typed in the composer, and last sent from it.
-let draftTypedAt = 0, draftSentAt = 0;
+/// When you last typed in the composer (words already there came before this script did), and last sent from it.
+let draftTypedAt = editor.value.trim() ? Date.now() : 0, draftSentAt = 0;
 function changedDraft() {
   draftTypedAt = Date.now();
   const question=pendingQuestion();
@@ -7046,6 +7055,7 @@ async function pointAt(key: string) {
   editor.focus();
 }
 async function submitText(value = editor.value, wait = false) {
+  if (state && !state.session && state.connection !== "offline" && !state.setup && !state.untrustedWorkspace && value === editor.value) { sendWaits = Boolean(value.trim()); return; }
   draftSentAt = Date.now();
   if (!state) return;
   // Notes on the diff open the next message; a message may be only notes.
@@ -8933,9 +8943,12 @@ function renderState(next: Snapshot) {
     lastDraftVersion = next.draftVersion;
     // The host clearing the message you sent can land after you began the
     // next one: what you typed since stays (and becomes the draft).
-    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && next.session?.id === composerSession) changedDraft();
+    // So does what you typed before the window had opened its first chat.
+    const sameChat = next.session?.id === composerSession || (composerSession === null && draftTypedAt > noChatSince);
+    if (!next.draft && editor.value.trim() && draftTypedAt > draftSentAt && sameChat) changedDraft();
     else editor.value = next.draft;
   }
+  if (composerSession !== null && !next.session) noChatSince = Date.now();
   composerSession=next.session?.id ?? null;
   applyPalette(next);
   const start = !inSession(next) && !pageOpen;
@@ -8979,6 +8992,7 @@ function renderState(next: Snapshot) {
     (editorFocused || document.activeElement === document.body)
   )
     editor.focus({ preventScroll: true });
+  if (sendWaits && next.session && next.connection === "online" && !next.busy) { sendWaits = false; void act(() => submitText()); }
   const trust = next.untrustedWorkspace;
   const message = trust
     ? `Do you trust the files in ${trust}? Demesne will follow its instructions and may run commands there.`
@@ -9062,6 +9076,7 @@ document.addEventListener("input", (event) => {
     return;
   }
   if (input === (editor as unknown as HTMLInputElement)) {
+    sendWaits = false;
     changedDraft();
     return;
   }
@@ -9346,6 +9361,12 @@ document.addEventListener("drop", (event) => {
   if (kept) { void act(() => dropSources(event)); return; }
   const files = [...event.dataTransfer?.files ?? []];
   if (files.length) void act(() => attachFiles(files));
+});
+// Enter before the app has answered at all: the message waits for its chat and goes then.
+editor.addEventListener("keydown", (event) => {
+  if (state || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  sendWaits = Boolean(editor.value.trim());
 });
 document.addEventListener("keydown", (event) => {
   if (!state || event.isComposing) return;

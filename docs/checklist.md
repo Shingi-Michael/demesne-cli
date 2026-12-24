@@ -39,6 +39,16 @@ passing before and after:
 | --- | --- | --- | --- | --- |
 | Before | 18 | 397K | 91 | 4 |
 | After | 13 | 271K | 63 | 1 |
+| Then | 12 | 260K | 70 | 0.6 |
+
+"Then" is a second pass: an `update_plan` that was the only call of its round
+is answered with a note that it cost a whole request (the stored step keeps its
+plain result), the model is told it needn't tick the last step because a
+finished turn's checklist shows every step done (`finishedPlan` in
+`plan-ribbon.ts`), and that a round which edits or runs anything runs its calls
+in order, so an edit and the command that checks it go in one round. It took
+constraints-scheduling from 5 requests to 4 and lone checklist rounds to 0.6
+per task; the overall change is within the runs' noise.
 
 One task (overfull-hbox, an edit-compile loop) swung widely between runs on
 both versions; the other three dropped steadily, for example prove-plus-comm

@@ -160,6 +160,43 @@ describe("Demesne daemon", () => {
     expect(state.latestProviderCall?.usage).toEqual({ inputTokens: 140, outputTokens: 12, totalTokens: 152 });
   });
 
+  test("a checklist update sent alone is answered with a note that it cost a request", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "demesne-test-"));
+    temporaryDirectories.push(directory);
+    const seen: ProviderMessage[][] = [];
+    const steps = JSON.stringify({ steps: [{ step: "Find it", status: "in_progress" }, { step: "Fix it", status: "pending" }] });
+    const processor: TurnProcessor = {
+      providerId: "plan-provider",
+      modelId: "plan-model",
+      contextCapacity: 200_000,
+      maxOutputTokens: 1_536,
+      async listModels() { return []; },
+      async *stream(messages) {
+        seen.push(structuredClone(messages));
+        if (seen.length === 1) {
+          yield { type: "tool_call_delta" as const, index: 0, idDelta: "call-plan", nameDelta: "update_plan", argumentsDelta: steps };
+          return;
+        }
+        if (seen.length === 2) {
+          yield { type: "tool_call_delta" as const, index: 0, idDelta: "call-plan-2", nameDelta: "update_plan", argumentsDelta: steps };
+          yield { type: "tool_call_delta" as const, index: 1, idDelta: "call-recall", nameDelta: "recall_turn", argumentsDelta: "{}" };
+          return;
+        }
+        yield { type: "text_delta" as const, delta: "Done" };
+      },
+    };
+    const running = startApp(join(directory, "demesne.sqlite"), processor);
+    const created = await jsonRequest<CreateSessionResponse>(running.url, "/v1/sessions", { method: "POST", body: JSON.stringify({ title: "Lone plan" }) });
+    const submitted = await jsonRequest<SubmitTurnResponse>(running.url, `/v1/sessions/${created.session.id}/turns`, { method: "POST", body: JSON.stringify({ content: "Plan it" }) });
+    await collectPersistedEvents(running.url, created.session.id, submitted.eventId);
+    const toolText = (messages: ProviderMessage[] | undefined, id: string) => {
+      const message = messages?.find((one) => one.role === "tool" && one.toolCallId === id);
+      return message && message.role === "tool" ? String(message.content) : "";
+    };
+    expect(toolText(seen[1], "call-plan")).toContain("Plan updated: 0 of 2 done. Sent alone, this update cost a whole request");
+    expect(toolText(seen[2], "call-plan-2")).toBe("Plan updated: 0 of 2 done.");
+  });
+
   test("the file viewer reads workspace text under read_file's rules", async () => {
     const directory = mkdtempSync(join(tmpdir(), "demesne-test-"));
     temporaryDirectories.push(directory);
@@ -1762,7 +1799,7 @@ describe("Demesne daemon", () => {
       providerId: "llama.cpp",
       modelId: "cache-aware-model",
       // Its soft-band window was tuned before update_plan and research; the margin is a fixture, not a rule.
-      contextCapacity: 2_760 + plainChatToolOverhead(false),
+      contextCapacity: 2_800 + plainChatToolOverhead(false),
       maxOutputTokens: 128,
       preservesPromptCache: true,
       async listModels() { return []; },

@@ -41,3 +41,10 @@ test("the plan's size is the model's call: no step count is named anywhere it re
   // A single step still draws; the schema only bars an empty list.
   expect(planSteps({ steps: [{ step: "Fix it", status: "in_progress" }] })).toHaveLength(1);
 });
+
+test("the model is told a lone checklist update costs a request, and that the last tick is free", async () => {
+  const { defaultSystemPrompt } = await import("../src/engine.ts");
+  const { LONE_PLAN_NOTE } = await import("../src/plan.ts");
+  expect(LONE_PLAN_NOTE).toContain("whole request");
+  for (const words of [updatePlanTool().definition.description, defaultSystemPrompt("/repo")]) expect(words).toContain("ticked when your turn ends");
+});

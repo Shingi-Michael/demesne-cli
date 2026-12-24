@@ -44,8 +44,26 @@ Both passed the four tasks that could be scored. nginx-request-logging needs `ap
 
 The trial container could not reach apt mirrors, astral.sh or GitHub release downloads, so each task's grader got its pinned packages (pytest, pytest-json-ctrf, requests on Python 3.13) from a mounted folder instead of installing them, and Codex was mounted rather than installed. Graders still ran each task's own tests unchanged. On a normal machine with Docker, none of that is needed.
 
+## Tried and dropped: Codex-style tools (2026-12-24)
+
+OpenAI trains its coding models on Codex's own two tools: a shell (`exec_command`, one command line) and `apply_patch` (Codex's patch format). The idea was that a Codex model handed those, in place of Demesne's file and command tools, would finish in fewer requests. It was built behind a setting and raced against the current tools on the four tasks above, same model and plan.
+
+| Per task, on average | Demesne's tools (3 runs) | Codex-style tools (5 runs) |
+| --- | --- | --- |
+| Passed | 12 of 12 | 20 of 20 |
+| Requests to the model | 8.3 | 9.1 |
+| Input tokens | 154K | 155K |
+| Time | 42 s | 60 s |
+| First request | 15.2K tokens | 13.6K tokens |
+| Requests spent on a checklist update alone | 0.2 | 1.4 |
+
+The shorter tool list made every request about 1.6K tokens smaller, but the model used the shell the way it does in Codex: exactly one tool call per response, chaining steps with `&&` inside it, and sending each checklist update in a response of its own even when the instructions said not to (rewording them didn't change that). With Demesne's tools the same model sends several calls at once, a checklist update with a read, an edit with the build that checks it. So the requests saved inside each command were spent again between them, and it was slower. The change was dropped; nothing of it shipped.
+
 ## Read more
 
+- [Codex's apply_patch format and how it is applied](https://github.com/openai/codex/tree/main/codex-rs/apply-patch)
+- [Codex's shell tool (exec_command)](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/unified_exec.rs)
+- [Parallel function calls in the OpenAI API](https://platform.openai.com/docs/guides/function-calling)
 - [Terminal-Bench 2.1 tasks and leaderboard](https://github.com/harbor-framework/terminal-bench-2-1)
 - [Harbor, the task runner and its built-in agents](https://github.com/harbor-framework/harbor)
 - [How Artificial Analysis scores coding agents](https://artificialanalysis.ai/methodology/coding-agents-benchmarking)

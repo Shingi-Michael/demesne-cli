@@ -14,7 +14,7 @@ import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts"
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
 import { clockWords } from "./clock.ts";
-import { addressParts, browserNow, tabLetter, browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab, failWords } from "./browser-split.ts";
+import { addressParts, browserNow, tabLetter, browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitPageRide, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab, failWords } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -3816,13 +3816,15 @@ function raceCard(race: NonNullable<ToolEntry["race"]>, running: boolean) {
 
 /// A sent message, its big pastes shown folded as they were in the composer.
 function requestText(content: string) {
-  const { text, refs } = splitMockupRefs(content);
-  return splitPastes(text).map((part) => part.kind === "text" ? linkMockups(h(part.text), refs)
+  const ride = splitPageRide(content), { text, refs } = splitMockupRefs(ride ? ride.rest : content);
+  // The page you had open in the browser is one chip too, above your words.
+  return (ride ? `<details class="paste-chip page-ride"><summary title="What the model gets: the page you had open">${PAGE_ICON}${h(ride.name)}</summary><pre>${h(ride.note)}</pre></details>` : "") + splitPastes(text).map((part) => part.kind === "text" ? linkMockups(h(part.text), refs)
     // The parts of a mockup that notes were pinned to (pass 233 A) fold like a paste: the words stay, the markup is one chip.
     : part.kind === "parts" ? `<details class="paste-chip parts-chip"><summary title="What the model gets: each pin's part, spot and markup">${PARTS_ICON}${h(partsLabel(part.text))}</summary><pre>${h(part.text)}</pre></details>`
     : `<details class="paste-chip"><summary title="${h(part.text.split("\n").slice(0, 6).join("\n"))}">${PASTE_ICON}${h(pasteLabel(part.text))}</summary><pre>${h(part.text)}</pre></details>`).join("");
 }
 const PASTE_ICON = '<span class="pc-ic" aria-hidden="true">TXT</span>';
+const PAGE_ICON = '<span class="pc-ic" aria-hidden="true">WEB</span>';
 const PARTS_ICON = '<span class="pc-ic" aria-hidden="true">⌖</span>';
 /// The Foundry steps that make or change a page.
 const FOUNDRY_WORK = new Set(["foundry_save", "foundry_models", "foundry_edit", "foundry_read", "foundry_try"]);

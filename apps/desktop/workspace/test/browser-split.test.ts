@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { BROWSER_ACTIONS } from "../../../daemon/src/browser.ts";
-import { addressParts, browserNow, tabLetter, failWords, replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { addressParts, browserNow, tabLetter, failWords, replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitPageRide, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -184,4 +184,11 @@ test("the bar has words for every step while it runs", () => {
   expect(browserNow("click")).toBe("Clicking");
   // A hand-over has its own line, and closing puts the split away.
   for (const action of BROWSER_ACTIONS) if (action !== "hand_over" && action !== "close") expect(browserNow(action)).not.toBe("Working on the page");
+});
+
+test("the page a message carries comes apart from your words", () => {
+  const page = { url: "https://example.com/a.b?c=1", title: "Plans · “Slow” Pour" };
+  expect(splitPageRide(`${pageRideMessage(page, "page.png")}\n\nBuy it\n\ntoday`)).toEqual({ name: "Plans · “Slow” Pour", note: pageRideMessage(page, "page.png"), rest: "Buy it\n\ntoday" });
+  expect(splitPageRide(`${pageRideMessage({ ...page, title: "" })}\n\nBuy it`)).toMatchObject({ name: "example.com/a.b?c=1", rest: "Buy it" });
+  expect(splitPageRide("The page I have open is broken")).toBeNull();
 });

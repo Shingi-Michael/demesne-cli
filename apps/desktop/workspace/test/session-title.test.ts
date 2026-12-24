@@ -13,3 +13,7 @@ describe("session titles from the first request", () => {
     expect(long).toBe("Refactor the context planner so reserved output tokens are…");
   });
 });
+
+test("a chat begun from the browser is named by your words, not by the page they carry", () => {
+  expect(titleFromRequest(`${pageRideMessage({ url: "https://example.com/plans", title: "Plans" })}\n\nCompare the two plans`)).toBe("Compare the two plans");
+});

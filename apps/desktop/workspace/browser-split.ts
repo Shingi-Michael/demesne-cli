@@ -155,6 +155,13 @@ export function pageRideMessage(page: { url: string; title: string }, picture = 
   return `The page I have open in the browser beside this chat: ${title ? `“${title}” ` : ""}${page.url}${picture ? ` (the attached picture ${picture} shows it as I see it)` : ""}. Your browser tool is on this page: use read or text to look at it.`;
 }
 
+/// A sent message whose first block is that page: the page apart from your own words, so your bubble shows it as a
+/// small chip and not as the block of text the model gets. Null for any other message.
+export function splitPageRide(content: string): { name: string; note: string; rest: string } | null {
+  const found = /^The page I have open in the browser beside this chat: (?:“([^\n]*)” )?(https?:\/\/\S+?)(?: \(the attached picture \S+ shows it as I see it\))?\. Your browser tool is on this page: use read or text to look at it\.(?:\n\n|$)/.exec(content);
+  return found ? { name: found[1] || shownAddress(found[2]), note: found[0].trim(), rest: content.slice(found[0].length) } : null;
+}
+
 /// When a page was last open, as the address bar says it (pass 289): "just now", "2 min ago", "3 h ago", "yesterday", a weekday this week, else the date.
 export function visitedWhen(at: number, now = Date.now()): string {
   const minutes = Math.floor((now - at) / 60_000);

@@ -9,8 +9,9 @@ describe("model card", () => {
     expect(billing("OpenRouter").tone).toBe("credits");
     expect(billing("ChatGPT").tone).toBe("credits");
     expect(billing("Qwen on PC").tone).toBe("own");
-    expect(billing("Anthropic")).toEqual({ words: "your API key", tone: "credits" });
-    expect(billing("Google AI Studio").tone).toBe("credits");
+    expect(billing("OpenAI")).toEqual({ words: "your API key", tone: "credits" });
+    // Claude and Gemini answer only as agents now: no plan rows in the picker.
+    expect(billing("Claude Code").tone).toBe("own");
   });
   test("names the thinking range", () => {
     expect(thinkingWords(["low", "medium", "high", "ultra"], word)).toBe("4 levels, up to Ultra");

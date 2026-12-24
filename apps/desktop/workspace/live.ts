@@ -89,7 +89,7 @@ import type { WorkspaceRun, WorkspaceApproval, WorkspaceQuestion } from "./sessi
 import { chatChanges, chatServers, contextInUse } from "./cards.ts";
 import { whereCard } from "./where-card.ts";
 import { OpenTabs } from "./tabs.ts";
-import { GoogleAIForm } from "./google-ai-form.ts";
+import { KeyForm } from "./key-form.ts";
 import { handleTabStripKey, updateTabStrip } from "./tab-strip.ts";
 import { updateCheckLine, type AppUpdate } from "./release-line.ts";
 import { firstRunHtml, openProjectRow, type FirstRunFound } from "./first-run.ts";
@@ -515,7 +515,7 @@ async function api<T = unknown>(
     entry.outcome = "ok";
     return result;
   } catch (error) {
-    entry.outcome = (method.startsWith("google-ai-") || method.startsWith("anthropic-") || method.startsWith("compatible-")) ? "error (credential request; details omitted)" : `error: ${error instanceof Error ? error.message : String(error)}`;
+    entry.outcome = method.startsWith("compatible-") ? "error (credential request; details omitted)" : `error: ${error instanceof Error ? error.message : String(error)}`;
     throw error;
   }
 }
@@ -5184,14 +5184,14 @@ document.addEventListener("focusout", (event) => {
   const input = event.target instanceof HTMLInputElement && event.target.classList.contains("mem-edit") ? event.target : null;
   if (input) void saveMemoryEdit(input, true);
 });
-let googleAIForm: GoogleAIForm | null = null;
-function clearGoogleAIForm() {
-  if (!googleAIForm) return;
-  googleAIForm.clear(); googleAIForm.element.remove(); googleAIForm = null;
+let keyForm: KeyForm | null = null;
+function clearKeyForm() {
+  if (!keyForm) return;
+  keyForm.clear(); keyForm.element.remove(); keyForm = null;
   const root = document.getElementById("page");
   if (root) delete root.dataset.html;
 }
-window.addEventListener("pagehide", clearGoogleAIForm);
+window.addEventListener("pagehide", clearKeyForm);
 let settingsInfo: SettingsInfo | null = null, usageScores: ModelScore[] | null = null,
   /// The window's zoom, read from the desktop shell when Settings opens.
   zoomLevel: number | null = null;
@@ -5365,7 +5365,7 @@ function openPage(kind: "" | PageKind) {
   const stage = document.getElementById("stage");
   if (!was && kind && stage && state?.session) chatPlace = { id: state.session.id, top: stage.scrollTop, follow };
   if (kind && stage && kind !== was) stage.scrollTop = 0;
-  if (was === "settings" && kind !== "settings") clearGoogleAIForm();
+  if (was === "settings" && kind !== "settings") clearKeyForm();
   pageOpen = kind;
   if (kind === "foundry") foundryLooked();
   sidebarSignature = heroSignature = "";
@@ -5983,7 +5983,7 @@ function leaveFoundry() {
 }
 function renderPage() {
   syncFoundryWide();
-  if (pageOpen !== "settings") clearGoogleAIForm();
+  if (pageOpen !== "settings") clearKeyForm();
   renderSettingsNav();
   const root = document.getElementById("page");
   if (!root || !state || !pageOpen) return;
@@ -6023,8 +6023,8 @@ function renderPage() {
   if (root.dataset.html === html) return;
   // Whatever field has the keyboard keeps it, with its caret, across the redraw.
   const active = document.activeElement;
-  const googleFocus = active instanceof HTMLElement && googleAIForm?.element.contains(active) ? active : null;
-  const field = !googleFocus && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && root.contains(active)
+  const keyFocus = active instanceof HTMLElement && keyForm?.element.contains(active) ? active : null;
+  const field = !keyFocus && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && root.contains(active)
     ? { form: active.closest("form")?.className ?? "", kind: (active.closest("form") as HTMLElement | null)?.dataset.kind ?? "", value: active.value, at: active.selectionStart ?? 0, scroll: active.scrollTop } : null;
   // So does a row of Scheduled, whose page follows its runs.
   const pressed = pageOpen === "scheduled" && active instanceof HTMLButtonElement && root.contains(active) ? { action: active.dataset.action, args: active.dataset.args } : null;
@@ -6033,17 +6033,16 @@ function renderPage() {
   root.dataset.html = html;
   if (pageOpen === "today") mountReel(root);
   if (pageOpen === "scheduled") paintRoutineWords();
-  const googleSlot = root.querySelector<HTMLElement>("[data-google-provider], [data-anthropic-provider], [data-compatible-provider]");
-  if (googleSlot) {
-    const key = googleSlot.dataset.compatibleProvider ?? googleSlot.dataset.anthropicProvider ?? googleSlot.dataset.googleProvider!;
-    if (googleAIForm?.providerKey !== key) {
-      clearGoogleAIForm();
-      const compatible = googleSlot.dataset.compatibleProvider === undefined ? undefined : { endpoint: googleSlot.dataset.endpoint ?? "", model: googleSlot.dataset.model ?? "" };
-      googleAIForm = new GoogleAIForm(key, api, googleSlot.dataset.anthropicProvider !== undefined, compatible);
+  const keySlot = root.querySelector<HTMLElement>("[data-compatible-provider]");
+  if (keySlot) {
+    const key = keySlot.dataset.compatibleProvider!;
+    if (keyForm?.providerKey !== key) {
+      clearKeyForm();
+      keyForm = new KeyForm(key, api, { endpoint: keySlot.dataset.endpoint ?? "", model: keySlot.dataset.model ?? "" });
     }
-    googleSlot.append(googleAIForm!.element);
-    if (googleFocus?.isConnected) googleFocus.focus({ preventScroll: true });
-  } else clearGoogleAIForm();
+    keySlot.append(keyForm!.element);
+    if (keyFocus?.isConnected) keyFocus.focus({ preventScroll: true });
+  } else clearKeyForm();
   if (field) {
     const again = [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("form input, form textarea")].find((node) => node.closest("form")?.className === field.form && ((node.closest("form") as HTMLElement).dataset.kind ?? "") === field.kind);
     if (again) { again.value = field.value; again.focus({ preventScroll: true }); again.setSelectionRange(field.at, field.at); again.scrollTop = field.scroll; }
@@ -7274,7 +7273,7 @@ function renderOverlay() {
         .filter((row) => matchesWords(`${row.label} ${row.group} ${row.data.id}`, query));
     } else {
       overlayRows = short.map((model) => rowOf(model, "short"));
-      // Tools in the order they first appear (the providers', then Claude Code's and Antigravity's).
+      // Tools in the order they first appear (the providers', then OpenCode's).
       for (const tool of [...sizes.keys()]) {
         const open = modelsOpen === tool;
         overlayRows.push({ label: tool, value: String(sizes.get(tool)), group: tool, action: "open-tool", data: { tool }, kind: "tool" });
@@ -7300,16 +7299,16 @@ function renderOverlay() {
     subtitle = state.providers.loading ? "checking…" : `using ${state.model.provider}`;
     noun = "providers";
     filter = false;
-    footerNote = state.providers.message ?? "Codex uses your Codex plan, ChatGPT is metered as credits. Google AI Studio accepts a key in Settings; OpenRouter uses hosted models.";
+    footerNote = state.providers.message ?? "Codex uses your Codex plan, ChatGPT is metered as credits; OpenRouter uses hosted models. Claude and Gemini answer as the Claude Code and Antigravity agents.";
     overlayRows = state.providers.items.map((item) => {
       const signing = state!.providers.signingIn === item.key;
       return {
         label: `${item.label}${item.active ? " ●" : ""}`,
         value: signing ? "Waiting for your browser…" : item.detail,
         group: item.kind === "local" ? "On this computer" : item.kind === "api-key" ? "API keys" : "Accounts",
-        action: item.endpoint || item.key === "new:compatible" ? "compatible-open" : item.kind === "anthropic" ? "anthropic-open" : item.kind === "google" ? "google-ai-open" : signing ? "provider-cancel" : item.status === "signed-in" ? "provider-signout" : item.status === "signed-out" ? "provider-signin" : "",
+        action: item.endpoint || item.key === "new:compatible" ? "compatible-open" : signing ? "provider-cancel" : item.status === "signed-in" ? "provider-signout" : item.status === "signed-out" ? "provider-signin" : "",
         data: { key: item.key },
-        hint: item.kind === "google" || item.kind === "anthropic" || item.endpoint || item.key === "new:compatible" ? (item.status === "signed-in" ? "Manage API key" : "Add API key") : signing ? "Cancel" : item.status === "signed-in" ? "Sign out" : item.status === "signed-out" ? "Sign in ↗" : "",
+        hint: item.endpoint || item.key === "new:compatible" ? (item.status === "signed-in" ? "Manage API key" : "Add API key") : signing ? "Cancel" : item.kind === "retired" ? "Remove key" : item.status === "signed-in" ? "Sign out" : item.status === "signed-out" ? "Sign in ↗" : "",
       };
     });
   } else if (overlay === "cleanup") {
@@ -8769,20 +8768,16 @@ async function dispatch(
   }
   if (action === "thread-open" || action === "thread-close") threadFileOpen = null;
   if (action.startsWith("thread-") || action.startsWith("threads-")) return act(() => api(action, args));
-  if (action === "google-ai-open" || action === "anthropic-open" || action === "compatible-open") {
+  if (action === "compatible-open") {
     overlay = null; renderOverlay();
     if (pageOpen !== "settings") openPage("settings");
     settingsSection("providers");
-    settingsUi.fold = `${action === "compatible-open" ? "compatible" : action === "anthropic-open" ? "anthropic" : "google"}:${String(args.key)}`;
+    settingsUi.fold = `compatible:${String(args.key)}`;
     renderPage();
-    googleAIForm?.focus();
+    keyForm?.focus();
     return;
   }
-  if (action === "google-ai-disconnect") {
-    clearGoogleAIForm();
-    return act(() => api("google-ai-disconnect", args));
-  }
-  if (["provider-signin", "provider-signout", "provider-cancel"].includes(action)) { clearGoogleAIForm(); firstRun.error = ""; firstRun.signed = action === "provider-signin"; return act(() => api(action, args)); }
+  if (["provider-signin", "provider-signout", "provider-cancel"].includes(action)) { clearKeyForm(); firstRun.error = ""; firstRun.signed = action === "provider-signin"; return act(() => api(action, args)); }
   if (["cleanup-toggle", "cleanup-delete"].includes(action)) return act(() => api(action, args));
   // The opener toggles: a second click on the model chip closes its picker.
   if (action === "overlay" && overlay === args.name && !args.query) return dispatch("close-overlay", {});

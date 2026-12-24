@@ -47,8 +47,6 @@ export interface ProviderAdapter {
   readonly id: string;
   /// Explicit provider configuration, stronger than implicit UI defaults.
   readonly configuredReasoning?: string;
-  /// Preferred output reserve for ordinary chat, based on discovered model capabilities.
-  chatOutputBudget?(model: ModelDescriptor, level?: string): number | undefined;
   /// The model can look at images: attached images go to it as pixels.
   readonly vision?: boolean;
   listModels(signal?: AbortSignal): Promise<ModelDescriptor[]>;
@@ -165,14 +163,9 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     const thinkingModels = new Map<string, Pick<ModelDescriptor, "reasoningLevels" | "defaultReasoningLevel">>();
     const models = body.data.flatMap((value): ModelDescriptor[] => {
       if (!isRecord(value) || typeof value.id !== "string" || !value.id) return [];
-      // Google lists "models/gemini-…" but its chat endpoint only answers to
-      // the plain name, so the plain name is the model's id everywhere.
-      if (this.baseUrl.hostname === "generativelanguage.googleapis.com") {
-        value = { ...value, id: value.id.replace(/^models\//, "") as string };
-        // Google also lists image, speech, embedding and video models: the picker shows the ones you can chat with.
-        if (!isGeminiChatModel(value.id as string)) return [];
-      }
       if (typeof value.id !== "string" || !value.id || seen.has(value.id)) return [];
+      // Claude and Gemini answer only as agents, through their own tools.
+      if (isClaudeOrGeminiModel(value.id)) return [];
       seen.add(value.id);
       const contextWindow = readContextWindow(value);
       const maxOutputTokens = isRecord(value.top_provider) ? positiveInteger(value.top_provider.max_completion_tokens) : undefined;
@@ -707,12 +700,27 @@ function integerOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export { AnthropicProvider, isAnthropicEndpoint } from "./anthropic.ts";
-
-/// A Gemini model you can chat with (not image, speech, live audio,
-/// embedding, robotics or computer-use), by its plain id.
-export const isGeminiChatModel = (id: string) => /^gemini-[a-z0-9][a-z0-9._-]{0,150}$/.test(id)
-  && !/(?:image|audio|tts|live|embedding|robotics|computer-use|transcribe|omni|nano-banana)/.test(id);
+/// Claude and Gemini reach Demesne only as agents, through their own
+/// command-line tools (Claude Code, Antigravity): never by an Anthropic or
+/// Google AI Studio key. A provider saved at either address is left in the
+/// config file, key and all, but not run.
+const DIRECT_ENDPOINTS = ["https://api.anthropic.com", "https://api.anthropic.com/v1", "https://generativelanguage.googleapis.com/v1beta/openai"];
+export function isDirectClaudeOrGemini(url?: string): boolean {
+  return DIRECT_ENDPOINTS.includes((url ?? "").replace(/\/$/, ""));
+}
+/// A Claude or Gemini model by its id, from any provider ("claude-opus-5-6",
+/// "anthropic/claude-sonnet-5", "google/gemini-4-argon"): left out of every
+/// provider's list, OpenRouter's and a server of your own included.
+export function isClaudeOrGeminiModel(id: string): boolean {
+  return /(?:^|[^a-z])(?:claude|gemini)(?:[^a-z]|$)/i.test(id);
+}
+/// A model a chat may still be saved on that no longer answers in the picker:
+/// Claude Code's and Antigravity's picker models (pass 281, "claude-code/…",
+/// "antigravity/…") and any Claude or Gemini model a provider served. Such a
+/// chat goes on with the selected model.
+export function retiredModel(model: string | null | undefined): boolean {
+  return Boolean(model) && (/^(?:claude-code|antigravity)\//.test(model!) || isClaudeOrGeminiModel(model!));
+}
 export { ChatGPTProvider, CodexProvider, CODEX_BACKEND_URL } from "./chatgpt.ts";
 
 /// Prefer a server's per-model capabilities over name heuristics. Unknown

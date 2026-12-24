@@ -23,7 +23,8 @@ export interface NewsEntry {
 }
 
 export const NEWS: readonly NewsEntry[] = [
-  { id: "tools-just-a-chat", day: "2026-12-23", title: "Claude Code answers in Just a chat", line: "No project needed. Antigravity and OpenCode do too, each in a folder of Demesne's own.", ask: "What can you help me with here?", read: "https://code.claude.com/docs/en/headless" },
+  { id: "claude-gemini-agents", day: "2026-12-24", title: "Claude and Gemini answer as agents", line: "Only through Claude Code and Antigravity now, no longer by API key or in the picker.", open: { settings: "providers" }, read: "https://code.claude.com/docs/en/headless" },
+  { id: "tools-just-a-chat", day: "2026-12-23", title: "OpenCode answers in Just a chat", line: "No project needed: it works in a folder of Demesne's own.", ask: "What can you help me with here?", read: "https://opencode.ai/docs/cli/" },
   { id: "first-run", day: "2026-12-23", title: "A first run that asks one thing", line: "On a new computer Home shows what can answer you, one press each, with no setup screens.", read: "https://www.nngroup.com/articles/empty-state-interface-design/" },
   { id: "scheduled-back", day: "2026-12-23", title: "Scheduled shows what came back", line: "Each routine has its last answer, and can run every few hours, monthly or just once.", open: { page: "scheduled" }, read: "https://www.nngroup.com/articles/visibility-system-status/" },
   { id: "foundry-line", day: "2026-12-23", title: "Say it while you look at the design", line: "Open a mockup and type: your words, notes and sliders go together, and it is drawn there.", open: { page: "foundry" }, read: "https://www.nngroup.com/articles/direct-manipulation/" },
@@ -42,7 +43,6 @@ export const NEWS: readonly NewsEntry[] = [
   { id: "browser-table", day: "2026-12-19", title: "A web table as a spreadsheet", line: "The browser reads a table or a list on a page and saves it as a CSV.", ask: "Open this page and save its table as a CSV: ", read: "https://datatracker.ietf.org/doc/html/rfc4180" },
   { id: "ship", day: "2026-12-09", title: "Ship it", line: "One ask commits, pushes, opens the pull request and follows its checks.", ask: "Ship it.", read: "https://docs.github.com/en/get-started/using-github/github-flow" },
   { id: "computer-use", day: "2026-12-07", title: "Computer use on the Mac", line: "Demesne opens apps and works in them from behind, with a soft edge while it does.", ask: "Open Notes and start a note called Ideas.", read: "https://code.claude.com/docs/en/computer-use" },
-  { id: "plan-models", day: "2026-12-07", title: "Claude and Gemini on your plans", line: "They answer in any chat through Claude Code and Antigravity, with no API key.", open: { settings: "providers" }, read: "https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan" },
   { id: "foundry-front", day: "2026-11-25", title: "Foundry has a front page", line: "Everything you made in one place, and a row to start a page, a sheet or a whiteboard.", open: { page: "foundry" }, read: "https://www.nngroup.com/articles/parallel-and-iterative-design/" },
   { id: "home-sky", day: "2026-11-25", title: "Pick Home's sky", line: "The flagship, a station, a freighter, a scout, a planet or only stars.", open: { settings: "appearance" } },
 ];

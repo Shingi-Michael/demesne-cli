@@ -423,30 +423,30 @@ function pages(view: SettingsView): Page[] {
     if (item.key === "new:compatible" || item.endpoint) return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
       control: link("compatible-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
       fold: view.fold === `compatible:${item.key}` ? `<div data-compatible-provider="${h(item.key)}" data-endpoint="${h(item.endpoint)}" data-model="${h(item.model)}"></div>` : "", keywords: "add manage openai compatible api key model server endpoint base url" };
-    if (item.kind === "anthropic") return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
-      control: link("anthropic-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("provider-signout", "Remove saved key", { key: item.key }, " quiet") : ""),
-      fold: view.fold === `anthropic:${item.key}` ? `<div data-anthropic-provider="${h(item.key)}"></div>` : "", keywords: "add manage anthropic claude api key connect" };
-    if (item.kind === "google") return { title: item.label, line: `${item.active ? "In use. " : ""}${item.detail}`,
-      control: (item.status === "signed-in" ? "" : link("open-link", "Get a key ↗", { url: "https://aistudio.google.com/apikey" }, " quiet")) + link("google-ai-open", item.status === "signed-in" ? "Manage API key" : "Add API key", { key: item.key }) + (item.status === "signed-in" ? link("google-ai-disconnect", "Remove saved key", { key: item.key }, " quiet") : ""),
-      fold: view.fold === `google:${item.key}` ? `<div data-google-provider="${h(item.key)}"></div>` : "", keywords: "add manage google gemini ai studio api key test connect" };
+    // An Anthropic or Google AI Studio key from before Claude and Gemini
+    // became agents only: not used, so the one thing to do is remove it.
+    if (item.kind === "retired") return { title: item.label, line: item.detail,
+      control: link("provider-signout", "Remove saved key", { key: item.key }, " quiet"), keywords: "anthropic claude google gemini ai studio api key remove" };
     const signing = view.providers.signingIn === item.key;
     const action = signing ? "provider-cancel" : item.status === "signed-in" ? "provider-signout" : item.status === "signed-out" ? "provider-signin" : "";
     // Codex, ChatGPT and OpenRouter sign in through the browser: "api key" finds only providers that take one.
     return { title: item.label, line: signing ? "Waiting for your browser…" : `${item.active ? "In use. " : ""}${item.detail}`, control: action ? link(action, signing ? "Cancel" : item.status === "signed-in" ? "Sign out" : "Sign in", { key: item.key }, item.status === "signed-in" || signing ? "" : " key") : "", keywords: `sign in account local provider${item.kind === "api-key" ? " api key" : ""}` };
   };
   // What answers now comes first, then what you could add: a browser sign-in, or
-  // a key. The three kinds of key wait behind one row until you want one.
-  const items = view.providers.items, isKey = (item: SettingsView["providers"]["items"][number]) => item.kind === "anthropic" || item.kind === "google" || item.kind === "api-key" && Boolean(item.endpoint || item.key === "new:compatible");
-  const ready = items.filter((item) => item.status !== "signed-out"), signIns = items.filter((item) => item.status === "signed-out" && !isKey(item)), keys = items.filter((item) => item.status === "signed-out" && isKey(item));
-  const adding = view.fold === "add-key" || keys.some((item) => view.fold === `${item.kind === "api-key" ? "compatible" : item.kind}:${item.key}`);
+  // a key. A key waits behind one row until you want one.
+  const items = view.providers.items, isKey = (item: SettingsView["providers"]["items"][number]) => item.kind === "api-key" && Boolean(item.endpoint || item.key === "new:compatible");
+  const retired = items.filter((item) => item.kind === "retired");
+  const ready = items.filter((item) => item.status !== "signed-out" && item.kind !== "retired"), signIns = items.filter((item) => item.status === "signed-out" && !isKey(item)), keys = items.filter((item) => item.status === "signed-out" && isKey(item));
+  const adding = view.fold === "add-key" || keys.some((item) => view.fold === `compatible:${item.key}`);
   const readyRows = [...agents.ready, ...ready.sort((a, b) => Number(b.active ?? false) - Number(a.active ?? false) || Number(a.status === "local") - Number(b.status === "local")).map((item) => ({ ...providerRow(item), ok: item.status !== "local" }))];
   const revoke = "Removing a saved key here does not revoke it with its provider.";
   out.push({ id: "providers", title: "Providers", sub: "", groups: [
     ...(readyRows.length ? [{ name: "Ready", rows: readyRows, hint: [ready.some(isKey) ? revoke : "", agents.hint ?? ""].filter(Boolean).join(" ") }] : []),
     { name: readyRows.length ? "Add another" : "Connect one to start", rows: [...signIns.map(providerRow), ...agents.more,
-      ...(keys.length ? [{ title: "An API key", line: "Google, Anthropic, OpenAI, or any model server by its address", control: link("settings-fold", adding ? "Close" : "Add a key", { fold: adding ? view.fold : "add-key" }, adding ? " quiet" : ""), noFind: true }] : []),
+      ...(keys.length ? [{ title: "An API key", line: "OpenAI, or any model server by its address", control: link("settings-fold", adding ? "Close" : "Add a key", { fold: adding ? view.fold : "add-key" }, adding ? " quiet" : ""), noFind: true }] : []),
       ...(adding ? keys.map(providerRow) : [])] },
     ...(keys.length && !adding ? [{ name: "API keys", hidden: true, rows: keys.map(providerRow) }] : []),
+    ...(retired.length ? [{ name: "No longer used", rows: retired.map(providerRow), hint: `Claude and Gemini answer only as the Claude Code and Antigravity agents. ${revoke}` }] : []),
     { name: "Side work", rows: agents.side },
   ] });
   const running = new Map(view.connectors.servers.map((server) => [server.name, server]));

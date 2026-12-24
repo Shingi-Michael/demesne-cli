@@ -11,9 +11,7 @@ These guides describe the current implementation. They were last audited on **20
 | [Skills](skills.md) | Saved steps the model picks up by itself when a task matches |
 | [Configuration](configuration.md) | File precedence, providers, limits, environment variables |
 | [Authentication](authentication.md) | Codex plan, ChatGPT accounts, OpenRouter, API keys, credential ownership |
-| [Anthropic](anthropic.md) | Claude through an Anthropic API key |
-| [Gemini](gemini.md) | Gemini through a Google AI Studio key |
-| [Claude and Gemini on your own plans](plan-models.md) | Claude Code's and Antigravity's models in the model picker |
+| [Claude and Gemini](claude-and-gemini.md) | Only as the Claude Code and Antigravity agents, on your own plans |
 | [OpenCode's models](opencode.md) | Every model OpenCode offers, in the model picker |
 | [Desktop app](desktop.md) | The Electron window: layout, development, bundles, lifecycle |
 | [Memory](memory.md) | What the model learns about you and each project, the silver pill, and how chats read it |

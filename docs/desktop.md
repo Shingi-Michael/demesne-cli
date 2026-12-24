@@ -37,7 +37,7 @@ macOS releases are signed with Demesne's own self-signed certificate so that Scr
 
 On a computer where nothing is connected yet, Home asks one thing: what should answer you. It looks at what the computer already has and offers each with one press:
 
-- **Claude Code**, **Antigravity** and **OpenCode**, when installed, use the plan or models they are signed in to ([Claude and Gemini on your own plans](plan-models.md)).
+- **OpenCode**, when installed, uses the models it is signed in to. Claude Code and Antigravity answer as agents instead ([Claude and Gemini](claude-and-gemini.md)).
 - **Codex** uses your ChatGPT plan after one browser sign-in of Demesne's own. Demesne never reads another application's credentials.
 - **Ollama**, **LM Studio** and **llama.cpp**, when running on this computer, need no key.
 

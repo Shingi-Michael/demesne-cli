@@ -403,16 +403,14 @@ describe("OpenAICompatibleProvider", () => {
     expect(redirectMode).toBe("manual");
   });
 
-  test("Google's catalog keeps the Gemini models you can chat with", async () => {
+  test("Claude and Gemini models are left out of every catalog: they answer only as agents", async () => {
     const provider = new OpenAICompatibleProvider({
-      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      baseUrl: "https://openrouter.ai/api/v1",
       fetch: (async () => Response.json({ object: "list", data: [
-        "models/gemini-4-argon", "models/gemini-3.8-flash", "models/gemini-3.8-flash-tts", "models/gemini-3.8-live",
-        "models/gemini-embedding-001", "models/gemini-3.1-flash-image", "models/imagen-4.0-generate", "models/veo-3.1-generate-preview",
-        "models/gemini-3.5-transcribe", "models/gemini-omni-1.1-flash", "models/gemini-3.1-pro-preview",
-      ].map(id => ({ id, object: "model", owned_by: "google" })) })) as unknown as typeof fetch,
+        "anthropic/claude-sonnet-5", "~anthropic/claude-opus-latest", "google/gemini-4-argon", "google/gemma-4-27b", "openai/gpt-6.2", "claude-opus-5-6", "gemini-3.8-flash", "z-ai/glm-5",
+      ].map(id => ({ id, object: "model" })) })) as unknown as typeof fetch,
     });
-    expect((await provider.listModels()).map(model => model.id)).toEqual(["gemini-4-argon", "gemini-3.8-flash", "gemini-3.1-pro-preview"]);
+    expect((await provider.listModels()).map(model => model.id)).toEqual(["google/gemma-4-27b", "openai/gpt-6.2", "z-ai/glm-5"]);
   });
 
   test("Gemini's whole calls without an index, and their thought signature going back", async () => {
@@ -488,15 +486,6 @@ test("OpenRouter sends medium by default only for known reasoning models", async
   for (const request of [{ model: "think" }, { model: "plain" }, { model: "think", reasoningLevel: "high" }, { model: "think", reasoningLevel: "off" }])
     for await (const _ of provider.stream({ ...request, messages: [] }, new AbortController().signal)) { /* consume */ }
   expect(bodies.map(body => body.reasoning)).toEqual([{ effort: "medium" }, undefined, { effort: "high" }, { effort: "none" }]);
-});
-
-test("Google's models/ ids are listed by their plain chat name", async () => {
-  const provider = new OpenAICompatibleProvider({
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    apiKey: "fixture",
-    fetch: (async () => Response.json({ data: [{ id: "models/gemini-test-flash" }, { id: "gemini-test-flash" }, { id: "models/gemini-test-pro" }] })) as unknown as typeof fetch,
-  });
-  expect((await provider.listModels()).map((model) => model.id)).toEqual(["gemini-test-flash", "gemini-test-pro"]);
 });
 
 test("running usage on several chunks is reported once, as the last total", async () => {

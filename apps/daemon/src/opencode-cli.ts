@@ -1,10 +1,11 @@
 /// OpenCode's models in the picker. OpenCode keeps its own providers and
-/// sign-ins (OpenAI, Anthropic, OpenRouter, its own Zen models, a model
+/// sign-ins (OpenAI, OpenRouter, its own Zen models, a model
 /// server on another computer), so Demesne doesn't copy any of them: it
 /// lists what OpenCode lists and, for a chat on one of those models, runs
 /// `opencode run` headless in the chat's folder, one run per turn, carrying
-/// on the same OpenCode session from turn to turn (as Claude Code's and
-/// Antigravity's models run, agent-cli.ts).
+/// on the same OpenCode session from turn to turn (as agent chats run,
+/// agent-cli.ts). Its Claude and Gemini models are left out: those answer
+/// only as the Claude Code and Antigravity agents.
 ///
 /// OpenCode runs its own tools under your own OpenCode permissions. A
 /// headless run can't ask, so a rule set to "ask" is turned down and the
@@ -12,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import type { ProviderMessage, ProviderStreamEvent } from "@demesne/providers";
+import { isClaudeOrGeminiModel, type ProviderMessage, type ProviderStreamEvent } from "@demesne/providers";
 import { defaultThinkingLevel, type ModelDescriptor } from "@demesne/protocol";
 import type { TurnInference } from "./processor.ts";
 import { agentPrompt, chatsFolder, lines, short, stepLine, tail, toolChatKey, type AgentLine, type AgentProcess } from "./agent-cli.ts";
@@ -52,7 +53,9 @@ export function opencodeModelList(output: string): ModelDescriptor[] {
   if (!Array.isArray(listed)) return [];
   const usable = (listed as ListedModel[]).filter((model) => typeof model.id === "string" && typeof model.providerID === "string"
     && model.enabled !== false && (model.status === undefined || model.status === "active" || model.status === "beta") && model.capabilities?.tools !== false
-    && opencodeOf(`${OPENCODE_PREFIX}${model.providerID}/${model.id}`));
+    && opencodeOf(`${OPENCODE_PREFIX}${model.providerID}/${model.id}`)
+    // Claude and Gemini answer only as agents, through their own tools.
+    && !isClaudeOrGeminiModel(`${model.providerID}/${model.id}`));
   const named = new Map<string, number>();
   for (const model of usable) { const name = String(model.name || model.id); named.set(name, (named.get(name) ?? 0) + 1); }
   return usable.map((model) => {

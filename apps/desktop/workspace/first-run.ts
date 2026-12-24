@@ -19,8 +19,6 @@ export interface FirstRunFound {
 
 /// The tools that bring their own models, and whose plan each one uses.
 const TOOLS: readonly { name: string; line: string; prefer: RegExp }[] = [
-  { name: "Claude Code", line: "Uses your Claude plan, no key needed", prefer: /opus/i },
-  { name: "Antigravity", line: "Uses your Google plan, no key needed", prefer: /pro/i },
   { name: "OpenCode", line: "Uses the models it has, no key needed", prefer: /./ },
 ];
 export function foundTools(models: readonly ModelDescriptor[]): FirstRunFound["tools"] {
@@ -50,7 +48,7 @@ export interface FirstRunView {
   found: FirstRunFound | null;
   /// The provider whose browser sign-in is open.
   signingIn: string | null;
-  /// The row being connected ("tool:Claude Code", "server:ollama").
+  /// The row being connected ("tool:OpenCode", "server:ollama").
   busy: string;
   /// Why the last try didn't work.
   error: string;
@@ -75,7 +73,7 @@ export function firstRunHtml(view: FirstRunView): string {
     group(here.length ? "Or connect" : "Connect one to start", [
       ...(found?.codex ? [] : [signIn("new:codex", "globe", "ChatGPT", "Uses your ChatGPT plan · signs in with your browser", true)]),
       signIn("new:openrouter", "globe", "OpenRouter", "One account for many labs' models · signs in with your browser", true),
-      row({ icon: "key", title: "An API key or your own server", line: "Anthropic, Google, OpenAI, or any server by its address", action: "first-run-key", args: {}, label: "Add", quiet: true, off: waiting }),
+      row({ icon: "key", title: "An API key or your own server", line: "OpenAI, or any server by its address", action: "first-run-key", args: {}, label: "Add", quiet: true, off: waiting }),
     ]) +
     (view.error ? `<p class="fr-error" role="alert">${h(view.error)}</p>` : "");
 }

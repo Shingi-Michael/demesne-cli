@@ -50,7 +50,6 @@ import {
   titleFromRequest,
 } from "./session-title.ts";
 import { ProviderAccounts, type ProviderEntry } from "./providers.ts";
-import { GoogleAIConnection } from "./google-ai.ts";
 import { BreakageWatch } from "./breakage.ts";
 import { askAbout, FoundryMail, type MailPicture } from "./foundry-mail.ts";
 import { ThreadWatch } from "./thread-watch.ts";
@@ -65,6 +64,7 @@ import { glanceOf } from "./glance.ts";
 import { projectFace } from "./project-face.ts";
 import { backState } from "./back-later.ts";
 import { SETTINGS_KEYS, type SettingsInfo } from "./settings-page.ts";
+import { retiredModel } from "../../../packages/providers/src/index.ts";
 
 export interface WorkspaceHostOptions {
   workspace?: string;
@@ -73,7 +73,6 @@ export interface WorkspaceHostOptions {
   settings?: CliSettings;
   client?: DemesneClient;
   providerAccounts?: Pick<ProviderAccounts, "signingIn" | "list" | "signIn" | "signOut" | "cancel">;
-  googleAI?: Pick<GoogleAIConnection, "discover" | "test" | "save" | "cancel">;
   /// Opens on Home: an empty chat, with no project ("plain") or in this
   /// one, using again one left empty, rather than the last chat.
   home?: "plain" | "project";
@@ -197,9 +196,7 @@ export class WorkspaceHost {
   /// signed in while its browser flow is open.
   providers: { items: ProviderEntry[]; signingIn: string | null; message: string | null; loading: boolean } = { items: [], signingIn: null, message: null, loading: false };
   private providerAccounts: NonNullable<WorkspaceHostOptions["providerAccounts"]> | null = null;
-  private googleConnection: NonNullable<WorkspaceHostOptions["googleAI"]> | null = null;
   private keyOperation?: { id: string; controller: AbortController };
-  private googleOperation: string | null = null;
   private providerSignInGeneration = 0;
   /// Settings › Clean up sessions: what's worth deleting, what you ticked,
   /// and whether Delete was pressed once (it asks twice).
@@ -563,7 +560,7 @@ export class WorkspaceHost {
   }
   /// The model shown when nothing in this chat says otherwise: the daemon's
   /// own, or none while nothing is connected (Home then shows the first run).
-  /// A tool's model (Claude Code…) belongs to its chats, not to the daemon, so
+  /// A tool's model (OpenCode's) belongs to its chats, not to the daemon, so
   /// with no provider the last one you used carries on.
   private daemonModel(health: { model: string; provider: string; reasoning?: string }, contextWindow?: number) {
     this.reasoning = health.reasoning;
@@ -573,7 +570,7 @@ export class WorkspaceHost {
       return;
     }
     this.activatedModel = null;
-    const last = this.sessions.filter((session) => session.preferredModel && session.preferredModel !== NOTHING_CONNECTED && !session.preferredModel.startsWith("agent:"))
+    const last = this.sessions.filter((session) => session.preferredModel && session.preferredModel !== NOTHING_CONNECTED && !session.preferredModel.startsWith("agent:") && !retiredModel(session.preferredModel))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     this.model = { id: last?.preferredModel ?? "", provider: "" };
     this.reasoning = last?.preferredReasoning ?? undefined;
@@ -839,7 +836,8 @@ export class WorkspaceHost {
       // keeps the model already running, and the daemon isn't asked to switch.
       let restoredModel: Promise<void> = Promise.resolve();
       if (!state.session.preferredModel?.startsWith("agent:")) {
-        const modelId = state.session.preferredModel || this.model.id;
+        // A chat left on a Claude or Gemini model goes on with the model running.
+        const modelId = (retiredModel(state.session.preferredModel) ? "" : state.session.preferredModel) || this.model.id;
         if (this.model.id !== modelId) this.model = { id: modelId, provider: "" };
         this.reasoning = resolveReasoningLevel(this.model, state.session.preferredReasoning);
         restoredModel = this.changeModel(modelId, state.session.preferredReasoning ?? undefined, selected, true);
@@ -979,8 +977,9 @@ export class WorkspaceHost {
         // otherwise keep the visible model, not an older daemon activation.
         const inherited = this.explicitModelChoice && this.explicitModelChoice.revision > choiceRevision
           ? this.explicitModelChoice.id : id;
-        id = saved.preferredModel || inherited;
-        reasoning = saved.preferredReasoning ?? undefined;
+        const retired = retiredModel(saved.preferredModel);
+        id = (retired ? "" : saved.preferredModel) || inherited;
+        reasoning = retired ? undefined : saved.preferredReasoning ?? undefined;
         selected.session.preferredModel = saved.preferredModel;
         selected.session.preferredReasoning = saved.preferredReasoning;
       }
@@ -1422,7 +1421,6 @@ export class WorkspaceHost {
   private async signOutProvider(key: string) {
     this.keyOperation?.controller.abort();
     ++this.providerSignInGeneration;
-    this.googleConnection?.cancel();
     this.providerAccounts?.cancel();
     const { label, revoked, warning } = await this.accounts().signOut(key);
     const message = `Signed out of ${label}.${revoked === false ? " Remove Demesne in ChatGPT settings to confirm remote revocation." : ""}${warning ? ` ${warning}` : ""}`;
@@ -1434,7 +1432,6 @@ export class WorkspaceHost {
     }
   }
   private async signInProvider(key: string) {
-    this.googleConnection?.cancel();
     const generation = ++this.providerSignInGeneration;
     this.providers = { ...this.providers, signingIn: key, loading: false, message: "Finish signing in in your browser." };
     this.publish();
@@ -1447,36 +1444,6 @@ export class WorkspaceHost {
       if (generation !== this.providerSignInGeneration || this.disposed) return;
       this.providers = { ...this.providers, signingIn: null, message: error instanceof Error ? error.message : String(error) };
       this.publish();
-    }
-  }
-  private googleAI() {
-    return this.googleConnection ??= this.options.googleAI ?? new GoogleAIConnection({ configPath: this.settings.configPath });
-  }
-  private async googleAIRequest(method: string, args: Record<string, unknown>) {
-    const operation = string(args.operationId, "Google operation", 100);
-    this.googleConnection?.cancel();
-    this.googleOperation = operation;
-    try {
-      if (method === "google-ai-save") return await this.saveGoogleAI(args);
-      if (method === "google-ai-test") return await this.googleAI().test(args.apiKey, args.model);
-      return await this.googleAI().discover(args.apiKey);
-    } finally { if (this.googleOperation === operation) this.googleOperation = null; }
-  }
-  private async saveGoogleAI(args: Record<string, unknown>) {
-    if (args.remember !== true) throw new Error("Saving requires your explicit permission to store this key locally.");
-    const generation = ++this.providerSignInGeneration;
-    this.providerAccounts?.cancel();
-    const saved = await this.googleAI().save(args.apiKey, args.model, args.remember, args.key);
-    if (this.disposed || generation !== this.providerSignInGeneration) return { message: "Google settings saved. Refresh Providers to check the connection." };
-    try {
-      await this.applyProviderChange(`Connected ${saved.label}. Every Gemini model your key can use is in the model picker, starting with ${saved.model}.${saved.warning ? ` ${saved.warning}` : ""}`, generation);
-      return { message: `Connected. Every Gemini model your key can use is in the model picker.${saved.warning ? ` ${saved.warning}` : ""}` };
-    } catch {
-      // A successful disk write is not a failed credential test. Never forward
-      // reload errors that could include configuration secrets.
-      const message = "Google key saved locally, but the daemon could not reload it. Check the daemon, then reconnect; no restart was requested." + (saved.warning ? ` ${saved.warning}` : "");
-      if (!this.disposed && generation === this.providerSignInGeneration) await this.refreshProviders(message);
-      return { message };
     }
   }
   async refreshProcesses() {
@@ -1586,7 +1553,7 @@ export class WorkspaceHost {
       // Words from Foundry's page to the chat that made a mockup, open or not.
       "foundry-send",
       "foundry-sent",
-      "google-ai-cancel", "anthropic-cancel", "compatible-cancel",
+      "compatible-cancel",
       // The sidebar's right-click menu acts on any chat or project.
       "delete-chat",
       "reveal-project",
@@ -1634,15 +1601,15 @@ export class WorkspaceHost {
     }
     if (method.startsWith("breakage-")) return this.breakage.handle(method, args);
     if (method.startsWith("thread-") || method.startsWith("threads-")) return this.threads.handle(method, args);
-    if (method === "anthropic-cancel" || method === "compatible-cancel") {
+    if (method === "compatible-cancel") {
       if (this.keyOperation?.id === args.operationId) this.keyOperation?.controller.abort();
       return;
     }
-    if (["anthropic-check", "anthropic-save", "compatible-check", "compatible-save"].includes(method)) {
+    if (["compatible-check", "compatible-save"].includes(method)) {
       this.keyOperation?.controller.abort();
       const op = this.keyOperation = { id: string(args.operationId, "Provider key operation", 100), controller: new AbortController() };
       try {
-        const handler = method.startsWith("compatible-") ? (await import("./compatible-settings.ts")).compatibleSettings : (await import("./anthropic-settings.ts")).anthropicSettings;
+        const handler = (await import("./compatible-settings.ts")).compatibleSettings;
         op.controller.signal.throwIfAborted();
         const result = await handler(this.settings.configPath, args, method.endsWith("-save"), AbortSignal.any([op.controller.signal, AbortSignal.timeout(30000)]));
         if (result.message) {
@@ -1651,18 +1618,6 @@ export class WorkspaceHost {
         }
         return result;
       } finally { if (this.keyOperation === op) this.keyOperation = undefined; }
-    }
-    if (["google-ai-check", "google-ai-test", "google-ai-save"].includes(method)) return this.googleAIRequest(method, args);
-    if (method === "google-ai-cancel") {
-      if (typeof args.operationId === "string" && args.operationId === this.googleOperation) { this.googleConnection?.cancel(); this.googleOperation = null; }
-      return;
-    }
-    if (method === "google-ai-disconnect") {
-      const key = string(args.key, "provider", 200);
-      if (!(await this.accounts().list(this.model.provider)).some(item => item.key === key && item.kind === "google")) throw new Error("Choose a Google AI Studio connection.");
-      try { await this.signOutProvider(key); }
-      catch { throw new Error("Could not finish disconnecting Google. Refresh Providers to check whether the saved key was removed; the daemon may need to reconnect."); }
-      return;
     }
     if (method === "providers-refresh") return this.refreshProviders();
     if (method === "provider-signin") return this.signInProvider(string(args.key, "provider", 200));
@@ -2555,7 +2510,6 @@ export class WorkspaceHost {
     if (this.themeRefreshTimer) clearInterval(this.themeRefreshTimer);
     this.providerSignInGeneration++;
     this.providerAccounts?.cancel();
-    this.googleConnection?.cancel();
     this.keyOperation?.controller.abort();
     if (this.panelWatchTimer) clearInterval(this.panelWatchTimer);
     this.breakage.stop();

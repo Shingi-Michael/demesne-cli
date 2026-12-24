@@ -31,6 +31,10 @@ Two things don't look further back: `install.sh` without `--version` uses the la
 
 CI (`ci.yml`) runs on pull requests only, on GitHub's machines. It no longer runs again on the push to `main`. The same checks on macOS (`ci-macos.yml`) run once a week and when started by hand from the Actions tab, since a Mac minute bills as ten.
 
+## Old releases
+
+Each release removes the older ones once it is published, so the Releases page keeps the newest five (the repository variable `KEEP_RELEASES` changes the number). Their git tags stay, because the next version number is the newest tag plus one and local builds name themselves from tags. Nothing reads an old release: the app updates from the latest one, and a rollback uses the copy kept on the computer. `install.sh --version` can only install a version whose release is still there.
+
 ## Setting up the runner on the Mac
 
 Once, with the `gh` login that can administer the repo:

@@ -84,7 +84,7 @@ try {
 
   // The model hands it over: the line asks, and your keys reach the page.
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
-  assert.match(await split.locator(".bs-doing").innerText(), /Sign in to the Slow Pour admin, then go back to the chat/);
+  assert.match(await split.locator(".bs-ask").innerText(), /Sign in to the Slow Pour admin, then go back to the chat/);
   assert.match(await win.locator("#conversation").innerText(), /waiting for you/);
   await win.waitForTimeout(500);
   await win.screenshot({ path: join(output, "yours.png") });
@@ -116,7 +116,7 @@ try {
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("done"));
   assert.equal(await win.locator("#browser-split.yours").count(), 0, "the model's click leaves the page the model's");
   assert.equal(await split.locator(".bs-foot").isVisible(), false, "no line under the page once the model is done");
-  assert.equal(await split.locator(".bs-doing").isVisible(), false, "no words in the bar once the model is done");
+  assert.equal(await split.locator(".bs-doing, .bs-ask").filter({ visible: true }).count(), 0, "no words in the bar once the model is done");
   await win.mouse.move(400, 700);
   await win.waitForTimeout(400);
   await win.screenshot({ path: join(output, "done.png") });
@@ -126,7 +126,7 @@ try {
   await win.mouse.move(pic.x + 200, pic.y + 200);
   await win.mouse.wheel(0, 200);
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
-  assert.equal(await split.locator(".bs-doing").isVisible(), false, "the turn is over, so nobody waits: no words in the bar");
+  assert.equal(await split.locator(".bs-doing, .bs-ask").filter({ visible: true }).count(), 0, "the turn is over, so nobody waits: no words in the bar");
   assert.equal(await split.locator(".bs-url").getAttribute("readonly"), null, "the address is yours to type");
   await split.locator(".bs-url").fill("localhost:" + site.port + "/cart");
   await split.locator(".bs-url").press("Enter");

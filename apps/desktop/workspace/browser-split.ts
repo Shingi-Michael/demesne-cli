@@ -65,7 +65,14 @@ export function keyInputs(event: KeyLike): KeyInput[] {
 export const SPLIT_MIN = 360, CHAT_MIN = 380;
 export const splitWidth = (wanted: number, total: number) => Math.round(Math.max(SPLIT_MIN, Math.min(Math.max(SPLIT_MIN, total - CHAT_MIN), wanted)));
 
-/// What the model is doing, as a few words at the end of the address (pass 256). Nothing once it is done:
+/// The step the model is on, as it happens: the chat's step rows say "Clicked", the bar says "Clicking".
+const NOW: Record<string, string> = { open: "Opening", read: "Reading the page", text: "Reading the page", click: "Clicking", type: "Typing", choose: "Choosing", key: "Pressing", scroll: "Scrolling", hover: "Pointing at", back: "Going back", forward: "Going forward",
+  reload: "Reloading", wait: "Waiting", picture: "Looking at the page", tabs: "Looking at its tabs", switch: "Switching tabs", close_tab: "Closing a tab", upload: "Uploading", extract: "Reading the table", save: "Saving the page", requests: "Reading what the page asked for",
+  response: "Reading an answer the page got", inspect: "Looking at how it is styled", state: "Reading the app's state" };
+export const browserNow = (action: unknown) => NOW[String(action)] ?? "Working on the page";
+
+/// What the bar says. "now" and "mine" are a few words at the end of the address (pass 256); "ask", something for
+/// you to do, has a line of its own under the bar, where all of it fits (pass 300). Nothing once the model is done:
 /// the bar is then just a browser bar. `took` is true while you hold a page a running turn may still want.
 export function splitDoing(ask: { reason: string } | null, working: string | null, took = false): { tone: "ask" | "mine" | "now"; words: string } | null {
   if (ask) return { tone: "ask", words: `${ask.reason}, then go back to the chat` };
@@ -76,6 +83,20 @@ export function splitDoing(ask: { reason: string } | null, working: string | nul
 
 /// An address as the bar shows it: without http(s)://, and nothing for a page not open yet.
 export const shownAddress = (url: string | undefined) => (url ?? "").replace(/^https?:\/\//i, "").replace(/^about:blank$/, "");
+
+/// The shown address in its parts, so the bar can keep the site bright and the rest grey: which site you are on
+/// is the part worth reading. A name before an "@" is not the site, so it stays grey.
+/// Read more: https://chromium.googlesource.com/chromium/src/+/main/docs/security/url_display_guidelines/url_display_guidelines.md
+export function addressParts(shown: string): { before: string; site: string; rest: string } {
+  const [, before = "", site = "", rest = ""] = /^((?:[^/?#]*@)?)([^/?#]*)(.*)$/s.exec(shown) ?? [];
+  return { before, site, rest };
+}
+
+/// The letter on a tab whose site has no icon of its own: the first of its site's name, without "www.".
+export function tabLetter(tab: SplitTab): string {
+  const host = (() => { try { return new URL(tab.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
+  return (/[\p{L}\p{N}]/u.exec(localPage(tab.url) ? tab.title || host : host || tab.title)?.[0] ?? "").toUpperCase();
+}
 
 /// The page's address can open in your own browser only when it is a web address.
 export const openableOutside = (url: string | undefined) => /^https?:\/\//i.test(url ?? "");
@@ -88,8 +109,8 @@ export function ringSpot(pointer: { x: number; y: number; ago: number } | undefi
   return { left: share(pointer.x, page.width), top: share(pointer.y, page.height) };
 }
 
-export interface SplitTab { n: number; url: string; title: string; active?: boolean }
-/// A tab's short name for its chip: its title, else its site.
+export interface SplitTab { n: number; url: string; title: string; active?: boolean; /** The site's own icon, small, as a data: URL. */ icon?: string }
+/// A tab's short name: its title, else its site.
 export function tabName(tab: SplitTab): string {
   const title = tab.title.trim();
   if (title) return title.length > 28 ? `${title.slice(0, 27)}…` : title;

@@ -28,6 +28,9 @@ const site = Bun.serve({ port: 0, idleTimeout: 0, hostname: "127.0.0.1", fetch(r
   if (url.pathname === "/heavy") return page("Heavy", `<h1>Heavy</h1><img src="/pixel">`);
   if (url.pathname === "/report.csv") return new Response("order,total\n1042,96\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="report.csv"' } });
   if (url.pathname === "/cart") return page("Cart", `<h1 style="font:600 30px system-ui">Cart</h1><p>One yearly plan, £96.</p><p><a id="google" href="https://accounts.google.com/o/oauth2/v2/auth?client_id=check" style="display:inline-block;padding:10px 0">Sign in with Google</a></p>`);
+  // The site's icon, where browsers look for one when the page names none; it is behind a redirect, as many are.
+  if (url.pathname === "/favicon.ico") return Response.redirect("/icon.svg");
+  if (url.pathname === "/icon.svg") return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#b4552d"/></svg>', { headers: { "Content-Type": "image/svg+xml" } });
   return new Response("not here", { status: 404 });
 } });
 const base = `http://localhost:${site.port}`;
@@ -134,7 +137,7 @@ try {
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
   assert.equal(await split.locator(".bs-foot").isVisible(), false, "no line under the page, and no button to take it or give it back");
   // (The page can say it is yours a moment before the step that asks arrives.)
-  await until("the bar says what you are asked to do", () => split.locator(".bs-doing").innerText(), (words) => /Sign in to the Slow Pour admin, then go back to the chat/.test(words));
+  await until("the bar says what you are asked to do", () => split.locator(".bs-ask").innerText(), (words) => /Sign in to the Slow Pour admin, then go back to the chat/.test(words));
   await act("/admin", click(56 + 150, 150), "ada@slowpour.test");
   await act("/admin", click(56 + 60, 232));
   await until("your click signed in", () => real("/admin"), (page) => /Signed in as ada@slowpour.test \(1\)/.test(page?.said ?? ""));
@@ -160,7 +163,7 @@ try {
   assert.equal(await win.locator("#browser-split.yours").count(), 0, "the model's click does not hand the page to you");
   // Done: no line under the page, no words in the bar; the bar's buttons are all there.
   assert.equal(await split.locator(".bs-foot").isVisible(), false, "no line under the page once the model is done");
-  assert.equal(await split.locator(".bs-doing").isVisible(), false, "no words in the bar once the model is done");
+  assert.equal(await split.locator(".bs-doing, .bs-ask").filter({ visible: true }).count(), 0, "no words in the bar once the model is done");
   for (const label of ["Back", "Forward", "Reload", "New tab", "Open in your browser", "Close the browser"]) assert.equal(await split.getByRole("button", { name: label, exact: true }).count(), 1, `the bar has ${label}`);
   console.log("PASS: the model's clicks reach the page and leave it the model's.");
 
@@ -168,7 +171,7 @@ try {
   // Up, at the top: it does not move the page, but it is still you using it.
   await act("/admin", [{ type: "mouseWheel", x: 200, y: 300, deltaX: 0, deltaY: 200 }]);
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"), undefined, { timeout: 5000 });
-  assert.equal(await split.locator(".bs-doing").isVisible(), false, "the turn is over, so nobody waits: no words in the bar");
+  assert.equal(await split.locator(".bs-doing, .bs-ask").filter({ visible: true }).count(), 0, "the turn is over, so nobody waits: no words in the bar");
   await act("/admin", click(56 + 60, 232));
   await until("your click counts once you took the page", () => real("/admin"), (page) => /\(3\)/.test(page?.said ?? ""));
   await split.locator(".bs-url").fill("localhost:" + site.port + "/cart");
@@ -191,16 +194,21 @@ try {
   await split.locator(".bs-url").fill("localhost:" + site.port + "/admin");
   await split.locator(".bs-url").press("Enter");
   await until("the address opened in a new tab", () => real("/admin"), (page) => Boolean(page?.shown));
-  await until("two tabs show as chips", () => split.locator(".bs-tab").count(), (n) => n === 2);
+  await until("the row on top shows both tabs", () => split.locator(".bs-tab").count(), (n) => n === 2);
+  await until("each with its site's own icon", () => split.locator("img.bs-fav").evaluateAll((all) => all.filter((img) => (img as HTMLImageElement).naturalWidth > 0).length), (n) => n === 2);
+  assert.equal(await split.locator(".bs-shown b").innerText(), `localhost:${site.port}`, "the site stands out in the address");
   assert.equal(await split.locator(".bs-home").isVisible(), false, "the home screen goes once you go somewhere");
   await split.locator(".bs-tab", { hasText: "Cart" }).click();
-  await until("a chip switches back to the cart", () => real("/cart"), (page) => Boolean(page?.shown));
+  await until("a tab switches back to the cart", () => real("/cart"), (page) => Boolean(page?.shown));
   // Each tab closes with its own ×.
-  await split.locator(".bs-chip:not(.on)").hover();
+  await split.locator(".bs-chip.on", { hasText: "Cart" }).waitFor();
   await win.screenshot({ path: join(output, "tabs.png"), clip: { x: 760, y: 40, width: 480, height: 100 } });
+  // Its × shows under the pointer. (After the picture: taking one lets go of the pointer.)
+  await split.locator(".bs-chip:not(.on)").hover();
   await split.locator(".bs-chip:not(.on) .bs-tab-x").click();
   await until("the tab's × closed it", () => real("/admin"), (page) => page === null);
-  await until("one tab left, so no chips", () => split.locator(".bs-tab").count(), (n) => n === 0);
+  await until("one tab left, still in its row", () => split.locator(".bs-tab").count(), (n) => n === 1);
+  assert.equal(await split.locator(".bs-tab-x").count(), 0, "the last tab closes with the browser's own ×");
   await until("the cart is still on show", () => real("/cart"), (page) => Boolean(page?.shown));
   await win.locator("#conversation").click({ position: { x: 20, y: 20 } });
   await win.waitForFunction(() => !document.querySelector("#browser-split")?.classList.contains("yours"));

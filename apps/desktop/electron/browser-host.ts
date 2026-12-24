@@ -23,7 +23,7 @@
 /// For the model's own work on this computer's pages it can read what the
 /// server answered and how a control is styled, upload a project file and
 /// download into the project.
-import { app, BrowserWindow, nativeTheme, session as sessions, shell, View, WebContentsView, type Cookie, type Session, type WebContents } from "electron";
+import { app, BrowserWindow, nativeImage, nativeTheme, net, session as sessions, shell, View, WebContentsView, type Cookie, type Session, type WebContents } from "electron";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -33,6 +33,7 @@ import { APP_STATE_RUNTIME } from "./app-state.ts";
 import { BROWSER_RUNTIME, OUTLINE_MAX_LINES, PAGE_TEXT_CHARS } from "./browser-runtime.ts";
 import { wentTo } from "./foundry-look.ts";
 import { changed, TRY_RUNTIME, TRY_WIDTHS, type Fingerprint } from "./foundry-try.ts";
+import { iconData, iconOrder, ICON_FETCH_MAX } from "./site-icon.ts";
 import { POINT_CANCEL, POINT_SCRIPT } from "./point.ts";
 import { nextZoom, browserKey, outsideSignin } from "./policy.ts";
 
@@ -105,7 +106,9 @@ interface Tab { win: Pane; chat: Chat; n: number; width: "desktop" | "phone"; si
   /// It had its time to finish: the next step does not wait for the same slow picture again.
   waited?: boolean;
   /// The page that could not be opened, and why (Chromium's name for it): the split says so instead of a blank page.
-  failure?: { url: string; code: string } }
+  failure?: { url: string; code: string };
+  /// The site's own icon, small, as a data: URL, and whose it is.
+  icon?: string; iconSite?: string }
 /// A chat's browser: its tabs, which one is active, and whether the person has it.
 interface Chat { /** How sharp its tabs draw: device pixels per page pixel (2 on a Retina screen). Fixed when a tab is made. */ sharp: number; id: string; tabs: Map<number, Tab>; active: number; next: number; held: boolean; queue: Promise<unknown>; used: number; profile: unknown; downloads: string | null; anySite?: boolean }
 /// A request this computer's page made, for the model to read the answer of.
@@ -157,6 +160,8 @@ const sharpness = (dpr: unknown) => {
   if (!Number.isFinite(told) || told <= 0) return Number(process.env.DEMESNE_BROWSER_SHARP) >= 1 ? Math.min(2, Number(process.env.DEMESNE_BROWSER_SHARP)) : process.platform === "darwin" ? 2 : 1;
   return told >= 1.75 ? 2 : told >= 1.25 ? 1.5 : 1;
 };
+/// Whose icon a page shows: its host and port, so two servers on this computer are two sites.
+const iconSite = (url: string) => { try { return new URL(url).host; } catch { return ""; } };
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /// How many tabs a chat may have, requests kept per tab, and how big a download may be.
 const MAX_TABS = 6, MAX_SEEN = 40, MAX_DOWNLOAD = 50 * 1024 * 1024;
@@ -220,6 +225,55 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
   const activeTab = (chat: Chat | undefined) => chat ? chat.tabs.get(chat.active) : undefined;
   const tabList = (chat: Chat) => [...chat.tabs.values()].map((tab) => ({ n: tab.n, url: tab.win.isDestroyed() ? "" : tab.failure?.url ?? (tab.win.webContents.getURL() || tab.pending || ""), title: tab.win.isDestroyed() ? "" : tab.win.webContents.getTitle(), ...(tab.n === chat.active ? { active: true } : {}) }));
 
+  /// The tabs as the split shows them: the same list, each with its site's icon (the model never gets those).
+  const shownTabs = (chat: Chat) => tabList(chat).map((one) => { const icon = chat.tabs.get(one.n)?.icon; return icon ? { ...one, icon } : one; });
+  /// Icons already fetched, so going back to a site shows its icon at once. The oldest go first.
+  const icons = new Map<string, string>();
+  const small = (picture: Uint8Array) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(picture)), { width, height } = image.getSize();
+    if (image.isEmpty()) return null;
+    return (width > 32 || height > 32 ? image.resize(width >= height ? { width: 32, quality: "best" } : { height: 32, quality: "best" }) : image).toPNG();
+  };
+  /// Fetches one icon in the tab's session, with none of its cookies. The page chose the address, so the page's
+  /// own limits hold, redirects included: a site on the internet can't point it at this computer or its network.
+  const fetchIcon = (tab: Tab, url: string) => new Promise<Uint8Array | null>((resolve) => {
+    const open = (to: string) => { try { const at = new URL(to); return /^https?:$/.test(at.protocol) && (tab.local || !privateHost(at.hostname)); } catch { return false; } };
+    if (!open(url)) return resolve(null);
+    const request = net.request({ url, session: tab.win.webContents.session, credentials: "omit", redirect: "manual" });
+    const stop = () => { clearTimeout(timer); resolve(null); request.abort(); };
+    const timer = setTimeout(stop, 10_000);
+    let hops = 0;
+    request.on("redirect", (_status, _method, to) => { if (++hops > 5 || !open(to)) stop(); else request.followRedirect(); });
+    request.on("response", (response) => {
+      if (response.statusCode !== 200) return stop();
+      const parts: Buffer[] = []; let long = 0;
+      response.on("data", (part) => { long += part.length; if (long > ICON_FETCH_MAX) stop(); else parts.push(part); });
+      response.on("end", () => { clearTimeout(timer); resolve(Buffer.concat(parts)); });
+      response.on("error", stop);
+    });
+    request.on("error", () => { clearTimeout(timer); resolve(null); });
+    request.end();
+  });
+  /// The page said which icons it has: the first that comes out as a picture goes on its tab.
+  const showIcon = async (tab: Tab, urls: readonly string[]) => {
+    const page = tab.win.webContents.getURL(), site = iconSite(page);
+    for (const url of iconOrder(urls)) {
+      let icon = icons.get(url);
+      if (!icon) {
+        const inline = /^data:/i.test(url) ? url : null;
+        if (inline && inline.length > ICON_FETCH_MAX) continue;
+        const bytes = inline ? await fetch(inline).then(async (got) => new Uint8Array(await got.arrayBuffer()), () => null) : await fetchIcon(tab, url);
+        icon = (bytes && iconData(bytes, small)) ?? undefined;
+        if (!icon) continue;
+        if (!inline) { icons.set(url, icon); if (icons.size > 200) icons.delete(icons.keys().next().value!); }
+      }
+      // It went to another site meanwhile: that one's icon is on its way.
+      if (tab.win.isDestroyed() || iconSite(tab.win.webContents.getURL()) !== site) return;
+      if (tab.icon !== icon) { tab.icon = icon; tab.iconSite = site; frameSoon(activeTab(tab.chat)); }
+      return;
+    }
+  };
+
   const isWatched = (tab: Tab) => !tab.win.isDestroyed() && (watched.get(tab.chat.id) ?? 0) >= Date.now() && tab.chat.active === tab.n;
   /// A picture of a watched tab, sent as an event the daemon keeps for the desktop. `ratio` is its height over its width.
   const sendFrame = (tab: Tab, jpeg: string, ratio: number) => {
@@ -229,7 +283,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     tab.last = { jpeg, ratio };
     const contents = tab.win.webContents;
     write({ event: "frame", chat: tab.chat.id, at: Date.now(), jpeg, ...(inApp ? { live: true } : {}), width: view.width, height: Math.round(view.width * ratio),
-      url: tab.pending && contents.isLoading() ? tab.pending : contents.getURL(), title: tab.pending && contents.isLoading() ? "" : contents.getTitle(), handover: tab.chat.held, tabs: tabList(tab.chat),
+      url: tab.pending && contents.isLoading() ? tab.pending : contents.getURL(), title: tab.pending && contents.isLoading() ? "" : contents.getTitle(), handover: tab.chat.held, tabs: shownTabs(tab.chat),
       ...(tab.failure ? { failed: tab.failure } : {}),
       ...(tab.pointer ? { pointer: { x: tab.pointer.x, y: tab.pointer.y, ago: Date.now() - tab.pointer.at } } : {}),
       back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), ...(contents.isLoading() ? { loading: true } : {}),
@@ -640,8 +694,11 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       frameSoon(tab);
     });
     contents.on("did-stop-loading", () => { tab.pending = undefined; });
+    contents.on("page-favicon-updated", (_event, urls) => { void showIcon(tab, urls).catch(() => {}); });
     contents.on("did-navigate", (_event, url) => {
       tab.pending = undefined;
+      // Another page of the same site keeps the icon; another site's never shows under it.
+      if (tab.iconSite !== iconSite(url)) tab.icon = tab.iconSite = undefined;
       tab.stopped = 0;
       tab.local = localAddress(url);
       watchNetwork(tab);

@@ -18,7 +18,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 - When the daemon stops, one silver pill at the foot of the sidebar says so, with **Start** when it isn't started for you. You can keep writing: a message you send waits above the composer and goes once Demesne is back.
 - The page in the browser has round corners, like the rest of the window.
 - A model server on your own machines can be added without an API key.
-- **The first run is on Home.** With nothing connected yet, Home asks what should answer you and offers what this computer already has, one press each: Claude Code, Antigravity, OpenCode, Codex, and Ollama, LM Studio or llama.cpp when they run here. The setup screens and the `--setup` flag are gone, and the first thing you connect works without restarting the daemon.
+- **The first run is on Home.** With nothing connected yet, Home asks what should answer you and offers what this computer already has, one press each: OpenCode, Codex, and Ollama, LM Studio or llama.cpp when they run here. The setup screens and the `--setup` flag are gone, and the first thing you connect works without restarting the daemon.
 - **All chats** lists chats by day, with one line on what each one waits for, does, or was last asked. Its new search looks through what was said in every chat, not only the titles, and a result opens the chat at that message with the words marked.
 - **Settings › Models and agents** starts with what is ready to answer, one row for each: an agent tool has its model and where it works on the same row. What you could add comes after (browser sign-ins, the agent tools this computer doesn't have and where to get them, and one row for the API keys), then side work. Six groups are now three.
 - Claude Code's models in the picker are up to date: Claude Opus 5.6 and Claude Sonnet 5.6 take the place of 5.5. A chat you started on 5.5 keeps it.
@@ -29,7 +29,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Fixed
 
-- Claude Code, Antigravity and OpenCode models answer in **Just a chat** too, where they used to stop with "works in a project". They work in a folder of Demesne's own (`<data dir>/chats`), never your home folder, and a chat you move to a project carries on there.
+- OpenCode models answer in **Just a chat** too, where they used to stop with "works in a project". They work in a folder of Demesne's own (`<data dir>/chats`), never your home folder, and a chat you move to a project carries on there.
 - Home's sky follows the window: after a resize the ship no longer covers the greeting, and in a window too short for it only the sky shows.
 - The window opens in the look you left: your theme, glass and ink are there from the first frame, also when you switch projects or try again after an error. The starting and error screens had no background until the app was up, so on glass their words sat on the bare wallpaper.
 - When Demesne can't start, the window says why. A mistake in `config.toml` now names the file, the table and the key, where it used to say only "Error invoking remote method 'demesne:request': Error: Desktop backend exited (1)".
@@ -45,6 +45,11 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 - A chat that asks you twice in one turn alerts you twice. Desktop notifications knew a waiting chat by its last-changed time, which an approval or a question doesn't move, so a second request in the same turn (or the first one in a turn begun before the app opened) went unannounced. Each request now alerts once, by its own id; what was already waiting when the app opened still only takes stock.
 - `/healthz` says only `{"status":"ok"}` to a request without the daemon token; the provider, model, version and build go to the app, which sends it. The token is now compared in constant time.
 - Commands the model runs on Linux find bun, cargo, nvm's node, `~/.local/bin` and Linuxbrew (the PATH stays fixed, now with the folders tools install themselves in), and reach the Secret Service, so `gh` and git's libsecret helper use the sign-in your terminal has.
+
+### Removed
+
+- **Claude and Gemini answer only as agents**, through Claude Code and Antigravity. The Anthropic and Google AI Studio API keys, Claude Code's and Antigravity's rows in the model picker, and every Claude or Gemini model a provider lists (OpenRouter, a server of your own, OpenCode) are gone. A chat left on one goes on with the selected model, and a saved key shows under **No longer used** to remove ([docs](docs/claude-and-gemini.md)).
+
 
 ## [0.10.26] - 2026-12-11
 

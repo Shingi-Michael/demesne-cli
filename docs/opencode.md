@@ -1,10 +1,10 @@
 # OpenCode's models
 
-When [OpenCode](https://opencode.ai) is installed on this machine, Demesne's model picker lists every model OpenCode offers under one **OpenCode** row: the providers you've connected in OpenCode (OpenAI, Anthropic, Google, OpenRouter, a model server on another computer) and OpenCode's own Zen models. Nothing is copied into Demesne's config: OpenCode keeps its own providers and sign-ins, and Demesne asks it for the list (`opencode api get /api/model`) when the picker opens, and asks again once the list is five minutes old.
+When [OpenCode](https://opencode.ai) is installed on this machine, Demesne's model picker lists every model OpenCode offers under one **OpenCode** row: the providers you've connected in OpenCode (OpenAI, OpenRouter, a model server on another computer) and OpenCode's own Zen models. Nothing is copied into Demesne's config: OpenCode keeps its own providers and sign-ins, and Demesne asks it for the list (`opencode api get /api/model`) when the picker opens, and asks again once the list is five minutes old.
 
-- Only chat models that can use tools are listed; ones OpenCode has switched off or deprecated are left out.
+- Only chat models that can use tools are listed; ones OpenCode has switched off or deprecated are left out, and so are Claude and Gemini models, which answer only as the Claude Code and Antigravity agents ([claude-and-gemini.md](claude-and-gemini.md)).
 - A model's OpenCode variants (`low`, `high`, …) become the Thinking groove.
-- When two providers offer a model of the same name, each row says whose it is ("Gemini Helium · openrouter").
+- When two providers offer a model of the same name, each row says whose it is ("GLM Helium · openrouter").
 - The row has hundreds of models when OpenRouter is connected, so it opens onto its search. Search by name, provider or id.
 
 ## How a turn runs

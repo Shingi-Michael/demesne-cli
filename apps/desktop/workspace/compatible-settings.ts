@@ -1,8 +1,8 @@
 import { assertProviderUrl, loadConfig, updateUserConfig, type ProviderConfig } from "@demesne/config";
-import { isAnthropicEndpoint, isOwnMachine, OpenAICompatibleProvider } from "../../../packages/providers/src/index.ts";
+import { isDirectClaudeOrGemini, isOwnMachine, OpenAICompatibleProvider } from "../../../packages/providers/src/index.ts";
 import { OPENROUTER_URL } from "@demesne/setup/openrouter-auth.ts";
 import { probeTargets, targetForUrl, type ProbeResult } from "@demesne/setup/provider-probe.ts";
-import { GOOGLE_AI_URL, scrubProviderBackup } from "./google-ai.ts";
+import { scrubProviderBackup } from "./config-backup.ts";
 
 /** The URL shown to the person is the only destination allowed to receive this key. */
 export function compatibleEndpoint(value: unknown): string {
@@ -11,7 +11,9 @@ export function compatibleEndpoint(value: unknown): string {
   const url = new URL(value.trim());
   if (url.search || url.hash || /[?#]/.test(value)) throw new Error("Remove the query and fragment from the base URL. Enter the key in the password field.");
   const base = url.href.replace(/\/+$/, "");
-  if (isAnthropicEndpoint(base) || base === GOOGLE_AI_URL || base === OPENROUTER_URL) throw new Error("Use this provider’s own row instead.");
+  // Claude and Gemini answer only as the Claude Code and Antigravity agents.
+  if (isDirectClaudeOrGemini(base)) throw new Error("Claude and Gemini answer as the Claude Code and Antigravity agents, not by API key.");
+  if (base === OPENROUTER_URL) throw new Error("Use this provider’s own row instead.");
   return base;
 }
 

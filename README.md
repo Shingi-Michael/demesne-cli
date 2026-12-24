@@ -86,10 +86,10 @@ What you tell it once stays, in two halves: about you, and about this project. I
 | You have | Demesne uses |
 | --- | --- |
 | A ChatGPT plan | [Codex's models](docs/authentication.md), signed in from Settings |
-| A Claude or Google plan | [Claude Code's and Antigravity's models](docs/plan-models.md), through the tools you already have installed |
+| A Claude or Google plan | [Claude Code and Antigravity as agents](docs/claude-and-gemini.md), through the tools you already have installed |
 | OpenCode | [Every model it offers](docs/opencode.md) |
 | An OpenRouter account | Its whole catalog, with one sign-in |
-| An API key | [Anthropic](docs/anthropic.md), [Google](docs/gemini.md), OpenAI, or [any OpenAI-compatible address](docs/configuration.md) |
+| An API key | OpenAI, or [any OpenAI-compatible address](docs/configuration.md) |
 | Your own hardware | A local server such as Ollama, LM Studio, llama.cpp or vLLM |
 
 Change model in the middle of a chat, and give the side work to a different one.

@@ -1,7 +1,7 @@
 import { editableEndpoint } from "./compatible-settings.ts";
 import { ChatGPTAuth } from "@demesne/chatgpt-auth";
-import { isAnthropicEndpoint } from "../../../packages/providers/src/index.ts";
-import { scrubProviderBackup, GOOGLE_AI_LABEL, isGoogleAI, scrubGoogleBackup } from "./google-ai.ts";
+import { isDirectClaudeOrGemini } from "../../../packages/providers/src/index.ts";
+import { scrubProviderBackup } from "./config-backup.ts";
 import { CodexAuth } from "@demesne/codex-auth";
 import { loadConfig, updateUserConfig, type ProviderConfig } from "@demesne/config";
 import { configureChatGPT, connectChatGPT } from "@demesne/setup/chatgpt-auth.ts";
@@ -18,7 +18,9 @@ export interface ProviderEntry {
   /// / "new:chatgpt" / "new:openrouter" for a provider not configured yet.
   key: string;
   label: string;
-  kind: "codex" | "chatgpt" | "openrouter" | "google" | "anthropic" | "local" | "api-key";
+  /// "retired": an Anthropic or Google AI Studio key saved before Claude and
+  /// Gemini became agents only. Not used; it can only be removed.
+  kind: "codex" | "chatgpt" | "openrouter" | "retired" | "local" | "api-key";
   status: "signed-in" | "signed-out" | "local" | "key";
   detail: string;
   /// The provider serving the selected model.
@@ -39,7 +41,7 @@ export class ProviderAccounts {
   /// The key being signed in, while its browser flow is open.
   signingIn: string | null = null;
   private abort: AbortController | null = null;
-  constructor(private readonly options: { configPath: string; dataDirectory: string; accountDataDirectory?: string; open: (url: string) => Promise<void>; fetch?: typeof fetch; codexAuth?: () => CodexAccountAuth; scrubGoogleBackup?: typeof scrubGoogleBackup }) {}
+  constructor(private readonly options: { configPath: string; dataDirectory: string; accountDataDirectory?: string; open: (url: string) => Promise<void>; fetch?: typeof fetch; codexAuth?: () => CodexAccountAuth }) {}
 
   private config() { return loadConfig({ userConfigPath: this.options.configPath, includeProject: false, env: {} }).config; }
   private auth() { return new ChatGPTAuth(this.options.accountDataDirectory ?? this.options.dataDirectory, { fetch: this.options.fetch }); }
@@ -62,7 +64,7 @@ export class ProviderAccounts {
           ? { key, label: CODEX_ACCOUNT_LABEL, kind: "codex", status: "signed-in", detail: `Signed in${codex.email ? ` as ${codex.email}` : ""}${codex.planType ? ` · ${codex.planType}` : ""} · uses your Codex plan`, active }
           : { key, label: CODEX_ACCOUNT_LABEL, kind: "codex", status: "signed-out", detail: "Signed out · uses your Codex plan", active };
       }
-      const label = settings.auth === "chatgpt" ? "ChatGPT" : settings.id ?? (isGoogleAI(settings) ? GOOGLE_AI_LABEL : isOpenRouter(settings) ? "OpenRouter" : "OpenAI-compatible");
+      const label = settings.auth === "chatgpt" ? "ChatGPT" : settings.id ?? (isOpenRouter(settings) ? "OpenRouter" : "OpenAI-compatible");
       const active = label === activeProvider;
       if (settings.auth === "chatgpt") {
         const account = accounts.find((item) => item.id === settings.authProfile);
@@ -70,8 +72,8 @@ export class ProviderAccounts {
           ? { key, label, kind: "chatgpt", status: "signed-in", detail: `Signed in as ${account.email ?? account.label}`, active }
           : { key, label, kind: "chatgpt", status: "signed-out", detail: "Signed out", active };
       }
-      if (isAnthropicEndpoint(settings.url)) return { key, label: settings.id ?? "Anthropic", kind: "anthropic", status: settings.apiKey ? "signed-in" : "signed-out", detail: settings.apiKey ? "Saved key · every Claude model it can use" : "No saved API key", active: (settings.id ?? "Anthropic") === activeProvider };
-      if (isGoogleAI(settings)) return { key, label: settings.id ?? GOOGLE_AI_LABEL, kind: "google", status: settings.apiKey ? "signed-in" : "signed-out", detail: settings.apiKey ? "API key saved locally · every Gemini model it can use" : "No saved API key", active };
+      // Claude and Gemini answer only as the Claude Code and Antigravity agents.
+      if (isDirectClaudeOrGemini(settings.url)) return { key, label: settings.id ?? (/anthropic/.test(settings.url ?? "") ? "Anthropic" : "Google AI Studio"), kind: "retired", status: settings.apiKey ? "signed-in" : "signed-out", detail: "Not used: Claude and Gemini answer as the Claude Code and Antigravity agents", active: false };
       if (isOpenRouter(settings)) return settings.apiKey
         ? { key, label, kind: "openrouter", status: "signed-in", detail: "Signed in", active }
         : { key, label, kind: "openrouter", status: "signed-out", detail: "Signed out", active };
@@ -80,15 +82,14 @@ export class ProviderAccounts {
       if (isLocal(settings)) return { key, label, kind: "local", status: "local", ...(endpoint ? { endpoint, model: settings.model } : {}), detail: `Local · ${settings.model} · no sign-in needed`, active };
       return { key, label, kind: "api-key", status: "key", detail: settings.apiKey ? "API key in config" : "No sign-in", active };
     });
+    // A retired row stays only while its key is still saved, to remove it.
+    entries.splice(0, entries.length, ...entries.filter((entry) => entry.kind !== "retired" || entry.status === "signed-in"));
     if (!entries.some((entry) => entry.kind === "codex"))
       entries.push({ key: "new:codex", label: CODEX_ACCOUNT_LABEL, kind: "codex", status: "signed-out", detail: "Not set up · uses your Codex plan", active: false });
     if (!entries.some((entry) => entry.kind === "chatgpt"))
       entries.push({ key: "new:chatgpt", label: "ChatGPT", kind: "chatgpt", status: "signed-out", detail: "Not set up · metered as credits", active: false });
     if (!entries.some((entry) => entry.kind === "openrouter"))
       entries.push({ key: "new:openrouter", label: "OpenRouter", kind: "openrouter", status: "signed-out", detail: "Not set up · hosted models", active: false });
-    if (!entries.some(entry => entry.kind === "google"))
-      entries.push({ key: "new:google", label: GOOGLE_AI_LABEL, kind: "google", status: "signed-out", detail: "Gemini models · test a key without saving it", active: false });
-    if (!entries.some(entry => entry.kind === "anthropic")) entries.push({ key: "new:anthropic", label: "Anthropic", kind: "anthropic", status: "signed-out", detail: "Claude models · API billing", active: false });
     entries.push({ key: "new:compatible", label: "OpenAI or compatible endpoint", kind: "api-key", status: "signed-out", detail: "Use an OpenAI API key or connect another model server by URL", active: false });
     return entries;
   }
@@ -102,22 +103,12 @@ export class ProviderAccounts {
       const { revoked } = await this.auth().logout(settings.authProfile);
       return { label: "ChatGPT", revoked };
     }
-    if (isAnthropicEndpoint(settings.url)) {
+    if (isDirectClaudeOrGemini(settings.url)) {
       const patch = { api_key: null };
       const { backup } = updateUserConfig(this.options.configPath, key === "provider" ? { provider: patch } : { additional_providers: { [key]: patch } });
-      const label = settings.id ?? "Anthropic";
-      try { scrubProviderBackup(backup, isAnthropicEndpoint); } catch { return { label, warning: "The old key may remain in a config backup. Revoke it at Anthropic if needed." }; }
+      const label = settings.id ?? (/anthropic/.test(settings.url ?? "") ? "Anthropic" : "Google AI Studio");
+      try { scrubProviderBackup(backup, key); } catch { return { label, warning: "The old key may remain in the local configuration backup. Revoke it with its provider if needed." }; }
       return { label };
-    }
-    if (isGoogleAI(settings)) {
-      let backup: string | null = null;
-      try {
-        backup = updateUserConfig(this.options.configPath, key === "provider" ? { provider: { api_key: null } } : { additional_providers: { [key]: { api_key: null } } }).backup;
-      } catch { throw new Error("Could not finish removing the Google key. Check file permissions and refresh Providers."); }
-      let warning: string | undefined;
-      try { (this.options.scrubGoogleBackup ?? scrubGoogleBackup)(backup); }
-      catch { warning = "The key was removed from active configuration, but may remain in its backup (.bak). Remove that backup's Google key or revoke it in AI Studio."; }
-      return { label: settings.id ?? GOOGLE_AI_LABEL, ...(warning ? { warning } : {}) };
     }
     if (isOpenRouter(settings)) {
       // null removes the key; the rest of the provider stays for signing back in.

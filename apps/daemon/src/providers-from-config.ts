@@ -3,7 +3,7 @@
 import type { loadConfig, ProviderConfig } from "@demesne/config";
 import { ChatGPTAuth } from "@demesne/chatgpt-auth";
 import { CodexAuth } from "@demesne/codex-auth";
-import { AnthropicProvider, isAnthropicEndpoint, ChatGPTProvider, CodexProvider, isOwnMachine, OpenAICompatibleProvider } from "@demesne/providers";
+import { ChatGPTProvider, CodexProvider, isDirectClaudeOrGemini, isOwnMachine, OpenAICompatibleProvider } from "@demesne/providers";
 import { MultiProviderProcessor } from "./multi-provider-processor.ts";
 import { NothingConnected, type TurnProcessor } from "./processor.ts";
 import {
@@ -21,18 +21,7 @@ const OPENROUTER_API = "https://openrouter.ai/api/v1";
 function signedOut(settings: ProviderConfig, chatgptSignedIn: Set<string>): boolean {
   if (settings.auth === "chatgpt") return !settings.authProfile || !chatgptSignedIn.has(settings.authProfile);
   if (settings.auth === "codex") return !chatgptSignedIn.has("codex");
-  if (isAnthropicEndpoint(settings.url)) return !(settings.apiKey || process.env.ANTHROPIC_API_KEY);
   return (settings.url ?? "").replace(/\/$/, "") === OPENROUTER_API && !settings.apiKey;
-}
-
-/// Claude and Gemini by API key once saved a single allowed model (the one
-/// picked in Settings); that list only ever repeated the default model. Such
-/// a provider now offers every model its key can use, as saving it today does.
-const GOOGLE_AI = "https://generativelanguage.googleapis.com/v1beta/openai";
-export function wholeCatalog(settings: ProviderConfig): ProviderConfig {
-  const byKey = isAnthropicEndpoint(settings.url) || (!settings.auth && (settings.url ?? "").replace(/\/$/, "") === GOOGLE_AI);
-  const onlyDefault = settings.allowedModels?.length === 1 && settings.allowedModels[0] === settings.model;
-  return byKey && onlyDefault ? { ...settings, allowedModels: undefined } : settings;
 }
 
 /// Loopback, private and Tailscale addresses, and .local names: a model on
@@ -56,7 +45,9 @@ export async function signedInAccounts(dataDirectory: string): Promise<Set<strin
 /// The configured providers you're signed in to. When none are, all are
 /// kept, so a request explains what to do instead of finding no provider.
 function buildProviders(settings: DemesneConfig, dataDirectory: string, signedIn: Set<string>) {
-  const all = [settings.provider, ...Object.values(settings.additionalProviders ?? {})].map(wholeCatalog);
+  // An Anthropic or Google AI Studio key saved before Claude and Gemini
+  // became agents only stays in the file, unused.
+  const all = [settings.provider, ...Object.values(settings.additionalProviders ?? {})].filter((item) => !isDirectClaudeOrGemini(item.url));
   const available = all.filter((item) => !signedOut(item, signedIn));
   const configs = available.length ? available : all;
   const processors = configs.map((item) => createSingleProcessor(item, dataDirectory));
@@ -68,7 +59,7 @@ function buildProviders(settings: DemesneConfig, dataDirectory: string, signedIn
 /// daemon restart.
 export function readyProviders(config: DemesneConfig, dataDirectory: string, signedIn: Set<string>): { processors: TurnProcessor[]; allowed: string[][]; local: boolean[] } {
   const { configs, processors } = buildProviders(config, dataDirectory, signedIn);
-  if (processors.length === 1 && !processors[0]) return { processors: [new NothingConnected()], allowed: [[]], local: [false] };
+  if (!processors.length || processors.length === 1 && !processors[0]) return { processors: [new NothingConnected()], allowed: [[]], local: [false] };
   if (processors.some((processor) => !processor)) throw new Error("Each configured provider requires a default model");
   return { processors: processors as ProviderTurnProcessor[], allowed: configs.map((item) => item.allowedModels ?? []), local: configs.map(isLocalProvider) };
 }
@@ -105,7 +96,6 @@ function createSingleProcessor(settings: ProviderConfig, dataDirectory: string):
   const codex = settings.auth === "codex" ? new CodexAuth(dataDirectory) : undefined;
   const provider = codex ? new CodexProvider({ accountId: "codex", accessToken: signal => codex.accessToken(signal), billingAccount: () => codex.accountId(), contextWindow: configuredContextCapacity, configuredModel: model })
     : auth ? new ChatGPTProvider({ accountId: settings.authProfile!, accessToken: signal => auth.accessToken(settings.authProfile!, signal), contextWindow: configuredContextCapacity, configuredModel: model })
-    : isAnthropicEndpoint(baseUrl) ? new AnthropicProvider(settings.apiKey || process.env.ANTHROPIC_API_KEY, settings.id)
     : new OpenAICompatibleProvider({
     baseUrl,
     allowHttpEndpoint: settings.allowHttpEndpoint,

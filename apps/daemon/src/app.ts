@@ -83,7 +83,7 @@ import { SessionCompactor } from "./session-compaction.ts";
 import { AUTO_COMPACT_AT, KeepEdits, keepLines, NOTES_FROM } from "./turn-notes.ts";
 import { CacheClock } from "./cache-clock.ts";
 import { chatCache } from "./cache-line.ts";
-import { CACHE_LIFE_MS } from "@demesne/providers";
+import { CACHE_LIFE_MS, retiredModel } from "@demesne/providers";
 import type { ContextPlanner } from "./context-planner.ts";
 import { runtimeProfileRequiresSingleInferenceSlot } from "./ollama-runtime.ts";
 import { PermissionBroker } from "./permissions.ts";
@@ -117,7 +117,7 @@ import { McpManager } from "./mcp.ts";
 import { RouteBook } from "./subagent-route.ts";
 import { AgentChoice, type AgentMode } from "./agent-choice.ts";
 import { Handoffs } from "./handoff.ts";
-import { AGENT_MODEL_PREFIX, AgentCli, agentIdOf, harnessOf, type AgentCliOptions, type AgentId } from "./agent-cli.ts";
+import { AGENT_MODEL_PREFIX, AgentCli, agentIdOf, type AgentCliOptions, type AgentId } from "./agent-cli.ts";
 import { OpencodeCli, opencodeOf, type OpencodeCliOptions } from "./opencode-cli.ts";
 import { HeartbeatBridge, HeartbeatClient, heartbeatEnabled, heartbeatSocketPath, heartbeatTool } from "./heartbeat.ts";
 import { imageGenerationTool } from "./image-generation.ts";
@@ -821,22 +821,20 @@ export function createDaemonApp(options: {
     // An agent tool's chat runs that tool, never a model.
     const agent = agentIdOf(session?.preferredModel);
     if (agent) return agentCli.inference(agent, sessionId, session?.workspace?.root);
-    // A Claude Code or Antigravity model from the picker (pass 281) runs that tool.
-    const harness = agentCli.harnessInference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
-    if (harness) {
-      // Kept to some projects, a tool stays out of the chats outside them too.
-      const root = session?.workspace?.root;
-      if (!agentChoice.allows(harnessOf(session!.preferredModel)!.id, root ?? join(dirname(options.databasePath), "chats"))) throw new Error(`${harness.providerId} is off ${root ? "in this project" : "outside the projects you picked for it"}. Turn it on in Settings › Models and agents, or pick another model.`);
-      return harness;
-    }
+    // A chat left on a Claude or Gemini model (through Claude Code or
+    // Antigravity, an API key or OpenRouter) goes on with the selected model:
+    // those answer only as the Claude Code and Antigravity agents now.
+    const removed = retiredModel(session?.preferredModel);
+    const preferredModel = removed ? null : session?.preferredModel;
+    const preferredReasoning = removed ? null : session?.preferredReasoning;
     // One of OpenCode's models runs OpenCode.
-    const opencode = opencodeCli.inference(session?.preferredModel ?? "", session?.preferredReasoning, sessionId, session?.workspace?.root);
+    const opencode = opencodeCli.inference(preferredModel ?? "", preferredReasoning, sessionId, session?.workspace?.root);
     if (opencode) return opencode;
     if (!options.assistantModel || sessionId !== assistantChat.existing()) {
-      const hasPreference = session?.preferredModel || session?.preferredReasoning;
+      const hasPreference = preferredModel || preferredReasoning;
       return snapshotTurnInference(processor, thinkingEnabled, hasPreference ? {
-        ...(session?.preferredModel ? { model: session.preferredModel } : {}),
-        reasoning: session?.preferredReasoning ?? null,
+        ...(preferredModel ? { model: preferredModel } : {}),
+        reasoning: preferredReasoning ?? null,
       } : undefined);
     }
     try {
@@ -1224,10 +1222,9 @@ export function createDaemonApp(options: {
 
       if (request.method === "GET" && url.pathname === "/v1/models") {
         try {
-          // Claude Code's and Antigravity's models (pass 281) list after the providers'.
-          // OpenCode's after them.
-          const [harness, opencode] = await Promise.all([agentCli.harnessModelsSoon((id) => agentChoice.allows(id)), opencodeCli.models()]);
-          return json({ models: [...await processor.listModels(request.signal), ...harness, ...opencode] });
+          // OpenCode's models list after the providers'.
+          const opencode = await opencodeCli.models();
+          return json({ models: [...await processor.listModels(request.signal), ...opencode] });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Model discovery failed";
           return apiError("provider_error", message, 502);
@@ -1634,12 +1631,6 @@ export function createDaemonApp(options: {
         // is no model to switch to.
         if (modelName.startsWith(AGENT_MODEL_PREFIX)) {
           return apiError("invalid_request", `${modelName} is an agent, not a model: its chats run the agent's own tool`, 400);
-        }
-        // A Claude Code or Antigravity model runs in its chat (inferenceIn): the
-        // providers' own selection stays as it is.
-        if (harnessOf(modelName)) {
-          if (!await agentCli.runsHarnessModel(modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. Its tool isn't installed here.`, 400);
-          return json({ status: "ok", model: modelName, ...(reasoning ? { reasoning } : {}) });
         }
         if (opencodeOf(modelName)) {
           if (!(await opencodeCli.models()).some((model) => model.id === modelName)) return apiError("invalid_request", `Unknown model: ${modelName}. OpenCode isn't installed here, or doesn't list it.`, 400);

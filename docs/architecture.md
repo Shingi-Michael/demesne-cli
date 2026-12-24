@@ -60,8 +60,7 @@ The [engine](../apps/daemon/src/engine.ts) executes tools only after validating 
 | [OpenAI-compatible](../packages/providers/src/index.ts) | `/v1/models`, streamed Chat Completions | Optional provider API key |
 | [ChatGPT](../packages/providers/src/chatgpt.ts) | Public `/v1/models` catalog and streamed `/v1/responses` (credits) | [Demesne's OAuth store](../packages/chatgpt-auth/src/index.ts) |
 | [Codex](../packages/providers/src/chatgpt.ts) | Codex backend `models` catalog and streamed `responses` (the Codex plan); same adapter, Codex route | [Codex sign-in](../packages/codex-auth/src/index.ts) |
-| [Anthropic](../packages/providers/src/anthropic.ts) | Anthropic Models API and streamed Messages | Anthropic API key ([guide](anthropic.md)) |
-| [Agent tools](../apps/daemon/src/agent-cli.ts) | Claude Code, Codex and Antigravity run headless in the chat's folder ([guide](plan-models.md)) | The tool's own sign-in; Demesne never reads it |
+| [Agent tools](../apps/daemon/src/agent-cli.ts) | Claude Code, Codex and Antigravity run headless in the chat's folder ([guide](agents.md)); Claude and Gemini come only this way ([why](claude-and-gemini.md)) | The tool's own sign-in; Demesne never reads it |
 | [OpenCode](../apps/daemon/src/opencode-cli.ts) | The `opencode` command ([guide](opencode.md)) | OpenCode's own sign-ins |
 
 The Responses adapter retains completed output items, including encrypted reasoning, for stateless continuation. An empty terminal `response.output` does not discard previously completed stream items. Incomplete/conflicting calls remain errors. A provider change does not send another provider's opaque continuation state to it.

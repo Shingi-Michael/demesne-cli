@@ -167,29 +167,26 @@ test("searching api key puts the accounts with Add key first, not the keyboard s
     { key: "new:codex", label: "Codex · ChatGPT account", kind: "codex" as const, status: "signed-out" as const, detail: "Not set up · uses your Codex plan" },
     { key: "new:chatgpt", label: "ChatGPT", kind: "chatgpt" as const, status: "signed-out" as const, detail: "Not set up · metered as credits" },
     { key: "new:openrouter", label: "OpenRouter", kind: "openrouter" as const, status: "signed-out" as const, detail: "Not set up · hosted models" },
-    { key: "new:google", label: "Google AI Studio", kind: "google" as const, status: "signed-out" as const, detail: "Gemini models · test a key without saving it" },
-    { key: "new:anthropic", label: "Anthropic", kind: "anthropic" as const, status: "signed-out" as const, detail: "Claude models · API billing" },
     { key: "new:compatible", label: "OpenAI or compatible endpoint", kind: "api-key", status: "signed-out", detail: "Connect with an API key" },
   ], signingIn: null, message: null };
   const { found } = settingsSearch(view({ query: "api key", providers }));
   expect(found.map(({ page }) => page.id)).toEqual(["providers"]);
-  expect(found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
-  expect(settingsSearch(view({ query: "add api key", providers })).found[0]!.rows.map((row) => row.title)).toEqual(["Google AI Studio", "Anthropic", "OpenAI or compatible endpoint"]);
+  expect(found[0]!.rows.map((row) => row.title)).toEqual(["OpenAI or compatible endpoint"]);
+  expect(settingsSearch(view({ query: "add api key", providers })).found[0]!.rows.map((row) => row.title)).toEqual(["OpenAI or compatible endpoint"]);
   const accounts = settingsPage(view({ section: "providers", providers }));
-  // Sign-ins first; the three kinds of key wait behind one row.
+  // Sign-ins first; a key waits behind one row.
   expect(accounts).toContain("An API key");
   expect(accounts.indexOf("OpenRouter")).toBeLessThan(accounts.indexOf("An API key"));
   expect(accounts).not.toContain(">Add API key</button>");
-  expect(settingsPage(view({ section: "providers", fold: "add-key", providers })).match(/>Add API key<\/button>/g)).toHaveLength(3);
+  expect(settingsPage(view({ section: "providers", fold: "add-key", providers })).match(/>Add API key<\/button>/g)).toHaveLength(1);
   // The form for one of them keeps the row open around it.
   const adding = settingsPage(view({ section: "providers", fold: "compatible:new:compatible", providers }));
   expect(adding).toContain('data-compatible-provider="new:compatible"');
-  expect(adding.match(/>Add API key<\/button>/g)).toHaveLength(3);
+  expect(adding.match(/>Add API key<\/button>/g)).toHaveLength(1);
   const html = settingsPage(view({ query: "api key", providers }));
-  expect(html).toContain("3 settings match");
-  expect(html).toContain("Get a key ↗");
+  expect(html).toContain("1 setting matches");
   expect(html).not.toContain('data-action="setup"');
-  expect(html).toContain('data-action="google-ai-open"');
+  expect(html).toContain('data-action="compatible-open"');
   expect(html).not.toContain("New chat");
   // One word still finds everything with it; the shortcuts are among them.
   expect(settingsSearch(view({ query: "key", providers })).found.map(({ page }) => page.id)).toContain("general");
@@ -309,19 +306,15 @@ test("General labels the awake switch without assuming a Mac", () => {
   expect(settingsPage(view({ desktop: false }))).not.toContain("Keep this computer awake");
   expect(settingsPage(view({ section: "keys", fold: "keys" }))).toContain("Enter or Space opens the focused chat");
 });
-test("Google API key setup stays separate from browser sign-in and never interpolates a key", () => {
-  const html = settingsPage(view({ section: "providers", fold: "google:new:google", providers: { items: [{ key: "new:google", label: "Google AI Studio", kind: "google", status: "signed-out", detail: "No saved key" }], signingIn: null, message: null } }));
-  expect(html).toContain('data-action="google-ai-open"');
-  expect(html).toContain('data-google-provider="new:google"');
-  expect(html).not.toContain('data-action="provider-signin"');
-  expect(html).not.toContain('type="password"'); // mounted stable DOM, never cached in page HTML
-  expect(html).toContain("aistudio.google.com/apikey");
-  const connected = settingsPage(view({ section: "providers", providers: { items: [{ key: "google", label: "Google AI Studio", kind: "google", status: "signed-in", detail: "API key saved locally" }], signingIn: null, message: null } }));
-  expect(connected).toContain(">Manage API key</button>");
-  expect(connected).toContain('data-action="google-ai-disconnect"');
-  expect(connected).toContain("Remove saved key");
-  expect(connected).toContain("does not revoke");
-  expect(connected).toContain("<span>Ready</span>");
+test("an old Anthropic or Google key is shown only to remove it", () => {
+  const html = settingsPage(view({ section: "providers", providers: { items: [{ key: "google", label: "Google AI Studio", kind: "retired", status: "signed-in", detail: "Not used: Claude and Gemini answer as the Claude Code and Antigravity agents" }], signingIn: null, message: null } }));
+  expect(html).toContain("<span>No longer used</span>");
+  expect(html).toContain('data-action="provider-signout"');
+  expect(html).toContain("Remove saved key");
+  expect(html).toContain("does not revoke");
+  expect(html).not.toContain("Manage API key");
+  expect(html.indexOf("Google AI Studio")).toBeGreaterThan(html.indexOf("<span>No longer used</span>"));
+  expect(html).not.toContain("aistudio.google.com");
 });
 test("Agents › Side work keeps where subagents run, without How often", () => {
   const page = settingsPage(view({ section: "agents" }));

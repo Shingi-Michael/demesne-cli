@@ -17,8 +17,10 @@ const listing = JSON.stringify({ location: { directory: "/h" }, data: [
   { id: "qwen4-35b", providerID: "home-qwen", name: "Qwen4 35B on PC", enabled: true, status: "active", limit: { context: 262144, output: 32768 }, capabilities: { tools: true },
     variants: [{ id: "off" }, { id: "low" }, { id: "high" }] },
   { id: "big-pickle", providerID: "opencode", name: "Big Pickle", enabled: true, status: "active", limit: { context: 200000, output: 32000 }, capabilities: { tools: true } },
-  { id: "gemini-helium", providerID: "google", name: "Gemini Helium", enabled: true, status: "active", capabilities: { tools: true }, variants: [{ id: "low" }, { id: "medium" }, { id: "high" }] },
-  { id: "~google/gemini-helium-latest", providerID: "openrouter", name: "Gemini Helium", enabled: true, status: "active", capabilities: { tools: true } },
+  { id: "glm-helium", providerID: "zai", name: "GLM Helium", enabled: true, status: "active", capabilities: { tools: true }, variants: [{ id: "low" }, { id: "medium" }, { id: "high" }] },
+  { id: "z-ai/glm-helium", providerID: "openrouter", name: "GLM Helium", enabled: true, status: "active", capabilities: { tools: true } },
+  { id: "gemini-helium", providerID: "google", name: "Gemini Helium", enabled: true, status: "active", capabilities: { tools: true } },
+  { id: "~anthropic/claude-opus-latest", providerID: "openrouter", name: "Claude Opus", enabled: true, status: "active", capabilities: { tools: true } },
   { id: "no-tools", providerID: "openrouter", name: "No tools", enabled: true, status: "active", capabilities: { tools: false } },
   { id: "old", providerID: "openai", name: "Old", enabled: true, status: "deprecated", capabilities: { tools: true } },
   { id: "off", providerID: "openai", name: "Off", enabled: false, status: "active", capabilities: { tools: true } },
@@ -47,11 +49,12 @@ test("an OpenCode model's id names its OpenCode provider and model", () => {
 
 test("the picker lists OpenCode's chat models that use tools, with their thinking levels", () => {
   const rows = opencodeModelList(listing);
-  expect(rows.map((row) => row.id)).toEqual(["opencode/home-qwen/qwen4-35b", "opencode/opencode/big-pickle", "opencode/google/gemini-helium", "opencode/openrouter/~google/gemini-helium-latest"]);
+  // Its Claude and Gemini models stay out: those answer only as agents.
+  expect(rows.map((row) => row.id)).toEqual(["opencode/home-qwen/qwen4-35b", "opencode/opencode/big-pickle", "opencode/zai/glm-helium", "opencode/openrouter/z-ai/glm-helium"]);
   expect(rows[0]).toEqual({ id: "opencode/home-qwen/qwen4-35b", displayName: "Qwen4 35B on PC", provider: "OpenCode", ownedBy: "home-qwen", contextWindow: 262144, maxOutputTokens: 32768, reasoningLevels: ["off", "low", "high"], defaultReasoningLevel: "off" });
   expect(rows[1]).not.toHaveProperty("reasoningLevels");
   // A name two providers share says whose each one is.
-  expect(rows.slice(2).map((row) => row.displayName)).toEqual(["Gemini Helium · google", "Gemini Helium · openrouter"]);
+  expect(rows.slice(2).map((row) => row.displayName)).toEqual(["GLM Helium · zai", "GLM Helium · openrouter"]);
   expect(rows[2]!.defaultReasoningLevel).toBe("medium");
   expect(opencodeModelList("not json")).toEqual([]);
 });
@@ -152,7 +155,7 @@ test("the daemon lists OpenCode's models, switches to one, and runs a chat's tur
     : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json()) as T;
 
   const { models } = await call<{ models: { id: string; provider: string }[] }>("/v1/models");
-  expect(models.map((model) => model.id)).toEqual(["codex/gpt-6.2-sol", "opencode/home-qwen/qwen4-35b", "opencode/opencode/big-pickle", "opencode/google/gemini-helium", "opencode/openrouter/~google/gemini-helium-latest"]);
+  expect(models.map((model) => model.id)).toEqual(["codex/gpt-6.2-sol", "opencode/home-qwen/qwen4-35b", "opencode/opencode/big-pickle", "opencode/zai/glm-helium", "opencode/openrouter/z-ai/glm-helium"]);
   expect(await call("/v1/model", { model: "opencode/home-qwen/qwen4-35b", reasoning: "high" })).toMatchObject({ status: "ok", model: "opencode/home-qwen/qwen4-35b" });
   expect(await call<{ error?: unknown }>("/v1/model", { model: "opencode/openai/old" })).toHaveProperty("error");
 

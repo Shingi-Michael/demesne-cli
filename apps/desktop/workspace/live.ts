@@ -47,7 +47,7 @@ import { errorMessage as foundryErrorMessage, watchFoundryErrors, type FoundryEr
 import { keptNote, newNoteStore, notesMessage as foundryNotesMessage, notePictureFile, readKeptNote, watchFoundryNotes, type FoundryNote } from "./foundry-notes.ts";
 import { FoundryChatArtifacts } from "./foundry-inline.ts";
 import { WorkingLine, workingPhrases } from "./working-line.ts";
-import { planLook, planMoved, planOf, planRibbonHTML, UPDATE_PLAN } from "./plan-ribbon.ts";
+import { finishedPlan, planLook, planMoved, planOf, planRibbonHTML, UPDATE_PLAN } from "./plan-ribbon.ts";
 import { waitingFor, waitRow } from "./wait-row.ts";
 import { cleanLook, pageLookGroup, pageLookRow, pageName, showPicture } from "./page-look-row.ts";
 import { answersAfter, askedIn, askRowHTML } from "./ask-row.ts";
@@ -3771,7 +3771,7 @@ function runHTML(run: WorkspaceRun, index: number) {
   // latest trace unless the reader explicitly collapses it.
   // A step serving a live page keeps the trace open so its preview shows.
   const live = active(run), fold = run.status === "completed" && !cut && !stepsOpen.has(run.id) && !heldOpen(run.id) && !items.some((tool) => serving(tool));
-  let body = plan ? planRibbonHTML(plan, { runId: run.id, live, open: planOpen.has(run.id) }) : "", steps = "";
+  let body = plan ? planRibbonHTML(run.status === "completed" ? finishedPlan(plan) : plan, { runId: run.id, live, open: planOpen.has(run.id) }) : "", steps = "";
   // Files sent with the message were read with it (pass 205 A): one line each.
   const sentFiles = run.status === "queued" ? [] : (run.attachments ?? []).filter((one) => one.kind === "file");
   if (sentFiles.length) body += `<div class="steps file-reads">${sentFiles.map((file) => `<div class="tool-row file-read">${stepIconFor("read")}<span class="verb">Read</span><code class="target"><span class="name">${h(file.filename)}</span></code><span class="sp"></span><small class="meta"><span class="success">✓</span> ${file.size != null ? h(sizeWord(file.size)) : ""}</small></div>`).join("")}</div>`;

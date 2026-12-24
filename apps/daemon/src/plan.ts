@@ -9,6 +9,11 @@ import { toolError, type AgentTool } from "./tools.ts";
 /// person sees the checklist run. It changes nothing and asks nothing.
 
 export const UPDATE_PLAN = "update_plan";
+/// Added to what the model reads when update_plan was the only call of its
+/// round: that round cost a whole request (the chat read again) for a
+/// checklist. Said in the turn, where the model acts on it next round; the
+/// stored step keeps its plain result.
+export const LONE_PLAN_NOTE = " Sent alone, this update cost a whole request: send update_plan in the same round as your next tool call. No need to tick the last step either: every step is ticked when your turn ends.";
 export type PlanStatus = "pending" | "in_progress" | "completed";
 export interface PlanStep { step: string; status: PlanStatus }
 
@@ -39,7 +44,7 @@ export function updatePlanTool(): AgentTool {
   return {
     definition: {
       name: UPDATE_PLAN,
-      description: "Show the person a checklist of your plan. Use as many steps as the work truly has, a few words each; there is no target count. Call it before starting with the first step in_progress, and again with the whole list as each step completes or the plan changes. Skip it for quick or one-step asks.",
+      description: "Show the person a checklist of your plan. Use as many steps as the work truly has, a few words each; there is no target count. Call it with the first step in_progress, and again with the whole list as each step completes or the plan changes. Always send it alongside that step's first real tool call in the same round, never in a round of its own, and don't send one just to tick the last step: every step is ticked when your turn ends. Skip it for asks that take only a few tool calls.",
       inputSchema: {
         type: "object",
         properties: {

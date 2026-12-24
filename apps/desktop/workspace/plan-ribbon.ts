@@ -41,6 +41,12 @@ export function planOf(calls: readonly PlanCall[]): PlanStep[] | null {
   return null;
 }
 
+/// A turn that finished ticked every step, whether or not the model sent a
+/// last update to say so: the model is told it needn't spend a request on it.
+export function finishedPlan(plan: readonly PlanStep[]): PlanStep[] {
+  return plan.map((step) => ({ ...step, status: "completed" }));
+}
+
 /// The ribbon (while the turn runs) or the pill (once it ended). Both have the
 /// same shape, so the element on screen can be kept and moved from one to the
 /// other; the list is always there and folds shut when not open.

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { toolTarget } from "@demesne/workbench/history.ts";
 import { createServer } from "node:net";
-import { browserAddress, BrowserHandovers, csvTarget, toCsv, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BrowserReplays, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
+import { typedAddress, browserAddress, BrowserHandovers, csvTarget, toCsv, browserProfile, desktopBrowserAt, electronBrowser, projectFiles, browserReport, browserTool, BrowserReplays, BROWSER_PICTURES_PER_TURN, type BrowserDriver } from "../src/browser.ts";
 import { derivePersistedRule } from "@demesne/protocol";
 import { parseAllowRule } from "../src/allowlist.ts";
 import { publishesOutside, seenToolPicture } from "../src/engine.ts";
@@ -419,4 +419,13 @@ test("the replay keeps the last 40 steps of a turn, the last 6 turns of a chat a
   expect(replays.list("a", "t7")).toEqual([]);
   replays.forgetChat("chat29");
   expect(replays.list("chat29", "t1")).toEqual([]);
+});
+
+test("words typed in the address bar are looked up; addresses go there", () => {
+  expect(typedAddress("best coffee grinder", null)).toBe("https://www.google.com/search?q=best%20coffee%20grinder");
+  expect(typedAddress("react", null)).toBe("https://www.google.com/search?q=react");
+  expect(typedAddress("what is example.com", null)).toStartWith("https://www.google.com/search?q=");
+  expect(typedAddress("example.com/docs", null)).toBe("https://example.com/docs");
+  expect(typedAddress("localhost:5173/a", null)).toBe("http://localhost:5173/a");
+  expect(() => typedAddress("ftp://example.com", null)).toThrow();
 });

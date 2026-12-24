@@ -38,7 +38,7 @@ if (INAPP) {
 
 const page = (title: string, body: string) => new Response(`<!doctype html><title>${title}</title><body style="font:16px sans-serif">${body}</body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 let reachedInside = 0;
-const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Response {
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch(request): Response | Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/") return page("Sign in", `<h1>Sign in</h1><label>Name <input id="name" placeholder="Your name"></label><button id="go">Sign in</button><p id="said"></p>
     <a href="/list">The list</a> <a href="https://example.com/">Elsewhere</a> <button id="boom">Break</button> <button id="ask">Ask</button>
@@ -64,6 +64,8 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request): Respo
   if (url.pathname === "/files") return page("Files", `<h1>Files</h1><label>Photo <input type="file" id="photo"></label><p id="got">none</p><a href="/report.csv">Report</a>
     <script>photo.onchange = () => { const f = photo.files[0]; got.textContent = "Chose " + f.name + " (" + f.size + " bytes)"; };</script>`);
   // Forms a person fills by picking: a dropdown, a date, a slider, a checkbox, and a custom list that opens.
+  if (url.pathname === "/pixel") return new Promise<Response>(() => {});
+  if (url.pathname === "/heavy") return page("Heavy", `<h1>Heavy</h1><button onclick="this.textContent = 'Pressed'">Press</button><img src="/pixel">`);
   if (url.pathname === "/forms") return page("Forms", `<h1>Forms</h1><label>Country <select id="country"><option value="">Pick one</option><option value="fr">France</option><option value="ie">Ireland</option></select></label>
     <label>Arrive <input type="date" id="arrive"></label><label>Volume <input type="range" id="volume" min="0" max="100" value="10"></label><label><input type="checkbox" id="news"> Newsletter</label>
     <button id="size" role="combobox" aria-haspopup="listbox" aria-expanded="false">Size</button><ul role="listbox" id="sizes" hidden><li role="option">Small</li><li role="option">Large</li></ul><p id="got">none</p>
@@ -100,6 +102,13 @@ const number = (outline: string[], words: string) => { const line = outline.find
 
 try {
   const started = Date.now();
+  // A page whose last picture never comes is still a page: it opens, and it can be used.
+  const since = Date.now();
+  const heavy = await call({ action: "open", url: `${base}/heavy` }, "chat-heavy");
+  assert.match(JSON.stringify(heavy), /Press/);
+  assert.match(JSON.stringify(await call({ action: "click", ref: "Press" }, "chat-heavy")), /Pressed/);
+  assert(Date.now() - since < 25_000, `a page still loading a picture held the browser for ${Date.now() - since} ms`);
+  console.log(`PASS: a page whose last picture never comes opens and is used all the same (${Date.now() - since} ms).`);
   const first = await call({ action: "open", url: `${base}/` });
   assert.equal(first.title, "Sign in");
   assert.equal(first.outline[0], "# Sign in");

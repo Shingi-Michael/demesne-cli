@@ -151,8 +151,11 @@ export function visitedWhen(at: number, now = Date.now()): string {
 export function completeAddress(typed: string, urls: readonly string[]): string {
   const want = typed.trim().toLowerCase();
   if (!want || /\s/.test(want)) return "";
-  for (const url of urls) {
-    const bare = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+  const bares = urls.map((url) => url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, ""));
+  // A whole site ("example.com") or a page already typed in full is where you are going, not the start of a page deeper in it.
+  const whole = want.replace(/\/$/, "");
+  if (bares.some((bare) => bare.toLowerCase() === whole || bare.split("/")[0]!.toLowerCase() === whole)) return "";
+  for (const bare of bares) {
     if (bare.toLowerCase().startsWith(want) && bare.length > want.length) return bare.slice(want.length);
   }
   return "";
@@ -178,4 +181,17 @@ export function replayStep(key: string, at: number, total: number): number | nul
   if (key === "Home") return 0;
   if (key === "End") return total - 1;
   return null;
+}
+
+/// A page that could not be opened, in plain words: what happened, and what to try. `code` is Chromium's name for it.
+export function failWords(failed: { url: string; code: string }): { title: string; detail: string } {
+  const host = (() => { try { return new URL(failed.url).host; } catch { return ""; } })() || "this page", code = failed.code.replace(/^net::/, "");
+  if (code === "ERR_CONNECTION_REFUSED") return { title: `Nothing answers at ${host}`, detail: localPage(failed.url) ? "Its server isn’t running. Start it, then try again." : "The site refused the connection. It may be down for now." };
+  if (code === "ERR_NAME_NOT_RESOLVED") return { title: `Can’t find ${host}`, detail: "Check the address for a typo." };
+  if (code === "ERR_INTERNET_DISCONNECTED") return { title: "You’re offline", detail: `${host} opens once you’re connected again.` };
+  if (/TIMED_OUT$/.test(code)) return { title: `${host} took too long to answer`, detail: "It may be busy or down for now." };
+  if (/^ERR_(CERT|SSL|BAD_SSL)/.test(code)) return { title: `${host} isn’t secure`, detail: "Its certificate can’t be trusted, so the page was not opened." };
+  if (code === "ERR_TOO_MANY_REDIRECTS") return { title: `${host} keeps sending you in circles`, detail: "Clearing its sign-in, or signing in again, often helps." };
+  if (code === "ERR_BLOCKED_BY_CLIENT") return { title: `${host} was not opened`, detail: "Demesne keeps pages on the internet away from this computer and your local network." };
+  return { title: `Couldn’t open ${host}`, detail: `The connection failed (${code}).` };
 }

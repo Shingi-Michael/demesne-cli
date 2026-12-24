@@ -43,6 +43,7 @@ test("find and zoom keys pressed on the chat's page go to its bar", () => {
   expect(browserKey(key("+", { shift: true }), true)).toBe("zoom-in");
   expect(browserKey(key("-"), true)).toBe("zoom-out");
   expect(browserKey(key("0"), true)).toBe("zoom-reset");
+  for (const [pressed, does] of [["w", "close-tab"], ["r", "reload"], ["[", "back"], ["]", "forward"]] as const) expect(browserKey(key(pressed), true)).toBe(does);
   // Ctrl is the key off a Mac; ⌘ is on one. Typing and other shortcuts stay the page's.
   expect(browserKey(key("f", { meta: false, control: true }), false)).toBe("find");
   expect(browserKey(key("f", { meta: false, control: true }), true)).toBe("");

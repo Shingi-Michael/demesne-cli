@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { failWords, replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -144,6 +144,8 @@ test("the address bar says when a page was open, and fills in the rest of one yo
   expect(completeAddress("slow", ["https://www.slowpour.co/pricing", "https://slowpour.co/cart"])).toBe("pour.co/pricing");
   expect(completeAddress("SlowPour.co/c", ["https://slowpour.co/pricing", "https://slowpour.co/cart"])).toBe("art");
   expect(completeAddress("slowpour.co/cart", ["https://slowpour.co/cart/"])).toBe("");
+  expect(completeAddress("slowpour.co", ["https://slowpour.co/pricing"])).toBe("");
+  expect(completeAddress("localhost:5173/", ["http://localhost:5173/plans"])).toBe("");
   expect(completeAddress("slow pour", ["https://slowpour.co/"])).toBe("");
 });
 
@@ -155,4 +157,12 @@ test("a replay shows the steps that did something, each picture with its step's 
   expect(frames.map((one) => [one.toolCallId, one.label])).toEqual([["a", "did open"], ["c", "did click"]]);
   expect(replayWhere(1, 4)).toBe("2 of 4");
   expect([replayStep("ArrowLeft", 0, 4), replayStep("ArrowRight", 3, 4), replayStep("ArrowRight", 1, 4), replayStep("End", 0, 4), replayStep("Home", 3, 4), replayStep("a", 1, 4)]).toEqual([0, 3, 2, 3, 0, null]);
+});
+
+test("a page that could not be opened is said in plain words", () => {
+  expect(failWords({ url: "http://localhost:5173/", code: "ERR_CONNECTION_REFUSED" })).toEqual({ title: "Nothing answers at localhost:5173", detail: "Its server isn’t running. Start it, then try again." });
+  expect(failWords({ url: "https://exmaple.test/a", code: "net::ERR_NAME_NOT_RESOLVED" }).title).toBe("Can’t find exmaple.test");
+  expect(failWords({ url: "https://a.test/", code: "ERR_CONNECTION_TIMED_OUT" }).title).toBe("a.test took too long to answer");
+  expect(failWords({ url: "https://a.test/", code: "ERR_CERT_DATE_INVALID" }).title).toBe("a.test isn’t secure");
+  expect(failWords({ url: "https://a.test/", code: "ERR_ODD" }).detail).toBe("The connection failed (ERR_ODD).");
 });

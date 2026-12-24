@@ -14,7 +14,7 @@ import { parseMailTurn } from "../../../packages/protocol/src/heartbeat-mail.ts"
 import { parseThreadReport } from "../../../packages/protocol/src/thread-report.ts";
 import { browserTarget } from "./browser-row.ts";
 import { clockWords } from "./clock.ts";
-import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab } from "./browser-split.ts";
+import { browserSteps, completeAddress, replayableSteps, replayFrames, replayStep, replayWhere, type ReplayShot, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, type OutsideSignin, handOverAsk, keyInputs, localPage, pagePoint, RING_MS, ringSpot, openableOutside, shownAddress, splitDoing, splitOpen, splitWidth, tabName, zoomWords, type SplitDownload, type SplitTab, failWords } from "./browser-split.ts";
 import { parseThreadNote } from "../../../packages/protocol/src/thread-note.ts";
 import { light as threadLight, threadBriefHTML, threadsNews, threadReportHTML, threadsBegunHTML, threadsMessageHTML, threadsRibbonHTML, threadSideFix, threadSideHeadHTML, type ThreadsLook, type ThreadState } from "./threads-view.ts";
 import { agentPlace, projectSlug, type NearbyAgent } from "../../../packages/protocol/src/agents-nearby.ts";
@@ -1446,6 +1446,7 @@ tabStrip?.addEventListener("dragend", () => {
 });
 // The Mac's ⌘W comes from the menu.
 document.addEventListener("demesne:close-tab", () => {
+  if (split.open && document.activeElement?.closest("#browser-split")) { closeSplitTab(); return; }
   if (state?.session && inSession() && !pageOpen && !inAssistant()) void act(async () => closeTab(state!.session!.id));
   else void act(async () => closeTab(""));
 });
@@ -1651,7 +1652,7 @@ function card(name: keyof typeof CARD_ICON, line: string, right: string, body: s
 // The chat's browser, beside the chat (pass 248 D) ---------------------------
 
 /// The split's own state: which chat, whether it is open, what you closed, the newest picture.
-type SplitFrame = { src: string; /** The page itself is on show (a real view the app puts over the split), not a picture. */ live?: boolean; width: number; height: number; url: string; title: string; back: boolean; forward: boolean; /** The page is still loading: a thin silver line runs along the bar. */ loading?: boolean; /** How far you zoomed it, when not 100%. */ zoom?: number; /** A site on the internet: whether ads and trackers are blocked, and how many were. */ shield?: { on: boolean; blocked: number } };
+type SplitFrame = { src: string; /** The page itself is on show (a real view the app puts over the split), not a picture. */ live?: boolean; width: number; height: number; url: string; title: string; back: boolean; forward: boolean; /** The page is still loading: a thin silver line runs along the bar. */ loading?: boolean; /** How far you zoomed it, when not 100%. */ zoom?: number; /** A site on the internet: whether ads and trackers are blocked, and how many were. */ shield?: { on: boolean; blocked: number }; /** The page could not be opened: where, and why. */ failed?: { url: string; code: string } };
 const split = {
   session: "", open: false, openedTurn: null as string | null, closedTurn: null as string | null, closedAsk: null as string | null,
   seq: 0, frame: null as null | SplitFrame,
@@ -1662,6 +1663,10 @@ const split = {
   tabs: [] as SplitTab[],
   /// A new tab you opened: the home screen (just the Demesne logo) shows until you go somewhere.
   home: false,
+  /// What you typed, from Enter until the browser has it: the bar shows where you are going, not where you were.
+  going: "",
+  /// The last page that really opened here.
+  arrived: "",
   ringAt: 0,
   /// Find on the page (⌘F): the bar under the toolbar, what you typed, and where it is in the matches.
   find: { open: false, text: "", found: null as null | { matches: number; at: number } },
@@ -1699,7 +1704,7 @@ function renderBrowserSplit() {
   if (!s?.session || !inSession() || pageOpen) { app.classList.remove("browser-split-on"); aside.hidden = true; placeSplitView(); return; }
   if (split.session !== s.session.id) {
     splitReplay = null;
-    Object.assign(split, { session: s.session.id, open: false, openedTurn: null, closedTurn: null, closedAsk: null, seq: 0, frame: null, held: null, tabs: [], home: false, ringAt: 0, find: { open: false, text: "", found: null }, outside: null });
+    Object.assign(split, { session: s.session.id, open: false, openedTurn: null, closedTurn: null, closedAsk: null, seq: 0, frame: null, held: null, tabs: [], home: false, going: "", arrived: "", ringAt: 0, find: { open: false, text: "", found: null }, outside: null });
     // Another chat's page does not stay up while this one's first picture comes.
     splitDrawn = splitWanted = ""; const old = aside.querySelector<HTMLCanvasElement>(".bs-page"); if (old) old.hidden = true;
   }
@@ -1724,6 +1729,7 @@ function renderBrowserSplit() {
   aside.classList.toggle("yours", yours && !split.home);
   aside.classList.toggle("done", !run);
   aside.classList.toggle("home", split.home || !split.frame);
+  renderSplitFail(aside);
   renderSplitHead(aside, doing);
   renderSplitTabs(aside, yours);
   renderSplitFind(aside);
@@ -1796,7 +1802,7 @@ let splitPlaced = "";
 function placeSplitView() {
   const aside = el("browser-split"), view = aside.querySelector<HTMLElement>(".bs-view");
   let rect: { x: number; y: number; width: number; height: number } | null = null;
-  if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.home && document.visibilityState === "visible") {
+  if (view && split.open && !aside.hidden && !splitReplay && split.frame?.live && !split.frame.failed && !split.home && document.visibilityState === "visible") {
     const box = view.getBoundingClientRect();
     // While the page is yours and the model waits, its amber edge stays in sight around it.
     const edge = aside.classList.contains("yours") && !aside.classList.contains("done") ? 2 : 0;
@@ -1816,13 +1822,17 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   const page = Boolean(split.frame);
   aside.querySelector<HTMLButtonElement>('[data-go="back"]')!.disabled = !page || !(split.home || split.frame?.back);
   aside.querySelector<HTMLButtonElement>('[data-go="forward"]')!.disabled = !page || split.home || !split.frame?.forward;
-  aside.querySelector<HTMLButtonElement>('[data-go="reload"]')!.disabled = !page || split.home;
+  // While a page loads, reload is stop, as in any browser.
+  const loading = Boolean(split.going || (split.frame?.loading && !split.home)), again = aside.querySelector<HTMLButtonElement>(".bs-reload")!;
+  again.disabled = !page || split.home;
+  const does = loading ? "stop" : "reload";
+  if (again.dataset.go !== does) { again.dataset.go = does; again.innerHTML = BS_ICONS[loading ? "close" : "reload"]; again.title = loading ? "Stop" : "Reload"; again.setAttribute("aria-label", again.title); }
   aside.querySelector<HTMLButtonElement>('[data-go="new"]')!.disabled = !page;
   aside.querySelector<HTMLButtonElement>('[data-go="outside"]')!.disabled = split.home || !openableOutside(split.frame?.url);
   url.readOnly = !page;
   url.tabIndex = page ? 0 : -1;
   url.placeholder = split.home ? "Type an address" : "";
-  if (document.activeElement !== url) url.value = split.home ? "" : shownAddress(split.frame?.url);
+  if (document.activeElement !== url) url.value = split.going ? shownAddress(split.going) : split.home ? "" : shownAddress(split.frame?.failed?.url || split.frame?.url);
   url.title = split.frame?.title ?? "";
   const words = aside.querySelector<HTMLElement>(".bs-doing")!;
   const html = doing ? `<i></i><span>${h(doing.words)}</span>` : "";
@@ -1830,7 +1840,7 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   words.className = `bs-doing ${doing?.tone ?? ""}`;
   words.title = doing?.words ?? "";
   words.hidden = !doing || split.home;
-  aside.querySelector<HTMLElement>(".bs-load")!.hidden = !(split.frame?.loading && !split.home);
+  aside.querySelector<HTMLElement>(".bs-load")!.hidden = !loading;
   // Pointing works on the page itself (the real view in the window), and doesn't take it from the model.
   const aim = aside.querySelector<HTMLButtonElement>('[data-go="point"]')!, aiming = pointing === "browser";
   aim.disabled = !split.frame?.live || split.home;
@@ -1855,6 +1865,15 @@ function renderSplitHead(aside: HTMLElement, doing: { tone: string; words: strin
   const zoom = aside.querySelector<HTMLButtonElement>(".bs-zoom")!, zoomed = split.home ? "" : zoomWords(split.frame?.zoom);
   if (zoom.textContent !== zoomed) zoom.textContent = zoomed;
   zoom.hidden = !zoomed;
+}
+/// A page that could not be opened: the split says what happened and offers to try again, where it was a blank white page.
+function renderSplitFail(aside: HTMLElement) {
+  const box = aside.querySelector<HTMLElement>(".bs-fail")!, failed = split.home || splitReplay || split.going ? undefined : split.frame?.failed;
+  aside.classList.toggle("failed", Boolean(failed));
+  box.hidden = !failed;
+  if (!failed) return;
+  const words = failWords(failed), html = `<b>${h(words.title)}</b><p>${h(words.detail)}</p><button type="button">Try again</button>`;
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 /// The find bar (⌘F): under the toolbar, it pushes the page down a little rather than covering it.
 function renderSplitFind(aside: HTMLElement) {
@@ -1946,8 +1965,24 @@ document.addEventListener("demesne:browser-key", (event) => {
   if (key === "address" || key === "new-tab") void openSplitYourself(key === "new-tab");
   else if (key === "find") openFind();
   else if (key === "find-next" || key === "find-back") { if (split.find.open) void findOnPage(true, key === "find-back"); else openFind(); }
+  else if (key === "close-tab") closeSplitTab();
+  else if (key === "reload" || key === "back" || key === "forward") void goInSplit(key);
   else if (key === "zoom-in" || key === "zoom-out" || key === "zoom-reset") void zoomPage(key === "zoom-in" ? "in" : key === "zoom-out" ? "out" : "reset");
 });
+/// ⌘R, ⌘[ and ⌘]: the bar's reload, back and forward, from the keys.
+async function goInSplit(what: "reload" | "back" | "forward") {
+  if (!split.frame || (what !== "back" && split.home)) return;
+  if (!split.held) await takeSplit();
+  if (!split.held) return;
+  if (what === "back" && split.home) { split.home = false; showSplitPicture(el("browser-split")); renderBrowserSplit(); return; }
+  split.personAt = Date.now();
+  await api("browser-go", { to: what }).catch((error) => fail(error));
+}
+/// ⌘W in the browser closes its tab, not the chat's: the new tab first, then the page on show, and the browser itself with its last page.
+function closeSplitTab() {
+  const aside = el("browser-split"), chip = aside.querySelector<HTMLButtonElement>(".bs-chip.on .bs-tab-x");
+  if (chip) chip.click(); else aside.querySelector<HTMLButtonElement>(".bs-close")?.click();
+}
 /// One chip per tab, when the chat's browser has more than one. While the page is yours, a chip switches to it.
 function renderSplitTabs(aside: HTMLElement, _yours: boolean) {
   const row = aside.querySelector<HTMLElement>(".bs-tabs")!;
@@ -1957,8 +1992,11 @@ function renderSplitTabs(aside: HTMLElement, _yours: boolean) {
   const chips = split.tabs.map((tab) => { const on = tab.active && !split.home, name = tabName(tab); return `<span class="bs-chip${on ? " on" : ""}"><button type="button" class="bs-tab${on ? " on" : ""}" data-tab="${tab.n}" ${on ? "disabled" : ""} title="${h(tab.url)}">${h(name)}</button>${closable ? close(String(tab.n), name) : ""}</span>`; });
   if (split.home) chips.push(`<span class="bs-chip on"><button type="button" class="bs-tab on" disabled>New tab</button>${close("home", "New tab")}</span>`);
   const html = chips.length > 1 ? chips.join("") : "";
-  if (row.dataset.html !== html) { row.innerHTML = html; row.dataset.html = html; }
+  const changed = row.dataset.html !== html;
+  if (changed) { row.innerHTML = html; row.dataset.html = html; }
   row.hidden = !html;
+  // The tab you are on stays in sight when there are more than fit.
+  if (changed) row.querySelector(".bs-chip.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 /// Shows the picture of the page (the hidden browser; the real page in the window needs none).
 /// The picture is drawn on a canvas, and only once it is ready: the last one stays up meanwhile.
@@ -2016,14 +2054,14 @@ function showSplitRing(aside: HTMLElement, pointer: { x: number; y: number; ago:
 function buildBrowserSplit(aside: HTMLElement) {
   aside.setAttribute("aria-label", BROWSER_SPLIT_LABEL);
   aside.innerHTML = `<div class="bs-grip" role="separator" aria-orientation="vertical" aria-label="Drag to resize"></div>`
-    + `<div class="bs-head"><span class="bs-nav">${splitButton("back", "Back")}${splitButton("forward", "Forward")}${splitButton("reload", "Reload")}</span>`
+    + `<div class="bs-head"><span class="bs-nav">${splitButton("back", "Back")}${splitButton("forward", "Forward")}${splitButton("reload", "Reload").replace('class="bs-icon"', 'class="bs-icon bs-reload"')}</span>`
     + `<label class="bs-addr"><input class="bs-url" readonly spellcheck="false" autocomplete="off" aria-label="Address"><span class="bs-doing" hidden></span></label>`
     + `<button type="button" class="bs-shield" data-go="shield" hidden></button><button type="button" class="bs-down" data-go="downloads" hidden></button><button type="button" class="bs-zoom" data-go="zoom-reset" title="Back to 100%" hidden></button>${splitButton("point", "Point at something on the page", "point")}${splitButton("new", "New tab", "plus")}${splitButton("outside", "Open in your browser", "out")}<button type="button" class="bs-icon bs-close" data-action="browser-split-close" aria-label="Close the browser" title="Close the browser">${BS_ICONS.close}</button><i class="bs-load" hidden></i></div>`
     + `<div class="bs-suggest" role="listbox" aria-label="Pages the browser has been to" hidden></div>`
     + `<div class="bs-tabs" hidden></div>`
     + `<div class="bs-find" role="search" hidden><input class="bs-find-text" spellcheck="false" autocomplete="off" placeholder="Find on page" aria-label="Find on page"><span class="bs-find-count" aria-live="polite"></span>`
     + `<button type="button" class="bs-icon" data-find="back" aria-label="Previous match" title="Previous match">${BS_ICONS.up}</button><button type="button" class="bs-icon" data-find="next" aria-label="Next match" title="Next match">${BS_ICONS.down}</button><button type="button" class="bs-icon" data-find="close" aria-label="Close find" title="Close (Esc)">${BS_ICONS.close}</button></div>`
-    + `<div class="bs-view"><div class="bs-stage"><canvas class="bs-page" aria-hidden="true" hidden></canvas><i class="bs-ring" hidden></i></div><div class="bs-home"><svg viewBox="0 0 100 100" role="img" aria-label="Demesne"><use href="#demesne-mark"/></svg></div></div>`;
+    + `<div class="bs-view"><div class="bs-stage"><canvas class="bs-page" aria-hidden="true" hidden></canvas><i class="bs-ring" hidden></i></div><div class="bs-fail" role="status" hidden></div><div class="bs-home"><svg viewBox="0 0 100 100" role="img" aria-label="Demesne"><use href="#demesne-mark"/></svg></div></div>`;
   const view = aside.querySelector<HTMLElement>(".bs-view")!, img = aside.querySelector<HTMLCanvasElement>(".bs-page")!;
   const yours = splitYours;
   const send = (events: unknown[]) => { if (events.length) void api("browser-input", { events }).catch(() => {}); };
@@ -2111,15 +2149,19 @@ function buildBrowserSplit(aside: HTMLElement) {
     split.personAt = Date.now();
     url.blur();
     if (!await own()) return;
-    split.home = false;
+    split.home = false; split.going = to;
+    renderBrowserSplit();
+    const chat = split.session;
     try { await api("browser-go", { to, ...(fresh ? { newTab: true } : {}) }); }
-    catch (error) { fail(error); }
+    catch (error) { if (split.session === chat && fresh) split.home = true; fail(error); }
+    if (split.session !== chat) return;
+    split.going = "";
     showSplitPicture(aside); renderBrowserSplit();
   });
   url.addEventListener("focus", () => {
     if (url.readOnly) return;
     // The whole address while you edit it.
-    if (!split.home) url.value = split.frame?.url ?? url.value;
+    if (!split.home) url.value = split.going || (split.frame?.failed?.url || split.frame?.url) || url.value;
     url.select();
   });
   url.addEventListener("blur", () => { closeSuggest(); renderBrowserSplit(); });
@@ -2134,12 +2176,20 @@ function buildBrowserSplit(aside: HTMLElement) {
     if (what === "shield") { const on = split.frame?.shield?.on === false; void api("browser-shield", { on }).then(() => { if (split.frame?.shield) { split.frame.shield = { on, blocked: 0 }; renderBrowserSplit(); } }).catch((error) => fail(error)); return; }
     if (what === "downloads") { const last = splitDownloads.get(split.session)?.at(-1); if (last) void api("desktop-show-download", { path: last.path }).catch((error) => fail(error)); return; }
     if (what === "outside") { const address = split.frame?.url; if (openableOutside(address)) void api("open-link", { url: address }).catch(() => {}); return; }
+    if (what === "stop") { split.going = ""; go("stop"); renderBrowserSplit(); return; }
     if (!await own()) return;
     if (what === "new") { home(true); url.focus(); return; }
     // Back from a new tab is the page it was opened over.
     if (what === "back" && split.home) { home(false); return; }
     split.personAt = Date.now();
     go(what);
+  });
+  aside.querySelector<HTMLElement>(".bs-fail")!.addEventListener("click", async (event) => {
+    if (!(event.target as HTMLElement).closest("button")) return;
+    const to = split.frame?.failed?.url;
+    if (!to || !await own()) return;
+    split.personAt = Date.now();
+    go(to);
   });
   aside.querySelector<HTMLElement>(".bs-tabs")!.addEventListener("click", (event) => {
     // A chip's ×: the new tab goes back to the page it was opened over; a page's tab closes (closing one is using the browser, so the page is yours).
@@ -2260,7 +2310,7 @@ async function pumpBrowserFrames() {
     while (split.open && state?.session?.id === split.session && !pageOpen) {
       if (document.visibilityState !== "visible") { await new Promise((resolve) => setTimeout(resolve, 500)); continue; }
       const session = split.session;
-      type Got = { seq?: number; src?: string; live?: boolean; width?: number; height?: number; url?: string; title?: string; back?: boolean; forward?: boolean; loading?: boolean; zoom?: number; shield?: { on: boolean; blocked: number }; held?: "model" | "person"; tabs?: SplitTab[]; pointer?: { x: number; y: number; ago: number }; outside?: OutsideSignin };
+      type Got = { seq?: number; src?: string; live?: boolean; width?: number; height?: number; url?: string; title?: string; back?: boolean; forward?: boolean; loading?: boolean; zoom?: number; shield?: { on: boolean; blocked: number }; failed?: { url: string; code: string }; held?: "model" | "person"; tabs?: SplitTab[]; pointer?: { x: number; y: number; ago: number }; outside?: OutsideSignin };
       let got: Got | null = null;
       // The view's shape, so the page is drawn as tall as the split shows it.
       const view = el("browser-split").querySelector<HTMLElement>(".bs-view");
@@ -2279,14 +2329,20 @@ async function pumpBrowserFrames() {
         (window as unknown as { __at?: number }).__at = Number((got as { at?: number }).at) || 0;
         split.seq = Number(got.seq);
         const first = !split.frame, before = split.frame;
-        split.frame = { src: got.src ?? "", ...(got.live ? { live: true } : {}), width: Number(got.width) || 1280, height: Number(got.height) || 800, url: String(got.url ?? ""), title: String(got.title ?? ""), back: Boolean(got.back), forward: Boolean(got.forward), ...(got.loading ? { loading: true } : {}), ...(typeof got.zoom === "number" && got.zoom > 0 ? { zoom: got.zoom } : {}), ...(got.shield ? { shield: got.shield } : {}) };
+        split.frame = { src: got.src ?? "", ...(got.live ? { live: true } : {}), width: Number(got.width) || 1280, height: Number(got.height) || 800, url: String(got.url ?? ""), title: String(got.title ?? ""), back: Boolean(got.back), forward: Boolean(got.forward), ...(got.loading ? { loading: true } : {}), ...(typeof got.zoom === "number" && got.zoom > 0 ? { zoom: got.zoom } : {}), ...(got.shield ? { shield: got.shield } : {}), ...(got.failed ? { failed: got.failed } : {}) };
         const tabs = Array.isArray(got.tabs) ? got.tabs : [];
         if (JSON.stringify(tabs) !== JSON.stringify(split.tabs)) { split.tabs = tabs; redraw = true; }
         showSplitPicture(aside);
         showSplitRing(aside, got.pointer);
-        if (first || before?.url !== split.frame.url || before?.title !== split.frame.title || before?.back !== split.frame.back || before?.forward !== split.frame.forward || Boolean(before?.loading) !== Boolean(split.frame.loading) || before?.zoom !== split.frame.zoom || JSON.stringify(before?.shield) !== JSON.stringify(split.frame.shield)) redraw = true;
+        if (first || before?.url !== split.frame.url || before?.title !== split.frame.title || before?.back !== split.frame.back || before?.forward !== split.frame.forward || Boolean(before?.loading) !== Boolean(split.frame.loading) || before?.zoom !== split.frame.zoom || JSON.stringify(before?.shield) !== JSON.stringify(split.frame.shield) || JSON.stringify(before?.failed) !== JSON.stringify(split.frame.failed)) redraw = true;
         // You went somewhere yourself: that page goes with your next message.
-        if ((split.held === "person" || Date.now() - split.personAt < 10_000) && split.frame.url && (before?.url !== split.frame.url || (ridingPage?.url === split.frame.url && ridingPage.title !== split.frame.title))) rideWith(session, split.frame.url, split.frame.title);
+        // Only once it is really there: a page still on its way, or one that could not be opened, is nothing to show the model.
+        const now = split.frame, yoursNow = split.held === "person" || Date.now() - split.personAt < 10_000;
+        if (now.failed) { if (yoursNow && ridingPage?.chat === session) { ridingPage = null; renderComposer(); } }
+        else if (now.url && (!now.loading || now.title)) {
+          if (yoursNow && (split.arrived !== now.url || (ridingPage?.url === now.url && ridingPage.title !== now.title))) rideWith(session, now.url, now.title);
+          split.arrived = now.url;
+        }
         // A new page: what you are finding is looked for on it.
         if (before && before.url !== split.frame.url && split.find.open && split.find.text) void findOnPage(false);
       }
@@ -10028,6 +10084,9 @@ document.addEventListener("keydown", (event) => {
     if (pressed === "g" && split.find.open) { event.preventDefault(); void findOnPage(true, event.shiftKey); return; }
     // ⌘T in the browser is a new browser tab, not a new chat.
     if (pressed === "t" && !event.shiftKey) { event.preventDefault(); void openSplitYourself(true); return; }
+    if (pressed === "w" && !event.shiftKey) { event.preventDefault(); closeSplitTab(); return; }
+    if (pressed === "r" && !event.shiftKey) { event.preventDefault(); void goInSplit("reload"); return; }
+    if (event.key === "[" || event.key === "]") { event.preventDefault(); void goInSplit(event.key === "[" ? "back" : "forward"); return; }
   }
   // ⌘L: the chat's browser, opened by you, at its address bar (pass 289).
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "l" && state.session && inSession() && !pageOpen) {

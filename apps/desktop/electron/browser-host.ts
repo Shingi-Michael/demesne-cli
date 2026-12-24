@@ -52,6 +52,9 @@ const HELD_FPS = 30, HELD_FRAME_MS = 33;
 const WATCH_MS = 4000;
 /// A chat's tab is closed after this long untouched.
 const IDLE_MS = 20 * 60_000;
+/// How long an address you typed holds the browser before the bar simply follows the page as it loads;
+/// how long the model's open waits for a page to answer at all, and then for it to finish once it is up.
+const PERSON_GO_MS = 1500, MODEL_LOAD_MS = 30_000, LOAD_GRACE_MS = 5000, UP_WAIT_MS = 2500;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /// Where the browser may go: this computer's own servers, and files.
@@ -94,7 +97,15 @@ interface Tab { win: Pane; chat: Chat; n: number; width: "desktop" | "phone"; si
   /// You are pointing at something on it: your clicks pick, they don't take the page.
   pointing?: boolean;
   /// Sends a Google sign-in to the person's own browser (see addTab).
-  outside?: (url: string) => void }
+  outside?: (url: string) => void;
+  /// Where it is going while that page has not answered yet: the bar shows it, not the page being left.
+  pending?: string;
+  /// Its page is up, though pictures and trackers may still be coming in.
+  up?: boolean;
+  /// It had its time to finish: the next step does not wait for the same slow picture again.
+  waited?: boolean;
+  /// The page that could not be opened, and why (Chromium's name for it): the split says so instead of a blank page.
+  failure?: { url: string; code: string } }
 /// A chat's browser: its tabs, which one is active, and whether the person has it.
 interface Chat { /** How sharp its tabs draw: device pixels per page pixel (2 on a Retina screen). Fixed when a tab is made. */ sharp: number; id: string; tabs: Map<number, Tab>; active: number; next: number; held: boolean; queue: Promise<unknown>; used: number; profile: unknown; downloads: string | null; anySite?: boolean }
 /// A request this computer's page made, for the model to read the answer of.
@@ -207,7 +218,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
   };
   const answer = (id: unknown, result: Record<string, unknown>) => write({ id, ...result });
   const activeTab = (chat: Chat | undefined) => chat ? chat.tabs.get(chat.active) : undefined;
-  const tabList = (chat: Chat) => [...chat.tabs.values()].map((tab) => ({ n: tab.n, url: tab.win.isDestroyed() ? "" : tab.win.webContents.getURL(), title: tab.win.isDestroyed() ? "" : tab.win.webContents.getTitle(), ...(tab.n === chat.active ? { active: true } : {}) }));
+  const tabList = (chat: Chat) => [...chat.tabs.values()].map((tab) => ({ n: tab.n, url: tab.win.isDestroyed() ? "" : tab.failure?.url ?? (tab.win.webContents.getURL() || tab.pending || ""), title: tab.win.isDestroyed() ? "" : tab.win.webContents.getTitle(), ...(tab.n === chat.active ? { active: true } : {}) }));
 
   const isWatched = (tab: Tab) => !tab.win.isDestroyed() && (watched.get(tab.chat.id) ?? 0) >= Date.now() && tab.chat.active === tab.n;
   /// A picture of a watched tab, sent as an event the daemon keeps for the desktop. `ratio` is its height over its width.
@@ -218,7 +229,8 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     tab.last = { jpeg, ratio };
     const contents = tab.win.webContents;
     write({ event: "frame", chat: tab.chat.id, at: Date.now(), jpeg, ...(inApp ? { live: true } : {}), width: view.width, height: Math.round(view.width * ratio),
-      url: contents.getURL(), title: contents.getTitle(), handover: tab.chat.held, tabs: tabList(tab.chat),
+      url: tab.pending && contents.isLoading() ? tab.pending : contents.getURL(), title: tab.pending && contents.isLoading() ? "" : contents.getTitle(), handover: tab.chat.held, tabs: tabList(tab.chat),
+      ...(tab.failure ? { failed: tab.failure } : {}),
       ...(tab.pointer ? { pointer: { x: tab.pointer.x, y: tab.pointer.y, ago: Date.now() - tab.pointer.at } } : {}),
       back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(), ...(contents.isLoading() ? { loading: true } : {}),
       ...(!tab.local && shields.ready ? { shield: { on: shields.on(siteOf(contents.getURL())), blocked: tab.stopped } } : {}),
@@ -316,7 +328,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     const size = async () => {
       if (tab.win.isDestroyed()) return;
       const [width, height] = tab.win.getContentSize();
-      const inner = await contents.executeJavaScript("innerWidth").catch(() => -1) as number;
+      const inner = await contents.mainFrame.executeJavaScript("innerWidth").catch(() => -1) as number;
       if (inner === 0 || tab.sized) { tab.sized = true; await contents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: tab.chat.sharp, mobile: tab.width === "phone" }).catch(() => {}); }
     };
     if (contents.isLoading() || !contents.getURL()) contents.once("dom-ready", () => void size()); else void size();
@@ -611,14 +623,25 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       if (tab.local || tab.win.isDestroyed()) return;
       const page = contents.getURL(), site = siteOf(page);
       if (!shields.on(site)) return;
-      void contents.executeJavaScript(PAGE_MARKS).then((seen: { classes: string[]; ids: string[]; hrefs: string[] }) => {
+      void (contents.mainFrame.executeJavaScript(PAGE_MARKS) as Promise<{ classes: string[]; ids: string[]; hrefs: string[] }>).then((seen) => {
         const css = shields.styles(site, page, seen);
         if (css && !tab.win.isDestroyed() && contents.getURL() === page) void contents.insertCSS(css, { cssOrigin: "user" }).catch(() => {});
       }).catch(() => {});
     };
     contents.on("dom-ready", hide);
     contents.on("did-stop-loading", hide);
+    // A page that could not be opened leaves Chromium's blank error page: the split says why instead.
+    contents.on("did-start-navigation", (details) => { if (details.isMainFrame && !details.isSameDocument) { tab.failure = undefined; tab.up = tab.waited = false; } });
+    contents.on("dom-ready", () => { tab.up = true; });
+    contents.on("did-fail-load", (_event, code, description, url, main) => {
+      if (!main || code === -3) return;
+      tab.failure = { url: url || tab.pending || contents.getURL(), code: description || `ERR_${code}` };
+      tab.pending = undefined;
+      frameSoon(tab);
+    });
+    contents.on("did-stop-loading", () => { tab.pending = undefined; });
     contents.on("did-navigate", (_event, url) => {
+      tab.pending = undefined;
       tab.stopped = 0;
       tab.local = localAddress(url);
       watchNetwork(tab);
@@ -652,6 +675,24 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     fit(tab);
     if (inApp) relayout();
     return tab;
+  }
+
+  /// Goes to an address without holding the chat's browser until the last picture and tracker on the page
+  /// has come in (which on some sites is never): the person's own address is back once the page is under way,
+  /// the model's once the page is up and has had a few seconds to finish. A page that can't be opened throws.
+  async function navigate(tab: Tab, url: string, person: boolean): Promise<void> {
+    const contents = tab.win.webContents;
+    tab.pending = url; tab.failure = undefined;
+    let failed: unknown = null;
+    const done = tab.win.loadURL(url).then(() => "done" as const, (error: unknown) => { failed = error; return "done" as const; });
+    let up = () => {};
+    const ready = new Promise<"up">((resolve) => { up = () => resolve("up"); contents.once("dom-ready", up); });
+    try {
+      const first = await Promise.race([done, ready, settle(person ? PERSON_GO_MS : MODEL_LOAD_MS).then(() => "late" as const)]);
+      if (first === "up" && !person) { await Promise.race([done, settle(LOAD_GRACE_MS)]); tab.waited = true; }
+    } finally { contents.removeListener("dom-ready", up); }
+    if (failed) throw failed;
+    frameSoon(tab);
   }
 
   async function run(chat: Chat, command: Command): Promise<Record<string, unknown>> {
@@ -694,9 +735,13 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     if (action === "handover" && (!tab || tab.win.isDestroyed())) { chat.held = command.on === true; return { url: "", title: "", handover: chat.held }; }
     if (!tab || tab.win.isDestroyed()) return { error: "No page is open yet: start with action open." };
     const { win } = tab, contents = win.webContents;
-    const js = <T>(code: string) => contents.executeJavaScript(code) as Promise<T>;
+    // On the frame itself: webContents' own executeJavaScript waits until every last picture is in, which on some pages is never.
+    const js = <T>(code: string) => contents.mainFrame.executeJavaScript(code) as Promise<T>;
     const loaded = async () => {
-      if (contents.isLoading()) await Promise.race([new Promise<void>((resolve) => contents.once("did-stop-loading", () => resolve())), settle(8000)]);
+      if (contents.isLoading() && !(tab!.up && tab!.waited)) {
+        await Promise.race([new Promise<void>((resolve) => contents.once("did-stop-loading", () => resolve())), settle(tab!.up ? UP_WAIT_MS : 8000)]);
+        tab!.waited = tab!.up;
+      }
       await js(TRY_RUNTIME).catch(() => {}); await js(BROWSER_RUNTIME).catch(() => {});
     };
     const page = async (withOutline: boolean, more: Record<string, unknown> = {}) => {
@@ -722,18 +767,26 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       tab.local = site === null;
       watchNetwork(tab);
       tab.errors.length = tab.failed.length = tab.blocked.length = 0;
-      try { await win.loadURL(url); } catch (error) {
+      try { await navigate(tab, url, action === "go"); } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         tab.local = localAddress(contents.getURL() || "about:blank");
         // A redirect that left the approved sites: say where it wanted to go.
         if (tab.blocked.length) return { error: `${url} sends you on elsewhere. ${tab.blocked.splice(0).join("; ")}` };
+        // Your own address that can't be opened: the split says why, in place of the page.
+        if (action === "go" && !/ERR_ABORTED/.test(message)) { frameSoon(tab); return { ok: true, url, failed: message.replace(/^.*?(ERR_[A-Z_]+).*$/s, "$1") }; }
         if (!/ERR_ABORTED/.test(message)) return { error: `Could not open ${url}: ${message.replace(/^.*?(ERR_[A-Z_]+).*$/s, "$1")}` };
       }
-      await Promise.race([js("document.fonts.ready.then(() => true)").catch(() => true), settle(3000)]);
+      // Your own address: the bar follows the page as it loads, so there is nothing to wait for here.
+      if (action === "go") { frameSoon(tab); return { ok: true, url: tab.pending ?? contents.getURL(), title: contents.getTitle() }; }
+      await Promise.race([js("document.fonts.ready.then(() => true)").catch(() => true), settle(contents.isLoading() ? 500 : 3000)]);
       await settle(250);
       return page(action === "open");
     }
+    // Trying again a page that could not be opened goes to its address, even when nothing opened here before it.
+    if (action === "go" && command.to === "reload" && chat.held && tab.failure) { await navigate(tab, tab.failure.url, true).catch(() => {}); frameSoon(tab); return { ok: true }; }
     if (contents.getURL() === "" || contents.getURL() === "about:blank") return { error: "No page is open yet: start with action open." };
+    // You changed tabs: nothing to read, so nothing to wait for while the one you came to loads.
+    if ((action === "switch" || action === "close_tab") && chat.held) { frameSoon(tab); return { ok: true, url: contents.getURL(), title: contents.getTitle() }; }
     if (action === "switch" || action === "close_tab") return page(true);
     // The person's own back, forward and reload, while the page is theirs.
     if (action === "go") {
@@ -1025,6 +1078,13 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
         answer(command.id, { ok: true });
         return;
       }
+      // Stop the page loading. Not queued: what it stops may be what the queue waits for.
+      if (command.action === "go" && command.to === "stop") {
+        const tab = activeTab(chat);
+        if (tab && !tab.win.isDestroyed()) { tab.win.webContents.stop(); tab.pending = undefined; frameSoon(tab); }
+        answer(command.id, { ok: true });
+        return;
+      }
       if (command.action === "close") { for (const tab of [...chat?.tabs.values() ?? []]) tab.win.destroy(); chats.delete(id); answer(command.id, { closed: true }); return; }
       if (!chat) {
         // The model opens a chat's browser, or the person does (⌘T: handed to them before any page, pass 289).
@@ -1051,7 +1111,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       const image = await contents.capturePage();
       if (image.isEmpty()) return result;
       const size = image.getSize(), small = image.resize({ width: Math.min(800, size.width), quality: "good" }), out = small.getSize();
-      const wide = await contents.executeJavaScript("innerWidth").catch(() => 0) as number, k = out.width / (wide || out.width);
+      const wide = await contents.mainFrame.executeJavaScript("innerWidth").catch(() => 0) as number, k = out.width / (wide || out.width);
       const pointer = tab.pointer && tab.pointer.at >= since ? { x: Math.round(tab.pointer.x * k), y: Math.round(tab.pointer.y * k) } : undefined;
       return { ...result, shot: { jpeg: small.toJPEG(72).toString("base64"), width: out.width, height: out.height, ...(pointer ? { pointer } : {}) } };
     } catch { return result; }
@@ -1090,7 +1150,7 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     const tab = activeTab(chats.get(id));
     if (!tab || tab.win.isDestroyed()) { if (cancel) return null; throw new Error("No page is open"); }
     const contents = tab.win.webContents;
-    const runs = (code: string) => tab.local ? contents.executeJavaScript(code, true) : contents.executeJavaScriptInIsolatedWorld(POINT_WORLD, [{ code }], true);
+    const runs = (code: string) => tab.local ? contents.mainFrame.executeJavaScript(code, true) : contents.executeJavaScriptInIsolatedWorld(POINT_WORLD, [{ code }], true);
     if (cancel) { await runs(POINT_CANCEL).catch(() => {}); return null; }
     tab.pointing = true;
     contents.focus();

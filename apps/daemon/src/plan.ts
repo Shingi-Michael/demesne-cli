@@ -39,7 +39,7 @@ export function updatePlanTool(): AgentTool {
   return {
     definition: {
       name: UPDATE_PLAN,
-      description: "Show the person a checklist of your plan. Use as many steps as the work truly has, a few words each; there is no target count. Call it before starting with the first step in_progress, and again with the whole list as each step completes or the plan changes. Skip it for quick or one-step asks.",
+      description: "Show the person a checklist of your plan. Use as many steps as the work truly has, a few words each; there is no target count. Call it with the first step in_progress, and again with the whole list as each step completes or the plan changes. Always send it alongside that step's first real tool call in the same round, never in a round of its own. Skip it for asks that take only a few tool calls.",
       inputSchema: {
         type: "object",
         properties: {

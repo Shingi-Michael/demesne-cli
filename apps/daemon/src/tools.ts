@@ -1338,7 +1338,7 @@ function runCommandTool(): AgentTool {
   return {
     definition: {
       name: "run_command",
-      description: "Run argv on the host, not a shell/sandbox. Use for tests, builds, or inspection unavailable through purpose-built tools; do not use for file listing, reading, searching, or unsolicited counts. Keeps 8 KiB head and tail per stream; use background for paged logs.",
+      description: "Run argv on the host, not a shell/sandbox; for a sequence, pass one shell argv (sh -c \"a && b\", or powershell -Command on Windows) rather than one call per command. Use for tests, builds, or inspection unavailable through purpose-built tools; do not use for file listing, reading, searching, or unsolicited counts. Keeps 8 KiB head and tail per stream; use background for paged logs.",
       inputSchema: {
         type: "object",
         properties: {

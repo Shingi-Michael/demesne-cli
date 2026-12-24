@@ -21,6 +21,29 @@ threshold like "3 or more" comes back.
 The schema still allows 1 to 20 steps; over 20 the tool asks the model to group
 them into fewer, larger ones.
 
+## Never a request of its own
+
+Each tool round is one request carrying the whole chat, so a round that only
+updates the checklist costs as much as one that does work. In a Terminal-Bench
+trial (2026-12-24) a quarter of Demesne's requests did nothing but update the
+plan. The prompt and the tool now say to send `update_plan` in the same round
+as that step's first read, edit or command, and to skip it when the whole task
+takes only a few tool calls. The same pass tells the model to run a sequence of
+commands as one shell command (`sh -c "a && b"`, or `powershell -Command` on
+Windows) and to put independent commands in one round.
+
+Measured on four tasks, two runs each, `gpt-6.1-sol` on the Codex plan, all 8
+passing before and after:
+
+| | Requests per task | Input tokens per task | Seconds per task | Plan-only requests |
+| --- | --- | --- | --- | --- |
+| Before | 18 | 397K | 91 | 4 |
+| After | 13 | 271K | 63 | 1 |
+
+One task (overfull-hbox, an edit-compile loop) swung widely between runs on
+both versions; the other three dropped steadily, for example prove-plus-comm
+from 10 requests to 5.
+
 ## Read more
 
 - [Anchoring effect](https://en.wikipedia.org/wiki/Anchoring_effect): why a number in the instructions pulls answers toward it, in people and in language models.
@@ -28,3 +51,6 @@ them into fewer, larger ones.
 - [Least-to-most prompting (Zhou et al., 2022)](https://arxiv.org/abs/2205.10625): breaking a problem into as many simpler subproblems as it needs.
 - [Be clear and direct (Anthropic prompt engineering guide)](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/be-clear-and-direct): writing instructions that say what you mean, without accidental examples or numbers.
 - [Task analysis](https://en.wikipedia.org/wiki/Task_analysis): the human-factors idea of breaking work into steps at the right grain.
+- [Parallel tool use (Anthropic docs)](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/implement-tool-use#parallel-tool-use): a model calling several tools in one response, and why it saves round trips.
+- [Function calling (OpenAI docs)](https://platform.openai.com/docs/guides/function-calling): the same idea for OpenAI models, including `parallel_tool_calls`, which Demesne turns on for the Codex route.
+- [Terminal-Bench 2.1](https://github.com/harbor-framework/terminal-bench-2-1): the tasks used to measure this.

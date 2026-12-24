@@ -33,6 +33,7 @@ import { APP_STATE_RUNTIME } from "./app-state.ts";
 import { BROWSER_RUNTIME, OUTLINE_MAX_LINES, PAGE_TEXT_CHARS } from "./browser-runtime.ts";
 import { wentTo } from "./foundry-look.ts";
 import { changed, TRY_RUNTIME, TRY_WIDTHS, type Fingerprint } from "./foundry-try.ts";
+import { photo } from "./page-photo.ts";
 import { iconData, iconOrder, ICON_FETCH_MAX } from "./site-icon.ts";
 import { POINT_CANCEL, POINT_SCRIPT } from "./point.ts";
 import { nextZoom, browserKey, outsideSignin } from "./policy.ts";
@@ -882,8 +883,8 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
       const view = TRY_WIDTHS[tab.width];
       hideMark(tab);
       // A page in a window that is hidden or minimised may not give a picture: say so, not wait.
-      const taken = await Promise.race([contents.capturePage(), settle(5000).then(() => null)]);
-      if (!taken || taken.isEmpty()) return { error: "A picture could not be taken just now (the Demesne window may be hidden). Read the outline or the text instead." };
+      const taken = await photo(contents, 5000);
+      if (!taken) return { error: "A picture could not be taken just now (the Demesne window may be hidden). Read the outline or the text instead." };
       let image = taken;
       if (image.getSize().width > view.scaleTo) image = image.resize({ width: view.scaleTo, quality: "good" });
       return page(false, { png: image.toPNG().toString("base64") });
@@ -1165,8 +1166,8 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     if (!tab || tab.win.isDestroyed()) return result;
     const contents = tab.win.webContents;
     try {
-      const image = await contents.capturePage();
-      if (image.isEmpty()) return result;
+      const image = await photo(contents, 1500);
+      if (!image) return result;
       const size = image.getSize(), small = image.resize({ width: Math.min(800, size.width), quality: "good" }), out = small.getSize();
       const wide = await contents.mainFrame.executeJavaScript("innerWidth").catch(() => 0) as number, k = out.width / (wide || out.width);
       const pointer = tab.pointer && tab.pointer.at >= since ? { x: Math.round(tab.pointer.x * k), y: Math.round(tab.pointer.y * k) } : undefined;
@@ -1180,8 +1181,8 @@ export function createBrowserHost(options: { profile: string; kept: boolean; wri
     const contents = tab.win.webContents;
     // A small picture of what shows, for the page that goes with your next message (pass 289).
     if (command.picture === true) {
-      const image = await contents.capturePage().catch(() => null);
-      const small = image && !image.isEmpty() ? image.resize({ width: Math.min(640, image.getSize().width) }) : null;
+      const image = await photo(contents, 1500);
+      const small = image ? image.resize({ width: Math.min(640, image.getSize().width) }) : null;
       return { url: contents.getURL(), title: contents.getTitle(), ...(small ? { picture: small.toPNG().toString("base64") } : {}) };
     }
     if (command.zoom === "in" || command.zoom === "out" || command.zoom === "reset") {
@@ -1232,8 +1233,8 @@ async function pictureOf(contents: Electron.WebContents, rect: unknown): Promise
     const k = contents.getZoomFactor(), pad = 24;
     const left = Math.max(0, r.x! - pad), top = Math.max(0, r.y! - pad), right = Math.min(r.wide!, r.x! + r.width! + pad), bottom = Math.min(r.high!, r.y! + r.height! + pad);
     if (right - left < 2 || bottom - top < 2) return {};
-    let shot = await contents.capturePage({ x: Math.round(left * k), y: Math.round(top * k), width: Math.round((right - left) * k), height: Math.round((bottom - top) * k) });
-    if (shot.isEmpty()) return {};
+    let shot = await photo(contents, 1500, { x: Math.round(left * k), y: Math.round(top * k), width: Math.round((right - left) * k), height: Math.round((bottom - top) * k) });
+    if (!shot) return {};
     const size = shot.getSize(), most = Math.max(size.width, size.height);
     if (most > 900) shot = shot.resize({ width: Math.round(size.width * 900 / most), height: Math.round(size.height * 900 / most), quality: "good" });
     return { picture: shot.toPNG().toString("base64") };

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { pageRideMessage } from "../browser-split.ts";
 import { isPlaceholderTitle, titleFromRequest } from "../session-title.ts";
 
 describe("session titles from the first request", () => {

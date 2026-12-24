@@ -26,7 +26,7 @@ import { foundryBuiltTool } from "./foundry-built.ts";
 import { electronLook, electronTry, lookCommand, type FoundryLook, type FoundryTry } from "./foundry-look.ts";
 import { electronPageLook, lookAtPageTool, type PageLook } from "./page-look.ts";
 import { BrowserHistory } from "./browser-history.ts";
-import { browserAddress, BrowserHandovers, browserProfile, BrowserReplays, browserTool, electronBrowser, type BrowserDriver, type WatchableBrowser } from "./browser.ts";
+import { typedAddress, BrowserHandovers, browserProfile, BrowserReplays, browserTool, electronBrowser, type BrowserDriver, type WatchableBrowser } from "./browser.ts";
 import { OutsideSignins } from "./outside-signin.ts";
 import { isSigninSource, signinCookies, signinLabel, SigninRecord, signinSites, signinSources, type KeyReader, type SigninWhere } from "./browser-signins.ts";
 import { openTool, showTool } from "./open-show.ts";
@@ -1765,22 +1765,22 @@ export function createDaemonApp(options: {
           if (!reply || typeof reply.error === "string") { handovers.handBack(chat); return apiError("invalid_state", typeof reply?.error === "string" ? reply.error : "The browser did not answer", 409); }
           return json({ taken: true });
         }
-        // Your own address, back, forward and reload, while the page is yours.
+        // Your own address, back, forward and reload, while the page is yours. Stopping a page that loads takes nothing from the model.
         if (request.method === "POST" && path[4] === "go") {
-          if (!browser || !handovers.held(chat)) return apiError("invalid_state", "The page is not yours right now", 409);
           const body = await readJson(request);
           const to = isRecord(body) ? body.to : undefined;
-          if (to === "back" || to === "forward" || to === "reload") { const reply = await browser(chat, { action: "go", to }, request.signal); return reply && typeof reply.error !== "string" ? json({ ok: true }) : apiError("invalid_state", String(reply?.error ?? "The browser did not answer"), 409); }
+          if (!browser || (to !== "stop" && !handovers.held(chat))) return apiError("invalid_state", "The page is not yours right now", 409);
+          if (to === "back" || to === "forward" || to === "reload" || to === "stop") { const reply = await browser(chat, { action: "go", to }, request.signal); return reply && typeof reply.error !== "string" ? json({ ok: true }) : apiError("invalid_state", String(reply?.error ?? "The browser did not answer"), 409); }
           const tab = typeof to === "string" ? /^tab:(\d{1,3})$/.exec(to) : null;
           const shut = typeof to === "string" ? /^close:(\d{1,3})$/.exec(to) : null;
           if (shut) { const reply = await browser(chat, { action: "close_tab", tab: Number(shut[1]) }, request.signal); return reply && typeof reply.error !== "string" ? json({ ok: true }) : apiError("invalid_state", String(reply?.error ?? "The browser did not answer"), 409); }
           if (tab) { const reply = await browser(chat, { action: "switch", tab: Number(tab[1]) }, request.signal); return reply && typeof reply.error !== "string" ? json({ ok: true }) : apiError("invalid_state", String(reply?.error ?? "The browser did not answer"), 409); }
           if (typeof to !== "string" || !to.trim()) return apiError("invalid_request", "Say where to go", 400);
           let address: string;
-          try { address = browserAddress(to.trim(), store.getSession(chat)?.workspace?.root ?? null); }
+          try { address = typedAddress(to.trim(), store.getSession(chat)?.workspace?.root ?? null); }
           catch (error) { return apiError("invalid_request", error instanceof Error ? error.message.replace(/^\[[A-Z_]+\]\s*/, "") : String(error), 400); }
           const site = browserSiteKey({ action: "open", url: address });
-          if (site) { try { await assertPublic(new URL(address), options.resolveHost ?? (async (host) => (await import("node:dns/promises").then((dns) => dns.lookup(host, { all: true }))).map((entry) => entry.address))); } catch { return apiError("invalid_request", "That address is on your local network; the browser opens this computer and public sites", 400); } }
+          if (site) { try { await assertPublic(new URL(address), options.resolveHost ?? (async (host) => (await import("node:dns/promises").then((dns) => dns.lookup(host, { all: true }))).map((entry) => entry.address))); } catch (error) { if (/LOCAL_ADDRESS/.test(error instanceof Error ? error.message : String(error))) return apiError("invalid_request", "That address is on your local network; the browser opens this computer and public sites", 400); } }
           // A new tab you opened goes there in a tab of its own; the page it was opened over stays.
           const reply = await browser(chat, { action: "go", url: address, ...(site ? { site } : {}), ...(isRecord(body) && body.newTab === true ? { new_tab: true } : {}) }, request.signal);
           return reply && typeof reply.error !== "string" ? json({ ok: true, url: reply.url }) : apiError("invalid_state", String(reply?.error ?? "The browser did not answer"), 409);

@@ -107,6 +107,17 @@ Each call is an ordinary step: "Opened localhost:5173/login", "Typed “Ada” i
 
 **Replay**. Under a finished turn that did two or more things in its browser, **Replay browser** plays them back in the split: the page as it looked just after each step (open, click, type, choose, key, scroll, back, a save…), a blue ring where a click or a pointer landed, and a glass step bar at the bottom with the step's words ("Clicked “Sign in”"), "2 of 4", a dot per step, ‹ and ›. ← and → step (Home and End go to the ends), Esc or × ends it, and the live page comes back. Reading and waiting left nothing to see, so they are not in it. The pictures are small (800 pixels wide, JPEG), taken by the browser for the replay alone (the model never gets them), and kept only while Demesne runs: the last 40 steps of a turn, the last 6 turns of a chat, the last 30 chats; a deleted chat's go with it. A turn from before a restart has nothing to replay and says so. Read more: [`webContents.capturePage`](https://www.electronjs.org/docs/latest/api/web-contents#contentscapturepagerect-opts) (how each picture is taken), [Playwright's trace viewer](https://playwright.dev/docs/trace-viewer) (the same idea for tests: a picture per action), [Chrome DevTools Recorder](https://developer.chrome.com/docs/devtools/recorder) (recording and replaying browser steps), [Visibility of system status, NN/g](https://www.nngroup.com/articles/visibility-system-status/) (why seeing what an agent did builds trust).
 
+## The basics of a browser
+
+What you expect from any browser's bar works here too:
+
+- **Words are looked up.** An address goes there; anything else you type ("best coffee grinder") is searched for on Google.
+- **A page that can't be opened says why**, in plain words with Try again, instead of a blank white page: nothing answers at `localhost:5173`, the site can't be found, you're offline, it took too long, its certificate can't be trusted. Such a page never rides with your message.
+- **A slow page holds nothing up.** The bar shows where you are going at once and reload turns into stop. You can open another tab, close this one or go elsewhere meanwhile. The model starts reading a page once it is up, and gives its last pictures and trackers a few seconds, not forever.
+- **The keys are a browser's**: ⌘L address, ⌘T new tab, ⌘W close the tab (the chat stays), ⌘R reload, ⌘[ and ⌘] back and forward, ⌘F find, ⌘+ ⌘− ⌘0 zoom. Off a Mac, Ctrl.
+
+Read more: [how navigation works in Chromium](https://developer.chrome.com/blog/inside-browser-part2), [`DOMContentLoaded` and `load`](https://developer.mozilla.org/en-US/docs/Web/API/Document/DOMContentLoaded_event), [Chromium's network error list](https://source.chromium.org/chromium/chromium/src/+/main:net/base/net_error_list.h), [Electron's `did-fail-load`](https://www.electronjs.org/docs/latest/api/web-contents#event-did-fail-load), and [help people recognise and recover from errors, NN/g](https://www.nngroup.com/articles/error-message-guidelines/).
+
 ## How it is built
 
 - `apps/desktop/electron/browser-host.ts`: the app started as `Demesne --browser-host`. No window, no Dock icon, its own temporary profile. It reads commands as JSON lines on stdin and answers each on stdout, and quits when the daemon closes its input.

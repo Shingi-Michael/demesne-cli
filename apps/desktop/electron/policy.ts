@@ -284,6 +284,10 @@ export function browserKey(input: { type: string; key: string; meta: boolean; co
   // The address (⌘L) and a new tab (⌘T) are the browser's, as in any browser (pass 289).
   if (key === "l" && !input.shift) return "address";
   if (key === "t" && !input.shift) return "new-tab";
+  if (key === "w" && !input.shift) return "close-tab";
+  if (key === "r" && !input.shift) return "reload";
+  if (key === "[") return "back";
+  if (key === "]") return "forward";
   return "";
 }
 /// Where the browser split says its page area is (the page's own pixels), as a place in the window

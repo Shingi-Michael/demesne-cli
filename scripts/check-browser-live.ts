@@ -19,10 +19,13 @@ const electronBin = process.env.DEMESNE_ELECTRON ?? join(root, "node_modules/ele
 const hostCommand = [electronBin, join(root, "apps/desktop/build/app"), ...(process.getuid?.() === 0 ? ["--no-sandbox"] : [])];
 
 const page = (title: string, body: string) => new Response(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="margin:0;font:18px Georgia,serif;background:#fbf7f2;color:#2a211b"><main style="padding:48px 56px">${body}</main></body>`, { headers: { "Content-Type": "text/html" } });
-const site = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
+const site = Bun.serve({ port: 0, idleTimeout: 0, hostname: "127.0.0.1", fetch(request) {
   const url = new URL(request.url);
   if (url.pathname === "/admin") return page("Sign in", `<h1 style="font:600 30px system-ui">Sign in to Slow Pour admin</h1><p><input id="email" placeholder="Email" style="font:20px system-ui;padding:12px;width:300px;border:1px solid #ccc;border-radius:8px"></p><button id="go" style="font:600 18px system-ui;padding:12px 40px;border:0;border-radius:10px;background:#111417;color:#fff">Sign in</button><p id="said"></p><div style="height:3000px"></div>
     <script>let n = 0; go.onclick = () => { n++; said.textContent = "Signed in as " + email.value + " (" + n + ")"; document.title = "Orders"; document.querySelector("h1").textContent = "Orders"; };</script>`);
+  // A page that never answers, and one that is up but keeps waiting for a picture.
+  if (url.pathname === "/never" || url.pathname === "/pixel") return new Promise<Response>(() => {});
+  if (url.pathname === "/heavy") return page("Heavy", `<h1>Heavy</h1><img src="/pixel">`);
   if (url.pathname === "/report.csv") return new Response("order,total\n1042,96\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="report.csv"' } });
   if (url.pathname === "/cart") return page("Cart", `<h1 style="font:600 30px system-ui">Cart</h1><p>One yearly plan, £96.</p><p><a id="google" href="https://accounts.google.com/o/oauth2/v2/auth?client_id=check" style="display:inline-block;padding:10px 0">Sign in with Google</a></p>`);
   return new Response("not here", { status: 404 });
@@ -88,7 +91,7 @@ try {
     const at = mine?.getBounds(), [wide, high] = window.getContentSize();
     const inside = at ? Math.max(0, Math.min(at.x + at.width, wide!) - Math.max(at.x, 0)) * Math.max(0, Math.min(at.y + at.height, high!) - Math.max(at.y, 0)) : 0;
     const shown = inside > 1 ? mine : undefined;
-    return { url: contents.getURL(), title: contents.getTitle(), shown: shown ? shown.getBounds() : null, inner: await contents.executeJavaScript("[innerWidth, innerHeight, devicePixelRatio, scrollY]") as number[], said: await contents.executeJavaScript("document.querySelector('#said')?.textContent ?? ''") as string };
+    return { url: contents.getURL(), title: contents.getTitle(), shown: shown ? shown.getBounds() : null, inner: await contents.mainFrame.executeJavaScript("[innerWidth, innerHeight, devicePixelRatio, scrollY]") as number[], said: await contents.mainFrame.executeJavaScript("document.querySelector('#said')?.textContent ?? ''") as string };
   }, match);
   /// What you do on the real page with the mouse and keys (the same road your own input takes).
   const act = (match: string, events: Record<string, unknown>[], text?: string) => app.evaluate(async ({ BrowserWindow, webContents }, { match, events, text }) => {
@@ -203,6 +206,33 @@ try {
   await win.waitForFunction(() => !document.querySelector("#browser-split")?.classList.contains("yours"));
   console.log("PASS: a scroll makes the page yours; you can go to your own address, open a new tab from its logo home screen, close it with its ×, and come back.");
 
+  // A page that can't be opened says why; a page that never answers can be stopped, and holds nothing else up.
+  const bar = split.locator(".bs-url"), goTo = async (address: string) => { await bar.fill(address); await bar.press("Enter"); };
+  const gone = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") }), closed = gone.port; await gone.stop(true);
+  await goTo(`localhost:${closed}/`);
+  await split.locator(".bs-fail", { hasText: `Nothing answers at localhost:${closed}` }).waitFor();
+  assert.equal(await win.locator(".page-chip").count(), 0, "a page that did not open does not go with your message");
+  // (Once it is painted.)
+  await win.waitForTimeout(300); shot("fail.png");
+  await goTo(`localhost:${site.port}/never`);
+  await split.getByRole("button", { name: "Stop", exact: true }).waitFor();
+  await until("the bar shows where it is going", () => bar.inputValue(), (words) => /\/never$/.test(words));
+  await split.getByRole("button", { name: "New tab", exact: true }).click();
+  await goTo(`localhost:${site.port}/heavy`);
+  await until("another tab opens meanwhile, without waiting for its last picture", () => real("/heavy"), (page) => Boolean(page?.shown), 4000);
+  await split.getByRole("button", { name: "Stop", exact: true }).click();
+  await split.getByRole("button", { name: "Reload", exact: true }).waitFor();
+  // ⌘W on the page closes its tab, not the chat.
+  const main = process.platform === "darwin" ? "meta" : "control";
+  await act("/heavy", [{ type: "keyDown", keyCode: "W", modifiers: [main] }, { type: "keyUp", keyCode: "W", modifiers: [main] }]);
+  await until("⌘W closed the browser's tab", () => real("/heavy"), (page) => page === null);
+  assert(await win.locator("#conversation .turn").count() > 0, "the chat is still open");
+  await goTo(`localhost:${site.port}/cart`);
+  await until("and the cart opens", () => real("/cart"), (page) => Boolean(page?.shown));
+  await win.locator("#conversation").click({ position: { x: 20, y: 20 } });
+  await win.waitForFunction(() => !document.querySelector("#browser-split")?.classList.contains("yours"));
+  console.log("PASS: a page that can't be opened says why; one that never answers can be stopped and freezes nothing; ⌘W closes the browser's tab, not the chat.");
+
   // Find on the page: ⌘F (Ctrl here) pressed on the page opens a thin find bar under the toolbar; it counts, and Esc closes it.
   const mod = process.platform === "darwin" ? "meta" : "control";
   const chord = (key: string) => [{ type: "keyDown", keyCode: key, modifiers: [mod] }, { type: "keyUp", keyCode: key, modifiers: [mod] }];
@@ -281,7 +311,7 @@ try {
 
   // Google refuses sign-in inside an app's browser: its sign-in opens in your own browser instead, and the page stays where it was.
   await app.evaluate(({ shell }) => { const opened: string[] = []; (globalThis as { opened?: string[] }).opened = opened; shell.openExternal = async (url: string) => { opened.push(url); }; });
-  const link = await app.evaluate(async ({ BrowserWindow, webContents }) => { const window = BrowserWindow.getAllWindows()[0]!; const contents = webContents.getAllWebContents().find((one) => one !== window.webContents && one.getURL().includes("/cart"))!; return await contents.executeJavaScript("(() => { const r = document.getElementById('google').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()") as number[]; });
+  const link = await app.evaluate(async ({ BrowserWindow, webContents }) => { const window = BrowserWindow.getAllWindows()[0]!; const contents = webContents.getAllWebContents().find((one) => one !== window.webContents && one.getURL().includes("/cart"))!; return await contents.mainFrame.executeJavaScript("(() => { const r = document.getElementById('google').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()") as number[]; });
   await act("/cart", click(link[0]!, link[1]!));
   const opened = await until("Google's sign-in opened in your own browser", () => app.evaluate(() => (globalThis as { opened?: string[] }).opened ?? []), (list) => list.length === 1);
   assert.match(opened[0]!, /^https:\/\/accounts\.google\.com\/o\/oauth2/);

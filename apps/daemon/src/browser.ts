@@ -57,7 +57,7 @@ const REPLAYED = new Set(["open", "click", "type", "choose", "key", "scroll", "h
 
 /// The newest picture of a chat's tab, for the split screen.
 export interface BrowserFrame { seq: number; jpeg: string; width: number; height: number; url: string; title: string; handover: boolean;
-  tabs?: { n: number; url: string; title: string; active?: boolean }[]; pointer?: { x: number; y: number; ago: number }; back?: boolean; forward?: boolean; /** The page is still loading. */ loading?: boolean; /** How far you zoomed the page, when not 100%. */ zoom?: number; /** The page itself is on show in the desktop app's window: there is no picture to draw. */ live?: boolean; /** A site on the internet: whether ads and trackers are blocked on it, and how many were (pass 289). */ shield?: { on: boolean; blocked: number }; /** When the browser sent it (its clock), to measure the way to the screen. */ at?: number }
+  tabs?: { n: number; url: string; title: string; active?: boolean }[]; pointer?: { x: number; y: number; ago: number }; back?: boolean; forward?: boolean; /** The page is still loading. */ loading?: boolean; /** How far you zoomed the page, when not 100%. */ zoom?: number; /** The page itself is on show in the desktop app's window: there is no picture to draw. */ live?: boolean; /** A site on the internet: whether ads and trackers are blocked on it, and how many were (pass 289). */ shield?: { on: boolean; blocked: number }; /** The page could not be opened: where, and Chromium's name for why. */ failed?: { url: string; code: string }; /** When the browser sent it (its clock), to measure the way to the screen. */ at?: number }
 /// A page the chat's browser went to, kept small, to step back through.
 /// A driver you can also watch: pictures arrive as the tab repaints, and a small one of each page it went to.
 export interface WatchableBrowser {
@@ -178,7 +178,8 @@ export function electronBrowser(command: string[], profileDir?: string, desktop?
                   ...(Array.isArray(reply.tabs) ? { tabs: (reply.tabs as Record<string, unknown>[]).slice(0, 8).map((one) => ({ n: Number(one.n) || 0, url: String(one.url ?? ""), title: String(one.title ?? ""), ...(one.active === true ? { active: true } : {}) })) } : {}),
                   ...(reply.pointer && typeof reply.pointer === "object" ? { pointer: { x: Number((reply.pointer as Record<string, unknown>).x) || 0, y: Number((reply.pointer as Record<string, unknown>).y) || 0, ago: Number((reply.pointer as Record<string, unknown>).ago) || 0 } } : {}),
                   back: reply.back === true, forward: reply.forward === true, ...(reply.loading === true ? { loading: true } : {}), ...(typeof reply.zoom === "number" && reply.zoom > 0 ? { zoom: reply.zoom } : {}), ...(reply.live === true ? { live: true } : {}), ...(typeof reply.at === "number" ? { at: reply.at } : {}),
-                  ...(reply.shield && typeof reply.shield === "object" ? { shield: { on: (reply.shield as Record<string, unknown>).on === true, blocked: Number((reply.shield as Record<string, unknown>).blocked) || 0 } } : {}) });
+                  ...(reply.shield && typeof reply.shield === "object" ? { shield: { on: (reply.shield as Record<string, unknown>).on === true, blocked: Number((reply.shield as Record<string, unknown>).blocked) || 0 } } : {}),
+                  ...(reply.failed && typeof reply.failed === "object" ? { failed: { url: String((reply.failed as Record<string, unknown>).url ?? "").slice(0, 2000), code: String((reply.failed as Record<string, unknown>).code ?? "").slice(0, 80) } } : {}) });
                 for (const wake of frameWaiters.get(reply.chat) ?? []) wake();
               }
             } catch { /* Chromium's own chatter */ }
@@ -353,6 +354,17 @@ export function browserAddress(typed: string, root: string | null): string {
     try { return new URL(address).href; } catch { throw toolError("INVALID_URL", "that is not an address", "type a full address, like example.com/page"); }
   }
   return pageAddress(address, root ?? "");
+}
+
+/// Where words typed in the address bar are looked up, as in any browser.
+export const SEARCH_URL = "https://www.google.com/search?q=";
+/// What you typed in the browser's address bar: an address goes there (as browserAddress reads it), and
+/// anything else ("best coffee grinder", a single word) is looked up, rather than refused.
+export function typedAddress(typed: string, root: string | null): string {
+  const value = typed.trim();
+  const address = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i.test(value)
+    || (!/\s/.test(value) && (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(value) || /\.html?([?#].*)?$/i.test(value)));
+  return address ? browserAddress(value, root) : `${SEARCH_URL}${encodeURIComponent(value)}`;
 }
 
 /// The files an upload may give a page: real files inside the project, at most ten.

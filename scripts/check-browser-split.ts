@@ -84,6 +84,8 @@ try {
 
   // The model hands it over: the line asks, and your keys reach the page.
   await win.waitForFunction(() => document.querySelector("#browser-split")?.classList.contains("yours"));
+  // Who has the page and what the step asks reach the window apart, so the words can come a moment later.
+  await split.locator(".bs-ask").waitFor();
   assert.match(await split.locator(".bs-ask").innerText(), /Sign in to the Slow Pour admin, then go back to the chat/);
   assert.match(await win.locator("#conversation").innerText(), /waiting for you/);
   await win.waitForTimeout(500);

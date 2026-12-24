@@ -370,3 +370,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+      # Only the newest few releases stay on the Releases page; older ones
+      # pile up with every merge. The updater asks only for releases/latest
+      # (and the newest few when the latest lacks this computer's file),
+      # and rollback uses the app copy kept on the computer, so nothing
+      # reads old releases. Their git tags stay: the next version number is
+      # the newest tag plus one, and local builds name themselves from tags.
+      # Set the repository variable KEEP_RELEASES to keep more or fewer.
+      - name: Remove old releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          KEEP: ${{ vars.KEEP_RELEASES || '5' }}
+        run: |
+          page=1; : > releases.tsv
+          while :; do
+            batch=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100&page=$page" --jq '.[] | [.id, .tag_name, .draft, .created_at] | @tsv')
+            [ -z "$batch" ] && break
+            printf '%s\n' "$batch" >> releases.tsv
+            page=$((page + 1))
+          done
+          # Newest first; this run's release and the newest $KEEP published ones stay.
+          sort -t$'\t' -k4,4r releases.tsv | awk -F'\t' -v keep="$KEEP" -v tag="$TAG" '
+            $2 == tag { next }
+            $3 == "false" && kept < keep - 1 { kept++; next }
+            { print $1 "\t" $2 }' | while IFS=$'\t' read -r id name; do
+            echo "Removing release $name (its tag stays)"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || echo "Could not remove $name"
+          done

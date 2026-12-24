@@ -185,12 +185,11 @@ Image generation is configured independently from the chat model:
 [images]
 url = "https://image-provider.example/v1"
 model = "your-image-model"
-# video_model = "sora-2"  # the Friday reel's 8 s opening clip; "none" turns it off
 request_timeout_ms = 300000
 # api_key = "..."  # private configuration only
 ```
 
-Set `vision = true` under `[provider]` to enable the configured daemon vision path. Generation uses `/images/generations` or `/images/edits`; viewing an image is not generation. ChatGPT sign-in does not supply credentials for this separate image backend. See [images](images.md). Agent socials use the same backend for the agents' pictures and, once a week, an 8-second clip from `video_model` (`/videos`, default `sora-2` on api.openai.com, none elsewhere) that opens the Friday reel. All of it stays under a $10 monthly cap.
+Set `vision = true` under `[provider]` to enable the configured daemon vision path. Generation uses `/images/generations` or `/images/edits`; viewing an image is not generation. ChatGPT sign-in does not supply credentials for this separate image backend. See [images](images.md).
 
 ```toml
 [mcp.servers.files]
@@ -222,7 +221,7 @@ The exported [environment map](../packages/config/src/index.ts) is authoritative
 | Capacity/reasoning | `DEMESNE_CONTEXT_WINDOW`, `DEMESNE_MAX_OUTPUT_TOKENS`, `DEMESNE_REASONING_EFFORT`, `DEMESNE_INCLUDE_USAGE` |
 | Provider behavior | `DEMESNE_PROVIDER_VISION`, `DEMESNE_RUNTIME_PROFILE`, `DEMESNE_SYSTEM_PROMPT`, `DEMESNE_PROVIDER_FIRST_EVENT_TIMEOUT_MS`, `DEMESNE_PROVIDER_REQUEST_TIMEOUT_MS` |
 | Agent | `DEMESNE_MAX_MODEL_ROUNDS`, `DEMESNE_MAX_TOOL_CALLS`, `DEMESNE_SUBAGENT_MODEL`, `DEMESNE_SUBAGENT_OFTEN` |
-| Images | `DEMESNE_IMAGE_URL`, `DEMESNE_IMAGE_MODEL`, `DEMESNE_VIDEO_MODEL`, `DEMESNE_IMAGE_API_KEY`, `DEMESNE_IMAGE_REQUEST_TIMEOUT_MS` |
+| Images | `DEMESNE_IMAGE_URL`, `DEMESNE_IMAGE_MODEL`, `DEMESNE_IMAGE_API_KEY`, `DEMESNE_IMAGE_REQUEST_TIMEOUT_MS` |
 | OpenRouter login | `OPENROUTER_API_KEY` |
 
 These are read outside the config file, by the daemon or the desktop app:

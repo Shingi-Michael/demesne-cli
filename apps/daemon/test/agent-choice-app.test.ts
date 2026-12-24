@@ -31,7 +31,7 @@ test("Settings › Agents: off in a project leaves it out of that project's list
     // Each agent says what it runs on, so Settings can change it there.
     expect(listed.agents[0]!.runs.model).toBeNull();
     expect(listed.agents[0]!.runs.options[0]!.id).toBe("");
-    await call("/v1/socials/agents/claude/model", { model: "opus" });
+    await call("/v1/agents/claude/model", { model: "opus" });
     const picked = await (await call("/v1/agent-choice")).json() as typeof listed;
     expect(picked.agents[0]!.runs.model).toBe("opus");;
     await call("/v1/agent-choice", { agent: "codex", mode: "some", projects: [one] });

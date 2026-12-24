@@ -122,7 +122,7 @@ All routes except `/healthz` and the computer-use bridge (`/v1/mcp/:token`, whos
 | Memory | `GET /v1/memory`, `POST /v1/memory/edit`, `/forget` and `/put-back` ([memory](memory.md)) |
 | Routines and assistant | `GET/POST /v1/routines` (`{text, workspace, assistant}`: one sentence, when then what), `POST /v1/routines/read` (`{text}`: how a sentence would be read), `PATCH/DELETE /v1/routines/:routineId` (`{on}` or `{text}`), `POST /v1/routines/:routineId/run` and `/restore`, kept in `routines.json` in the data directory; `GET/POST /v1/assistant` |
 | Agents and Heartbeat | `GET/POST /v1/agent-choice`, `GET /v1/agents?workspace=`, `POST /v1/agents/open`, `GET /v1/heartbeat/agents` |
-| Today | `GET /v1/socials` and the routes under it ([socials](socials.md#where-it-lives)) |
+| Today | `GET /v1/today` ([today](today.md#where-it-lives)) |
 | Browser | `GET/POST /v1/browser/signins`, `POST /v1/browser/signins/remove`, `GET /v1/sessions/:id/browser/frame`, `POST /v1/sessions/:id/browser/take`, `/go`, `/input`, `/shield`, `/hand-back`, `GET /v1/sessions/:id/browser/history?q=` and `/replay?turn=` ([the model's browser](browser.md)) |
 | Foundry | `GET/POST /v1/foundry`, `GET/PATCH/DELETE /v1/foundry/:artifactId`, `POST /v1/foundry/:artifactId/copy`, `GET/POST /v1/foundry/:artifactId/data`, `PUT /v1/foundry/:artifactId/notes`, `GET /v1/foundry/:artifactId/shots/:hash`, `POST /v1/foundry/:artifactId/ask`, `GET /v1/foundry-notes`, `GET /v1/foundry-search?q=`, `GET /v1/project-look?workspace=` |
 | Themes | `GET/POST /v1/themes` |
@@ -144,7 +144,6 @@ The default data directory is `~/.demesne`, overridden by `data_dir` or `DEMESNE
 | Thread and worktree jobs | `worktree-jobs.json` |
 | Breakage alert vetoes | `breakage-vetoes.json` |
 | Trusted folders, agent on/off, agent tool sessions | `trusted-workspaces.json`, `agent-choice.json`, `agent-sessions.json` |
-| The Today feed | `socials.json` |
 | What the chats' browsers visited, for the address bar | `browser-history.json` |
 | What Demesne learned about you | `memory/MEMORY.md`; each project's half is `.demesne/memory/MEMORY.md` in the project |
 | Desktop project/session preferences | `desktop-ui.json` |

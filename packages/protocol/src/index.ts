@@ -1552,3 +1552,4 @@ export function resolveReasoningLevel(model: Pick<ModelDescriptor, "reasoningLev
   if (preferred && (!levels || levels.includes(preferred))) return preferred;
   return defaultThinkingLevel(levels, model?.defaultReasoningLevel);
 }
+export * from "./day-record.ts";

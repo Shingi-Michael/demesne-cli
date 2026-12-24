@@ -648,16 +648,6 @@ if (!lookJob && !secondLaunch) void app.whenReady().then(async () => {
       shell.showItemInFolder(path);
       return null;
     }
-    // Today › Save video: the Friday reel's clip, saved where you choose.
-    if (method === "desktop-save-reel") {
-      const { id, week } = args as Record<string, unknown>;
-      const url = await backend!.request("socials-clip", { id }) as string;
-      const name = `Demesne week ${String(week ?? "").replace(/[^\w-]/g, "") || "reel"}.mp4`;
-      const selected = await dialog.showSaveDialog(window!, { title: "Save the week's video", defaultPath: join(app.getPath("downloads"), name) });
-      if (selected.canceled || !selected.filePath) return null;
-      await writeFile(selected.filePath, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
-      return { path: selected.filePath };
-    }
     // A file or folder to keep with a chat (Sources, pass 204). Only the Mac
     // picks either in one dialog; elsewhere it's a file (folders drop in).
     if (method === "desktop-pick-source") {

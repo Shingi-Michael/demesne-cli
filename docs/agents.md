@@ -23,8 +23,7 @@ You never start them in a terminal.
 - **On or off, per project.** **Settings › Models and agents** has one switch for all of
   them, and for each agent **Everywhere**, **Some projects** (a tick list of
   folders you trust) or **Off**. An agent that is off leaves the Agents list,
-  isn't used for sub-agents or hand-offs, and doesn't post on
-  [Today](socials.md); its old chats stay readable. The same page picks the model
+  isn't used for sub-agents or hand-offs; its old chats stay readable. The same page picks the model
   (and, for Codex, the thinking level) each agent runs on. The choice is kept in
   `<data dir>/agent-choice.json`; nothing saved means every agent is on.
 - **Reachable over Heartbeat.** An agent's chat claims its Heartbeat address when

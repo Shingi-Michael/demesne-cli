@@ -118,6 +118,10 @@ Pointing at a group heading trades its count for **Group and sort** (⇅), which
 
 A quiet chat's row is only its title; one with something to say ends in its word (working, asks you, finished, failed, back now), and a long title fades out at its end. Rest on a chat for a card with its time, branch, folder, last changes and last line. Pointing at a chat shows **Pin** and **Archive** at the end of its row; right-click it for Open, Rename, Pin, **Bring it back later**, Archive and Delete. A pinned chat moves to **Pinned** at the top, whichever project it is in, and the daemon keeps the pin. Archive takes the chat off the list at once; ⌘Z brings it back within a few seconds, and after that it is under **Archived**. Double-click a title to rename it. Arrow keys, Home and End move among visible chats; Delete or Backspace archives the focused one. Chat marks show waiting for approval or an answer, work in progress, a new reply, or failure; a pinned chat with nothing to show carries a pin. Thread chats sit under their orchestrator's row with their light; the card names their branch.
 
+### Today
+
+**Today**, above Scheduled, is a plain record of the day across every chat, thread and routine: what waits on you, what merged, what was worked on, what ran on its own and what Demesne learned. Each row opens its chat, **‹** goes back a day, and **Copy as a note** gives the day as text. It makes no model calls ([more](today.md)).
+
 ### Scheduled
 
 **Scheduled**, under Search, opens a page in place of the conversation for chats that start on their own, and what came back. A routine is one sentence, when and then what: "Every weekday at 8:30, summarize what changed in the project overnight", "Fridays at 5, tidy merged branches", "Tomorrow at 3, check the deploy". Write it in the box at the top; as you write, the line under the box says how it is read ("Weekdays, every 2 hours, 9 am to 5 pm · first run today at 11:00 am · a chat in shop"), and Enter keeps it.
@@ -148,11 +152,11 @@ The top bar holds your open chats as tabs. Opening a chat (from the sidebar, a l
 
 ### The folded sidebar
 
-The toolbar toggle folds the sidebar into a 60px rail (New chat, Search, Scheduled, Foundry, open chats with a dot when one works or needs you, and Settings) and remembers the preference. Settings keeps its list of pages in the sidebar, so a folded one opens while Settings is open and folds again after it.
+The toolbar toggle folds the sidebar into a 60px rail (New chat, Search, Today, Scheduled, Foundry, open chats with a dot when one works or needs you, and Settings) and remembers the preference. Settings keeps its list of pages in the sidebar, so a folded one opens while Settings is open and folds again after it.
 
 ### Notifications
 
-The Dock icon counts the chats that need you, so it shows from any app. Native system notifications on Linux, macOS and Windows say when a chat waits on your approval or answer, finishes, stops with an error, or an agent answers you on [Today](socials.md). They appear only while the app is out of focus; clicking one restores the window and opens that chat. **Settings › General › Tell me when** has a switch for each kind, all on by default; saved choices are preserved. The app must remain running (minimized or hidden is fine), and your OS must allow notifications for Demesne. Linux also needs a desktop notification service; Windows toasts use the installed app's identity.
+The Dock icon counts the chats that need you, so it shows from any app. Native system notifications on Linux, macOS and Windows say when a chat waits on your approval or answer, finishes, or stops with an error. They appear only while the app is out of focus; clicking one restores the window and opens that chat. **Settings › General › Tell me when** has a switch for each kind, all on by default; saved choices are preserved. The app must remain running (minimized or hidden is fine), and your OS must allow notifications for Demesne. Linux also needs a desktop notification service; Windows toasts use the installed app's identity.
 
 ### Home
 

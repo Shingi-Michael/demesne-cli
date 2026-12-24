@@ -971,6 +971,27 @@ export class DemesneStore {
     `).all() as ReturnType<DemesneStore["sessionActivity"]>);
   }
 
+  /// The chat turns started between two times, oldest first, with the files
+  /// each changed (Today, pass 299: the day's record). Compactions and
+  /// theme turns are left out.
+  dayTurns(fromIso: string, toIso: string): Array<{ sessionId: string; status: string; createdAt: string; completedAt: string | null; fromRoutine: string | null; said: string; files: string[] }> {
+    const rows = this.database.query(`
+      SELECT t.id, t.session_id AS sessionId, t.status, t.created_at AS createdAt, t.completed_at AS completedAt, t.from_routine AS fromRoutine, substr(t.response_text, 1, 800) AS said
+      FROM turns t WHERE t.created_at >= ? AND t.created_at < ? AND t.kind = 'chat' ORDER BY t.created_at
+    `).all(fromIso, toIso) as Array<{ id: string; sessionId: string; status: string; createdAt: string; completedAt: string | null; fromRoutine: string | null; said: string }>;
+    const files = new Map<string, string[]>();
+    for (const row of this.database.query(`
+      SELECT ts.turn_id AS turnId, ts.file_path AS path FROM turn_snapshots ts JOIN turns t ON t.id = ts.turn_id
+      WHERE t.created_at >= ? AND t.created_at < ? AND t.kind = 'chat'
+    `).all(fromIso, toIso) as Array<{ turnId: string; path: string }>) files.set(row.turnId, [...(files.get(row.turnId) ?? []), row.path]);
+    return rows.map(({ id, ...row }) => ({ ...row, files: files.get(id) ?? [] }));
+  }
+
+  /// When the first chat turn of all started, or null with none.
+  firstTurnAt(): string | null {
+    return (this.database.query("SELECT MIN(created_at) AS at FROM turns WHERE kind = 'chat'").get() as { at: string | null } | null)?.at ?? null;
+  }
+
   archiveSession(id: string): { session: Session; event: EventEnvelope } {
     const result = this.database.transaction(() => {
       const session = this.getSessionOrThrow(id);

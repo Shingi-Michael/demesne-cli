@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { failWords, replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitWidth, tabName, zoomWords } from "../browser-split.ts";
+import { BROWSER_ACTIONS } from "../../../daemon/src/browser.ts";
+import { addressParts, browserNow, tabLetter, failWords, replayableSteps, replayFrames, replayStep, replayWhere, completeAddress, downloadWords, pageRideMessage, visitedWhen, findWords, outsideDoing, handOverAsk, keyInputs, localPage, pagePoint, openableOutside, shownAddress, ringSpot, splitDoing, splitOpen, splitPageRide, splitWidth, tabName, zoomWords } from "../browser-split.ts";
 
 // Pass 248 D: the chat's browser beside the chat. When it opens, where a click
 // lands on the page, and which keys reach a page that is yours.
@@ -85,6 +86,10 @@ test("a ring shows where the model clicked, only while fresh", () => {
 
 test("tab chips are named by title, else by site", () => {
   expect(tabName({ n: 1, url: "https://accounts.example/o/auth", title: "" })).toBe("accounts.example");
+  // The letter where its icon would be: its site's, or on this computer its page's.
+  expect(tabLetter({ n: 1, url: "https://www.example.com/a", title: "Welcome" })).toBe("E");
+  expect(tabLetter({ n: 1, url: "http://localhost:5173/plans", title: "Plans" })).toBe("P");
+  expect(tabLetter({ n: 1, url: "", title: "" })).toBe("");
   expect(tabName({ n: 2, url: "x", title: "Sign in with your account to continue shopping" })).toBe("Sign in with your account t…");
 });
 
@@ -165,4 +170,25 @@ test("a page that could not be opened is said in plain words", () => {
   expect(failWords({ url: "https://a.test/", code: "ERR_CONNECTION_TIMED_OUT" }).title).toBe("a.test took too long to answer");
   expect(failWords({ url: "https://a.test/", code: "ERR_CERT_DATE_INVALID" }).title).toBe("a.test isn’t secure");
   expect(failWords({ url: "https://a.test/", code: "ERR_ODD" }).detail).toBe("The connection failed (ERR_ODD).");
+});
+
+test("the address keeps its site apart from the rest", () => {
+  expect(addressParts("localhost:5173/plans?a=1")).toEqual({ before: "", site: "localhost:5173", rest: "/plans?a=1" });
+  expect(addressParts("example.com")).toEqual({ before: "", site: "example.com", rest: "" });
+  expect(addressParts("google.com@evil.example/login")).toEqual({ before: "google.com@", site: "evil.example", rest: "/login" });
+  expect(addressParts("example.com/@someone")).toEqual({ before: "", site: "example.com", rest: "/@someone" });
+  expect(addressParts("")).toEqual({ before: "", site: "", rest: "" });
+});
+
+test("the bar has words for every step while it runs", () => {
+  expect(browserNow("click")).toBe("Clicking");
+  // A hand-over has its own line, and closing puts the split away.
+  for (const action of BROWSER_ACTIONS) if (action !== "hand_over" && action !== "close") expect(browserNow(action)).not.toBe("Working on the page");
+});
+
+test("the page a message carries comes apart from your words", () => {
+  const page = { url: "https://example.com/a.b?c=1", title: "Plans · “Slow” Pour" };
+  expect(splitPageRide(`${pageRideMessage(page, "page.png")}\n\nBuy it\n\ntoday`)).toEqual({ name: "Plans · “Slow” Pour", note: pageRideMessage(page, "page.png"), rest: "Buy it\n\ntoday" });
+  expect(splitPageRide(`${pageRideMessage({ ...page, title: "" })}\n\nBuy it`)).toMatchObject({ name: "example.com/a.b?c=1", rest: "Buy it" });
+  expect(splitPageRide("The page I have open is broken")).toBeNull();
 });

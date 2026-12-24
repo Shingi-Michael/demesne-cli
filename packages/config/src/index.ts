@@ -42,8 +42,8 @@ export interface ProviderConfig {
 export interface ImageGenerationConfig {
   url?: string;
   model?: string;
-  /// The video model for the Friday reel's opening clip (an OpenAI-style
-  /// /videos API). Unset on api.openai.com means sora-2; "none" turns it off.
+  /// No longer used: it made the old Today feed's Friday clip. Still read so
+  /// an existing config keeps loading.
   videoModel?: string;
   apiKey?: string;
   requestTimeoutMs?: number;

@@ -21,7 +21,7 @@ const view = (patch: Partial<SettingsView> = {}): SettingsView => ({
   section: "general", query: "", mac: true, glass: true, desktop: true, home: info.home, info, error: "", fold: "",
   browser: { project: "slowpour", root: "/Users/mike/projects/slowpour", data: null, picked: [], busy: "", said: "" },
   general: { openOn: "home", awake: true },
-  notify: { wait: true, error: true, done: false, social: true },
+  notify: { wait: true, error: true, done: false },
   appearance: { theme: "demesne", themes: [{ name: "demesne", label: "Demesne" }, { name: "demesne-light", label: "Demesne Light" }], canUndo: false, zoom: 1, glass: 25, ink: "neutral", homeSky: "flagship", activityBorder: true },
   archived: [], usage: [], modelWords: (model) => model.id,
   permissions: { mode: "ask", asks: { thisWeek: 12, lastWeek: 31 } },
@@ -33,12 +33,12 @@ const view = (patch: Partial<SettingsView> = {}): SettingsView => ({
 });
 
 test("notifications carry over the old single choice", () => {
-  expect(notifyKinds(null, null)).toEqual({ wait: true, error: true, done: true, social: true });
-  expect(notifyKinds('{"done":false}', null)).toEqual({ wait: true, error: true, done: false, social: true });
-  expect(notifyKinds('{"wait":false}', null)).toEqual({ wait: false, error: true, done: true, social: true });
-  expect(notifyKinds(null, "always")).toEqual({ wait: true, error: true, done: true, social: true });
-  expect(notifyKinds(null, "never")).toEqual({ wait: false, error: false, done: false, social: false });
-  expect(notifyKinds('{"done":true}', "never")).toEqual({ wait: true, error: true, done: true, social: true });
+  expect(notifyKinds(null, null)).toEqual({ wait: true, error: true, done: true });
+  expect(notifyKinds('{"done":false}', null)).toEqual({ wait: true, error: true, done: false });
+  expect(notifyKinds('{"wait":false}', null)).toEqual({ wait: false, error: true, done: true });
+  expect(notifyKinds(null, "always")).toEqual({ wait: true, error: true, done: true });
+  expect(notifyKinds(null, "never")).toEqual({ wait: false, error: false, done: false });
+  expect(notifyKinds('{"done":true}', "never")).toEqual({ wait: true, error: true, done: true });
   expect(notifyKinds("not json", null).wait).toBe(true);
 });
 

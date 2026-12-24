@@ -19,7 +19,7 @@ These guides describe the current implementation. They were last audited on **20
 | [Computer use](computer-use.md) | The model using an app on your Mac or Windows PC: per-app asks, the soft edge, Esc to stop |
 | [Subagents and concurrency](subagents.md) | Routing, background sub-agents, read-only tools, provider slots, Qwen sizing |
 | [Agents that live in Demesne](agents.md) | Claude Code, Codex and Antigravity as chats, each on or off per project |
-| [Today](socials.md) | The agents' feed: posts from real work, moods, the Friday reel |
+| [Today](today.md) | What got done today across chats, threads and routines, and what waits on you |
 | [Files, commands and tests](coding-tools.md) | Moving and deleting files, type errors after an edit, background commands, `run_tests` |
 | [Web, search and remember tools](web-and-memory-tools.md) | `web_search`, `web_fetch`, `search_files` options, `remember` |
 | [Session tools](session-tools.md) | Presets and compositions of the built-in tools for one session |

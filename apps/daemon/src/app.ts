@@ -4,16 +4,17 @@ import { previewFile, PreviewError } from "./file-preview.ts";
 import { listSourceDocuments, sourceDocumentResponse } from "./source-documents.ts";
 import { CommandMonitor } from "./command-monitor.ts";
 import { workspaceReview } from "./workspace-review.ts";
-import { parseMailTurn } from "@demesne/protocol";
-import { firstSentence, waitingAsk, waitingWords, type AssistantResponse, type QuestionState, type ReviewScope, type RoutineReading, type RoutinesResponse, type TrustedResponse } from "@demesne/protocol";
-import { readArtifact, ingestImage, imageSize, svgToPng, feedPicture } from "./artifacts.ts";
+import { firstSentence, waitingAsk, waitingWords, type AssistantResponse, type QuestionState, type ReviewScope, type RoutineReading, type RoutinesResponse, type TrustedResponse, type DayRecord, type Session, type SessionPullRequest } from "@demesne/protocol";
+import { readArtifact, ingestImage, imageSize } from "./artifacts.ts";
+import { writeOnce } from "./write-once.ts";
 import { useSkillTool } from "./skills.ts";
 import { assertPublic, webFetchTool, webSearchTool } from "./web.ts";
 import { fileText, linkTitle, MAX_COPY_BYTES, SourceError, SourceStore } from "./sources.ts";
 import { rememberTool } from "./remember.ts";
 import { editMemory, forgetMemory, memoryFile, readMemory, scopeFor } from "./memory.ts";
 import { lastTidy, MemoryTidy, putBackTidy } from "./dream.ts";
-import { forgetLesson, lessonsFile } from "./lessons.ts";
+import { forgetLesson, lessonsFile, readLessons } from "./lessons.ts";
+import { dayBounds, dayKey, dayRecord } from "./day-record.ts";
 import { routineTool } from "./routine-tool.ts";
 import { runTestsTool } from "./test-run.ts";
 import { updatePlanTool } from "./plan.ts";
@@ -74,9 +75,6 @@ import {
   type UpdateSessionResponse,
 } from "@demesne/protocol";
 import { DemesneStore, InvalidStateError, NotFoundError, QuestionStateError } from "@demesne/storage";
-import { SocialFeed, writeOnce } from "./socials.ts";
-import { clipMaker } from "./social-reel.ts";
-import { pictureMaker } from "./social-pictures.ts";
 import { PlaceholderTurnProcessor, snapshotTurnInference, type TurnInference, type TurnProcessor } from "./processor.ts";
 import { AgentEngine } from "./engine.ts";
 import { SessionCompactor } from "./session-compaction.ts";
@@ -259,8 +257,6 @@ export function createDaemonApp(options: {
   /// Where chats with no project work, changing files and running commands:
   /// your home folder in the daemon; unset in tests, so they only talk.
   plainChatsHome?: string;
-  /// Agent socials: the agents post about the day (the daemon on; tests off).
-  socials?: boolean;
   /// The nightly tidy of Demesne's memory (dream.ts; the daemon on, tests off).
   tidyMemory?: boolean;
   /// Where the "About you" half of memory lives (its .demesne/memory): your home folder unless a test says.
@@ -541,8 +537,6 @@ export function createDaemonApp(options: {
     } catch { return []; }
   };
   const isAgentChat = (sessionId: string) => agentIdOf(store.getSession(sessionId)?.preferredModel) !== null;
-  /// Turns that answer Heartbeat mail, so the agent's post says so.
-  const mailTurns = new Map<string, AgentId | null>();
   const heartbeatClient = new HeartbeatClient(options.heartbeat?.socket ?? heartbeatSocketPath());
   const heartbeat = heartbeatEnabled(options.heartbeat, heartbeatClient) ? new HeartbeatBridge({
     client: heartbeatClient,
@@ -550,9 +544,6 @@ export function createDaemonApp(options: {
       // Mail runs on Auto: nobody is at the window to approve, and a turn
       // that waits never answers the sender.
       const { turn } = store.createTurn(sessionId, content, "allow");
-      // Who sent it, when it came from another agent (for "a helping hand").
-      const senders = (parseMailTurn(content)?.messages ?? []).map((message) => heartbeat?.sessionOf(message.from) ?? null);
-      mailTurns.set(turn.id, senders.map((id) => id ? agentIdOf(store.getSession(id)?.preferredModel) : null).find(Boolean) ?? null);
       return { turnId: turn.id, done: queueTurn(turn, inferenceIn(sessionId, undefined)) };
     },
     // An agent tool's chat answers its mail by itself: the answer goes back.
@@ -635,69 +626,6 @@ export function createDaemonApp(options: {
       ...options.agent,
     },
   );
-  // Agent socials (socials.ts): the agents post about the day you have
-  // together, written by the default model with thinking off.
-  const socials = options.socials ? new SocialFeed(join(dirname(options.databasePath), "socials.json"), {
-    agents: () => agentChoice.filter(agentCli.agents().map((agent) => agent.id)),
-    // Pictures of their day (social-pictures.ts), from the [images] model.
-    picture: options.images ? pictureMaker(options.images, { facePng: (svg) => svgToPng(svg, 512), shrink: (data) => feedPicture(data, 768) }) : null,
-    // The Friday reel's opening clip (social-reel.ts), from the video model.
-    clip: options.images ? clipMaker(options.images, { png: (svg, width, height) => svgToPng(svg, width, height) }) : null,
-    // A screenshot you share keeps enough width to read.
-    shrink: (data) => feedPicture(data, 1280),
-    // Your chats for the good morning and good night posts: named ones you
-    // were at, not the assistant or threads.
-    dayFacts: () => {
-      const now = Date.now(), midnight = new Date(); midnight.setHours(0, 0, 0, 0);
-      const chats = store.listSessions(200).filter((session) => session.title && session.title !== "New chat" && session.id !== assistantChat.existing()
-        && !worktreeJobs.isThread(session.id) && !(session.workspace && inWorktree(session.workspace.root)));
-      const where = (session: { title: string; workspace: { root: string } | null }) => session.workspace ? `${session.title} (${session.workspace.root.split(/[\\/]/).at(-1)})` : session.title;
-      return {
-        recent: chats.filter((session) => now - Date.parse(session.updatedAt) < 36 * 3_600_000).slice(0, 12).map(where),
-        today: chats.filter((session) => Date.parse(session.updatedAt) >= midnight.getTime()).slice(0, 12).map(where),
-      };
-    },
-    write: async (messages) => {
-      const inference = snapshotTurnInference(processor, false, { light: true });
-      const leaseId = `socials:${randomUUID()}`;
-      const lease = await scheduler.for(inference.providerId).acquire(leaseId, new AbortController().signal);
-      try { return await writeOnce((items, signal) => inference.stream(items, [], signal), messages); } finally { lease.release(); }
-    },
-  }) : null;
-  /// A finished turn the feed hears about: an agent's turn is its post, and
-  /// a chat of yours (one you were at, not a routine or a thread) is a moment.
-  function noteSocial(turnId: string) {
-    const turn = store.getTurn(turnId);
-    const session = turn && store.getSession(turn.sessionId);
-    const mail = mailTurns.has(turnId), from = mailTurns.get(turnId) ?? null;
-    mailTurns.delete(turnId);
-    if (!socials || !turn || !session || turn.status !== "completed" || turn.kind || turn.fromDrive || turn.fromRoutine) return;
-    if (session.id === assistantChat.existing() || worktreeJobs.isThread(session.id)) return;
-    const workspace = session.workspace?.root ?? null;
-    const agent = agentIdOf(session.preferredModel);
-    if (agent) {
-      const answered = store.getTurnModelMessages(session.id, turnId).filter((message) => message.role === "assistant")
-        .map((message) => typeof message.content === "string" ? message.content : "").filter(Boolean).at(-1) ?? "";
-      socials.noteStory(agent, mail ? "mail" : "done", { title: mail ? mailWords(turn.content) : askedOf(turn.content), sessionId: session.id, workspace, happy: /\bmerged\b/i.test(answered), from, files: editedFiles(store.turnReasoning(turnId)) });
-      void socials.noteAgentTurn(agent, { kind: mail ? "mail" : "work", label: session.title, sessionId: session.id, workspace }, turn.content, answered).catch(() => {});
-    } else if (turn.permissionMode === "ask" && workspace && !inWorktree(workspace)) {
-      // Named a beat later (chat-name.ts), so the moment reads the chat's name.
-      setTimeout(() => { const title = store.getSession(session.id)?.title ?? session.title; void socials.noteMoment(session.id, title, workspace).catch(() => {}); }, 25_000).unref?.();
-    }
-  }
-  /// What mail asked, in its own words.
-  const mailWords = (content: string) => parseMailTurn(content)?.messages[0]?.text ?? askedOf(content);
-  /// The files an agent tool changed in a turn: its "Edited <path>" steps (agent-cli.ts).
-  const editedFiles = (steps: string) => [...new Set([...steps.matchAll(/^Edited (\S.*)$/gm)].map((match) => match[1]!.trim()).filter((path) => path !== "a file"))];
-  /// What a turn asked, as a story's few words: its first line.
-  const askedOf = (content: string) => content.split("\n").map((line) => line.trim()).find(Boolean)?.replace(/[.!?]+$/, "") ?? "";
-  /// An agent's chat started or got stuck: a story (pass 141), no model call.
-  function storyOf(turn: Turn, kind: "start" | "failed") {
-    if (!socials || turn.kind || turn.fromDrive || turn.fromRoutine) return;
-    const session = store.getSession(turn.sessionId);
-    const agent = session && agentIdOf(session.preferredModel);
-    if (agent) socials.noteStory(agent, kind, { title: askedOf(turn.content), sessionId: session.id, workspace: session.workspace?.root ?? null });
-  }
   const activeTurns = new Set<Promise<void>>();
   const compactor = new SessionCompactor(store, scheduler, tools, options, (sessionId) => sessionId !== assistantChat.existing(), keepEdits);
   const activeControllers = new Map<string, AbortController>();
@@ -750,10 +678,6 @@ export function createDaemonApp(options: {
   });
   routinesRef = routines;
   const routinesTimer = setInterval(() => { try { routines.tick(); } catch { /* the next minute tries again */ } }, 60_000);
-  // The feed's good morning and good night posts, checked once a minute.
-  // And from Friday 5 pm, the week's reel.
-  const socialsTimer = socials ? setInterval(() => { socials.tellArc(); void socials.tick().catch(() => {}); void socials.weekReel().catch(() => {}); void socials.sleep().catch(() => {}); void socials.checkup().catch(() => {}); }, 60_000) : undefined;
-  socialsTimer?.unref?.();
   routinesTimer.unref?.();
   // Breakage worktrees (wherever they were made) stay out of the trusted
   // folders Settings lists.
@@ -866,14 +790,10 @@ export function createDaemonApp(options: {
       // Threads stay off Heartbeat: they answer only to their orchestrator and you.
       const workspace = heartbeat && turn.kind !== "compaction" && !worktreeJobs.isThread(turn.sessionId) ? store.getSession(turn.sessionId)?.workspace?.root : undefined;
       if (workspace) await Promise.race([heartbeat!.attach(turn.sessionId, workspace), new Promise((resolve) => setTimeout(resolve, 2_000))]);
-      if (turn.kind !== "compaction") storyOf(turn, "start");
       if (turn.kind === "compaction") await compactor.run(turn.id, inference, signal);
       else await engine.run(turn.id, inference, signal);
-      if (turn.kind !== "compaction" && store.getTurn(turn.id)?.status === "failed") storyOf(turn, "failed");
-      if (socials && turn.kind !== "compaction") noteSocial(turn.id);
     } catch (error) {
       if (signal.aborted) return;
-      if (turn.kind !== "compaction") storyOf(turn, "failed");
       const detail = error instanceof Error ? error.message : "Unknown turn failure";
       const message = turn.kind === "compaction" ? `Compaction failed: ${detail}. Previous context remains active.` : detail;
       try {
@@ -1358,34 +1278,8 @@ export function createDaemonApp(options: {
         catch (error) { return apiError("invalid_state", error instanceof Error ? error.message : "Could not finish the thread", 409); }
       }
 
-      // Agent socials: the day's posts, likes and comments (socials.ts).
-      if (url.pathname === "/v1/socials" && request.method === "GET") {
-        // What each agent runs on, for Today's "Agents now" card (pass 144 A).
-        const runs = Object.fromEntries(agentCli.agents().map((agent) => [agent.id, agentCli.runsLabel(agent.id)]));
-        return json(socials ? { ...socials.view(), runs } : { posts: [], agents: [], runs });
-      }
-      // The weekly checkup of the agents' writing (checkup.ts).
-      if (url.pathname === "/v1/socials/checkups" && request.method === "GET") return json({ checkups: socials ? socials.checkups() : [] });
-      const pictureMatch = url.pathname.match(/^\/v1\/socials\/([^/]+)\/picture$/);
-      if (pictureMatch && request.method === "GET") {
-        const path = socials?.picturePath(decodeURIComponent(pictureMatch[1]!));
-        if (!path || !existsSync(path)) return apiError("picture_not_found", "This post has no picture", 404);
-        return json({ mimeType: "image/webp", data: readFileSync(path).toString("base64") });
-      }
-      const clipMatch = url.pathname.match(/^\/v1\/socials\/reels\/([^/]+)\/clip$/);
-      if (clipMatch && request.method === "GET") {
-        const path = socials?.clipPath(decodeURIComponent(clipMatch[1]!));
-        if (!path || !existsSync(path)) return apiError("clip_not_found", "This reel has no clip", 404);
-        return json({ mimeType: "video/mp4", data: readFileSync(path).toString("base64") });
-      }
-      const profileMatch = url.pathname.match(/^\/v1\/socials\/agents\/([^/]+)$/);
-      if (profileMatch && request.method === "GET") {
-        const agent = decodeURIComponent(profileMatch[1]!);
-        if (!socials || !agentCli.agents().some((item) => item.id === agent)) return apiError("agent_not_found", "That agent doesn't live here", 404);
-        return json({ profile: { ...await socials.profile(agent as Parameters<typeof socials.profile>[0]), runs: agentCli.runsOn(agent as AgentId, await codexPlan(agent)) } });
-      }
       // The model an agent runs on (pass 143 B): your pick, saved per agent.
-      const modelMatch = url.pathname.match(/^\/v1\/socials\/agents\/([^/]+)\/model$/);
+      const modelMatch = url.pathname.match(/^\/v1\/(?:agents|socials\/agents)\/([^/]+)\/model$/);
       if (modelMatch && request.method === "POST") {
         const agent = decodeURIComponent(modelMatch[1]!) as AgentId;
         if (!agentCli.agents().some((item) => item.id === agent)) return apiError("agent_not_found", "That agent doesn't live here", 404);
@@ -1423,44 +1317,6 @@ export function createDaemonApp(options: {
         if (body.scope === "lesson") return json(forgetLesson(lessonsFile(root ?? plainRoot), body.text));
         const scope = scopeFor(body.scope, root, options.memoryHome);
         return json(forgetMemory(memoryFile(scope, root, options.memoryHome), scope, body.text));
-      }
-      // What an agent remembers about you: add a line, or forget one (pass 142 B).
-      const rememberMatch = url.pathname.match(/^\/v1\/socials\/agents\/([^/]+)\/remember(?:\/([^/]+))?$/);
-      if (rememberMatch && (request.method === "POST" || request.method === "DELETE")) {
-        const agent = decodeURIComponent(rememberMatch[1]!) as AgentId;
-        if (!socials || !agentCli.agents().some((item) => item.id === agent)) return apiError("agent_not_found", "That agent doesn't live here", 404);
-        if (request.method === "DELETE") return json({ remembers: socials.forget(agent, decodeURIComponent(rememberMatch[2] ?? "")) });
-        const body = await readJson(request) as { text?: unknown };
-        try { return json({ remembers: socials.remember(agent, typeof body.text === "string" ? body.text : "") }); }
-        catch (error) { return apiError("bad_request", error instanceof Error ? error.message : "Can't remember that", 400); }
-      }
-      // You post too: words and maybe a screenshot.
-      if (url.pathname === "/v1/socials/posts" && request.method === "POST") {
-        if (!socials) return apiError("socials_off", "Agent socials are off", 404);
-        // A shared picture rides in the body as base64, so it gets more room.
-        const body = await readJson(request, 24 * 1024 * 1024) as { text?: unknown; image?: unknown };
-        try {
-          const image = typeof body.image === "string" && body.image ? new Uint8Array(Buffer.from(body.image.replace(/^data:[^,]*,/, ""), "base64")) : null;
-          if (image && image.byteLength > 12 * 1024 * 1024) return apiError("image_too_large", "That picture is too big to share", 413);
-          return json({ post: await socials.share(typeof body.text === "string" ? body.text : "", image) });
-        } catch (error) {
-          return apiError("invalid_post", error instanceof Error ? error.message : String(error), 400);
-        }
-      }
-      const socialMatch = url.pathname.match(/^\/v1\/socials\/([^/]+)\/(like|comments|react)$/);
-      if (socialMatch && request.method === "POST") {
-        if (!socials) return apiError("socials_off", "Agent socials are off", 404);
-        const body = await readJson(request) as { liked?: unknown; text?: unknown; reaction?: unknown };
-        try {
-          const id = decodeURIComponent(socialMatch[1]!);
-          const post = socialMatch[2] === "like" ? socials.like(id, body.liked !== false)
-            : socialMatch[2] === "react" ? socials.react(id, typeof body.reaction === "string" && body.reaction ? body.reaction : null)
-            : await socials.comment(id, typeof body.text === "string" ? body.text : "");
-          return json({ post });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          return apiError(message.startsWith("Post not found") ? "post_not_found" : "invalid_comment", message, message.startsWith("Post not found") ? 404 : 400);
-        }
       }
 
       // Which agents may work, and where (pass 206 A): the agent tools on
@@ -2146,6 +2002,44 @@ export function createDaemonApp(options: {
         return json(response);
       }
 
+      // Today (pass 299 A): the day's record, from what Demesne already keeps.
+      if (request.method === "GET" && url.pathname === "/v1/today") {
+        const now = new Date(), day = url.searchParams.get("day") || dayKey(now), bounds = dayBounds(day);
+        if (!bounds) return apiError("bad_request", "Say the day as YYYY-MM-DD", 400);
+        const today = day === dayKey(now);
+        const turns = store.dayTurns(new Date(bounds.from).toISOString(), new Date(bounds.to).toISOString());
+        const first = store.firstTurnAt(), yesterday = new Date(bounds.from - 12 * 3_600_000);
+        const assistantId = assistantChat.existing();
+        const ids = new Set(turns.map((turn) => turn.sessionId));
+        // Pull requests merged that day, and today every one still open.
+        for (const session of store.listSessions(100, { includeArchived: true })) if (session.prUrl && (today ? !session.archivedAt : Date.parse(session.updatedAt) >= bounds.from)) ids.add(session.id);
+        const sessions = [...ids].flatMap((id) => { const session = store.getSession(id); return session && session.id !== assistantId ? [session] : []; });
+        const rootOf = (session: Session) => worktreeJobs.workspaceOf(session.id) ?? session.workspace?.root ?? null;
+        const projectOf = (root: string | null) => root && root !== plainRoot && !inWorktree(root) ? root.split(/[\\/]/).filter(Boolean).at(-1) ?? null : null;
+        const prs = new Map<string, SessionPullRequest>();
+        await Promise.all(sessions.filter((session) => session.prUrl).slice(0, 40).map(async (session) => {
+          const pr = await pullRequests.get(session.prUrl!, session.workspace?.root ?? null).catch(() => null);
+          if (pr) prs.set(session.id, pr);
+        }));
+        const asks = new Map<string, string>();
+        if (today) for (const session of sessions) {
+          const state = store.getSessionState(session.id), ask = state && waitingAsk(state.pendingPermissions, state.pendingQuestions);
+          if (ask) asks.set(session.id, waitingWords(ask));
+        }
+        const roots = [...new Set(sessions.map(rootOf).filter((root): root is string => Boolean(root) && root !== plainRoot && !inWorktree(root!)))];
+        const lessons = roots.flatMap((root) => readLessons(lessonsFile(root)).filter((lesson) => lesson.day === day).map((lesson) => ({ text: lesson.text, from: projectOf(root) ?? "lesson" })));
+        const memory = [memoryFile("you", undefined, options.memoryHome), ...roots.map((root) => memoryFile("project", root, options.memoryHome))]
+          .flatMap((path) => readMemory(path).filter((line) => line.day === day).map((line) => ({ text: line.text, from: "remembered" })));
+        const record: DayRecord = dayRecord({
+          day, today, before: first && Date.parse(first) < bounds.from ? dayKey(yesterday) : null, ...bounds,
+          chats: sessions.map((session) => ({ id: session.id, title: session.title, project: projectOf(rootOf(session)), root: session.workspace?.root ?? null, archived: Boolean(session.archivedAt) })),
+          turns, pullRequests: prs, asks,
+          routines: routines.list().map((routine) => ({ title: routine.prompt.length > 70 ? `${routine.prompt.slice(0, 69).trimEnd()}…` : routine.prompt, project: projectOf(routine.workspace), runs: routine.runs })),
+          lessons, memory,
+        });
+        return json(record);
+      }
+
       // The chat's cache line, for the context card (cache-line.ts).
       if (request.method === "GET" && path.length === 4 && path[0] === "v1" && path[1] === "sessions" && path[3] === "cache") {
         if (!store.getSession(path[2]!)) return apiError("not_found", "Session not found", 404);
@@ -2497,7 +2391,6 @@ export function createDaemonApp(options: {
       browserHistory.flush();
       for (const timer of awayTimers.values()) clearTimeout(timer);
       clearInterval(routinesTimer);
-      clearInterval(socialsTimer);
       clearInterval(tidyTimer);
       clearInterval(personalIndexTimer);
       personalIndexing.abort();

@@ -26,7 +26,7 @@ function sessionEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string
 export async function fixture(
   processor?: TurnProcessor,
   // `root` and `workspaceName` give screenshots a readable project path.
-  options: { vision?: boolean; trusted?: boolean; root?: string; workspaceName?: string; heartbeatSocket?: string; agentCli?: import("../../../daemon/src/agent-cli.ts").AgentCliOptions; socials?: boolean; images?: { url: string; model: string }; seed?: (dataDir: string) => void; windowCapture?: import("../../../daemon/src/window-capture.ts").WindowCaptureDependencies; browser?: Parameters<typeof import("../../../daemon/src/app.ts").createDaemonApp>[0]["browser"]; signinWhere?: import("../../../daemon/src/browser-signins.ts").SigninWhere } = {},
+  options: { vision?: boolean; trusted?: boolean; root?: string; workspaceName?: string; heartbeatSocket?: string; agentCli?: import("../../../daemon/src/agent-cli.ts").AgentCliOptions; images?: { url: string; model: string }; seed?: (dataDir: string) => void; windowCapture?: import("../../../daemon/src/window-capture.ts").WindowCaptureDependencies; browser?: Parameters<typeof import("../../../daemon/src/app.ts").createDaemonApp>[0]["browser"]; signinWhere?: import("../../../daemon/src/browser-signins.ts").SigninWhere } = {},
 ) {
   if (options.root) mkdirSync(options.root);
   const root = realpathSync(
@@ -59,7 +59,6 @@ export async function fixture(
       // Heartbeat stays off unless a test brings its own stand-in daemon.
       heartbeat: options.heartbeatSocket ? { socket: options.heartbeatSocket } : { enabled: false },
       ...(options.agentCli ? { agentCli: options.agentCli } : { agentCli: { which: () => null } }),
-      ...(options.socials ? { socials: true } : {}),
       ...(options.images ? { images: options.images } : {}),
       ...(options.windowCapture ? { windowCapture: options.windowCapture } : {}),
       ...(options.browser ? { browser: options.browser } : {}),

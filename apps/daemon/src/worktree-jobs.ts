@@ -168,6 +168,11 @@ export class WorktreeJobs {
     return this.fixes.some((fix) => fix.thread && fix.sessionId === sessionId);
   }
 
+  /// The project a thread's chat works on (its worktree is somewhere else).
+  workspaceOf(sessionId: string): string | null {
+    return this.fixes.find((fix) => fix.sessionId === sessionId)?.workspace ?? null;
+  }
+
   /// What a job changed on its branch against where it started, file by
   /// file, so a thread can be read before it is merged. Long files and long
   /// lists are cut; the counts stay whole.

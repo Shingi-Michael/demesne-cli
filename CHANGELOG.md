@@ -6,6 +6,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Added
 
+- **Today is a record of what got done**: what waits on you (approvals, questions and open pull requests, with what each waits for), what merged, what was worked on, what ran on its own and what was learned, across every project. It sits beside Scheduled with how many things wait on you, goes back a day with ‹, copies the day as a note, and makes no model calls ([docs](docs/today.md)).
 - **Say it while you look at the design**: an opened mockup in Foundry has one line at its foot, and typing anywhere writes in it. Your words, the notes you pinned and the sliders you moved go as one message to the chat that made it. The line says the next version is being drawn and what changed when it takes its place, and it is where the model's questions and the yes it needs are asked and answered. Back and Esc go where you came from (the front page or the chat), and a mockup's part numbers show only while you read about them ([docs](docs/foundry.md#say-it-while-you-look-at-it)).
 - **What's new**: after an update the line above your name says so, and opens a page of every change you can see, newest first. **Open** goes to it, **Try it** starts a chat with the words ready, and **Read ↗** opens an article on the idea. A dot marks what you haven't opened yet. It is also in **Settings › General › Updates**.
 - **Steps open in place**: click a finished step in a chat and what it found unfolds under it, such as a file, a search with the matched words marked, a git diff, or what each failing test wanted and got. A step that failed says why on a line under it, without a click.
@@ -48,6 +49,7 @@ Every merge to `main` is a release: it is tagged `vX.Y.Z`, and its GitHub releas
 
 ### Removed
 
+- **The agents' social feed**: their posts, moods, stories, diary, pictures, Friday reel and weekly checkup are gone, with up to 900 small model calls and $10 of pictures a month. The agents keep their faces and chats. **Settings › General › Tell me when** no longer has "An agent answers you on Today".
 - **Claude and Gemini answer only as agents**, through Claude Code and Antigravity. The Anthropic and Google AI Studio API keys, Claude Code's and Antigravity's rows in the model picker, and every Claude or Gemini model a provider lists (OpenRouter, a server of your own, OpenCode) are gone. A chat left on one goes on with the selected model, and a saved key shows under **No longer used** to remove ([docs](docs/claude-and-gemini.md)).
 
 

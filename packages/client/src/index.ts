@@ -12,33 +12,8 @@ export interface BrowserSignins {
   error?: string;
 }
 export interface AgentChoiceView { off: boolean; agents: { id: string; name: string; mode: "every" | "some" | "off"; projects: string[]; runs?: AgentRunsOn }[] }
-/// Agent socials (the daemon's socials.ts): posts, likes and comments.
-export interface SocialComment { id: string; by: string; at: string; text: string; request?: boolean; callback?: string }
-export interface SocialPost { id: string; by: string; at: string; text: string; from: { kind: "work" | "mail" | "moment" | "morning" | "night" | "share" | "milestone"; label: string; sessionId: string; workspace: string | null }; liked: boolean; comments: SocialComment[]; picture?: boolean; reactions?: Record<string, string[]> }
-export interface SocialMood { mood: "calm" | "happy" | "focus" | "stuck" | "sleepy"; strong: boolean; word: string; reasons: Array<{ why: string; p: number; e: number; left: number }> }
-export interface SocialCloseness { agent: string; warmth: number; bond: number; lines: Array<{ why: string; at: string }> }
-export interface SocialRemembered { id: string; text: string; from: "comment" | "you"; at: string }
-export interface SocialProfile { agent: { id: string; name: string; voice: string }; bio: string; since: string | null; week: { work: number; mail: number; pictures: number; comments: number }; friend: string | null; pictures: string[]; weeks?: SocialWeek[]; feeling?: SocialMood; close?: SocialCloseness[]; remembers?: SocialRemembered[]; diary?: Array<{ day: string; text: string; tomorrow: string | null }>; beliefs?: Array<{ text: string; since: string }>; chapters?: SocialChapter[]; wear?: { level: number; word: string; why: string; fails: number } | null; runs?: AgentRunsOn }
-/// An agent's week as a short chapter it wrote on Friday (story arcs, stage 5).
-export interface SocialChapter { week: string; title: string; text: string; shapes: string[]; at: string }
 /// What an agent runs on (pass 143 B): your pick (null: the tool's default), the tool's own default, the line to show, and the choices.
 export interface AgentRunsOn { model: string | null; effort: "low" | "medium" | "high" | null; toolModel: string | null; toolEffort: string | null; label: string; options: Array<{ id: string; label: string; note: string }>; efforts: Array<"low" | "medium" | "high"> | null }
-export interface SocialWeek { week: string; start: string; line: string | null; posts: number; work: number; mail: number; friend: string | null; picture: string | null }
-/// The Friday reel: the week's posts as frames, its numbers, and an opening clip.
-export interface SocialReel { id: string; week: string; at: string; frames: Array<{ postId: string; by: string; text: string; picture: boolean; kind?: "chapter" | "arc" | "post"; title?: string }>; numbers: { posts: number; work: number; mail: number; nights: number; moments: number }; scene: string | null; clip: "making" | "ready" | "none" }
-/// A story: a 24-hour moment from an agent's day, from a real event.
-export interface SocialStory { id: string; by: string; at: string; kind: string; text: string; label: string; mood: "calm" | "happy" | "focus" | "stuck" | "sleepy" | "wave"; sessionId: string }
-/// The weekly checkup of the agents' writing (daemon checkup.ts).
-export interface SocialCheckup {
-  week: string; at: string;
-  lines: { ok: number; later: number; fallback: number; dropped: number };
-  told: { right: number; of: number; by: Record<string, { right: number; of: number }> } | null;
-  gushing: string[] | null;
-  alike: Array<{ a: string; b: string; score: number; before: number | null }>;
-  probes: Record<string, { recalled: number; of: number; abstained: boolean }>;
-  notes: string[];
-}
-export interface SocialsView { posts: SocialPost[]; agents: Array<{ id: string; name: string; voice: string }>; reel?: SocialReel | null; stories?: SocialStory[]; moods?: Record<string, SocialMood>; runs?: Record<string, string> }
 /// Demesne's memory, both halves, with each half's last tidy (pass 291).
 export interface MemoryLineView { text: string; from: string; day: string }
 export interface MemoryTidyView { at: string; changes: { kind: "merged" | "dated" | "dropped"; before: string[]; after?: string; why?: string }[]; putBack?: string }
@@ -400,15 +375,10 @@ export class DemesneClient {
   async heartbeatAgents(): Promise<{ node: string | null; agents: NearbyAgent[] }> { return this.request("/v1/heartbeat/agents"); }
   /// Agent tools installed on this machine, each with its chat in `workspace`.
   async housedAgents(workspace: string): Promise<{ agents: HousedAgent[] }> { return this.request(`/v1/agents?workspace=${encodeURIComponent(workspace)}`); }
-  async socials(): Promise<SocialsView> { return this.request("/v1/socials"); }
-  async likePost(id: string, liked: boolean): Promise<{ post: SocialPost }> { return this.request(`/v1/socials/${encodeURIComponent(id)}/like`, { method: "POST", body: JSON.stringify({ liked }) }); }
-  async socialClip(reelId: string): Promise<{ mimeType: string; data: string }> { return this.request(`/v1/socials/reels/${encodeURIComponent(reelId)}/clip`); }
-  async socialPicture(id: string): Promise<{ mimeType: string; data: string }> { return this.request(`/v1/socials/${encodeURIComponent(id)}/picture`); }
-  async reactToPost(id: string, reaction: string | null): Promise<{ post: SocialPost }> { return this.request(`/v1/socials/${encodeURIComponent(id)}/react`, { method: "POST", body: JSON.stringify({ reaction }) }); }
-  async socialProfile(agent: string): Promise<{ profile: SocialProfile }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}`); }
   /// Pick the model an agent runs on (null: its tool's default), and Codex's thinking level.
-  async setAgentModel(agent: string, model: string | null, effort: string | null): Promise<{ runs: AgentRunsOn }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/model`, { method: "POST", body: JSON.stringify({ model, effort }) }); }
-  async socialRemember(agent: string, text: string): Promise<{ remembers: SocialRemembered[] }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/remember`, { method: "POST", body: JSON.stringify({ text }) }); }
+  /// Today (pass 299 A): the day's record; `day` is YYYY-MM-DD, today when left out.
+  async today(day?: string): Promise<import("@demesne/protocol").DayRecord> { return this.request(`/v1/today${day ? `?day=${encodeURIComponent(day)}` : ""}`); }
+  async setAgentModel(agent: string, model: string | null, effort: string | null): Promise<{ runs: AgentRunsOn }> { return this.request(`/v1/agents/${encodeURIComponent(agent)}/model`, { method: "POST", body: JSON.stringify({ model, effort }) }); }
   /// Drops a line Demesne's memory just kept (the Undo on the memory pill).
   async forgetMemory(where: string | MemoryWhere, scope: "you" | "project" | "lesson", text: string): Promise<{ forgotten: boolean; text?: string; left: string[] }> { return this.request("/v1/memory/forget", { method: "POST", body: JSON.stringify({ ...(typeof where === "string" ? { session: where } : where), scope, text }) }); }
   /// Both halves of memory for a chat or a project folder, each with its last tidy.
@@ -416,12 +386,8 @@ export class DemesneClient {
   async editMemory(where: MemoryWhere, scope: "you" | "project", text: string, to: string): Promise<{ edited: boolean; text?: string }> { return this.request("/v1/memory/edit", { method: "POST", body: JSON.stringify({ ...where, scope, text, to }) }); }
   /// Puts back the half as it was before its last tidy.
   async putBackMemory(where: MemoryWhere, scope: "you" | "project"): Promise<{ putBack: boolean }> { return this.request("/v1/memory/put-back", { method: "POST", body: JSON.stringify({ ...where, scope }) }); }
-  async socialForget(agent: string, id: string): Promise<{ remembers: SocialRemembered[] }> { return this.request(`/v1/socials/agents/${encodeURIComponent(agent)}/remember/${encodeURIComponent(id)}`, { method: "DELETE" }); }
   /// The weekly checkups, newest first.
-  async socialCheckups(): Promise<{ checkups: SocialCheckup[] }> { return this.request("/v1/socials/checkups"); }
   /// Share a line on Today, with a picture (base64) if you like.
-  async sharePost(text: string, image?: string | null): Promise<{ post: SocialPost }> { return this.request("/v1/socials/posts", { method: "POST", body: JSON.stringify({ text, image: image ?? null }) }); }
-  async commentOnPost(id: string, text: string): Promise<{ post: SocialPost }> { return this.request(`/v1/socials/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ text }) }); }
   /// The agent's chat in the project, made the first time.
   async openAgent(agent: string, workspacePath: string): Promise<{ session: { id: string }; address: string | null }> {
     return this.request("/v1/agents/open", { method: "POST", body: JSON.stringify({ agent, workspacePath }) });

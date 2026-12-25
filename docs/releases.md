@@ -33,7 +33,7 @@ CI (`ci.yml`) runs on pull requests only, on GitHub's machines. It no longer run
 
 ## Old releases
 
-Each release removes the older ones once it is published, so the Releases page keeps the newest five (the repository variable `KEEP_RELEASES` changes the number). Their git tags stay, because the next version number is the newest tag plus one and local builds name themselves from tags. Nothing reads an old release: the app updates from the latest one, and a rollback uses the copy kept on the computer. `install.sh --version` can only install a version whose release is still there.
+Each release removes the older ones once it is published, so GitHub keeps the newest five releases and their tags (the repository variable `KEEP_RELEASES` changes the number). A tag goes only after its release does, since removing a release's tag turns the release back into a draft. Nothing needs the old ones: the next version number is the newest tag plus one, local builds name themselves from the nearest tag, the app updates from the latest release, and a rollback uses the copy kept on the computer. `install.sh --version` can only install a version that is still there. A clone made before keeps its old tags until `git fetch --prune --prune-tags`.
 
 ## Setting up the runner on the Mac
 

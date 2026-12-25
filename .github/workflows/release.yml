@@ -370,14 +370,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
-      # Only the newest few releases stay on the Releases page; older ones
-      # pile up with every merge. The updater asks only for releases/latest
-      # (and the newest few when the latest lacks this computer's file),
-      # and rollback uses the app copy kept on the computer, so nothing
-      # reads old releases. Their git tags stay: the next version number is
-      # the newest tag plus one, and local builds name themselves from tags.
+      # Only the newest few releases, and their tags, stay on GitHub; older
+      # ones pile up with every merge. The updater asks only for
+      # releases/latest (and the newest few when the latest lacks this
+      # computer's file), and rollback uses the app copy kept on the
+      # computer, so nothing reads old releases. The next version number is
+      # the newest tag plus one, and local builds name themselves from the
+      # nearest tag (git describe), so the kept newest tags are enough.
       # Set the repository variable KEEP_RELEASES to keep more or fewer.
-      - name: Remove old releases
+      - name: Remove old releases and tags
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -396,6 +397,16 @@ jobs:
             $2 == tag { next }
             $3 == "false" && kept < keep - 1 { kept++; next }
             { print $1 "\t" $2 }' | while IFS=$'\t' read -r id name; do
-            echo "Removing release $name (its tag stays)"
+            echo "Removing release $name"
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || echo "Could not remove $name"
           done
+          # A tag is removed only once its release is gone: deleting the tag
+          # of a release that still exists would turn that release back into
+          # a draft.
+          kept=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          git fetch --quiet --tags origin
+          old_tags=$(git tag -l 'v*' | grep -vxF -e "$TAG" $(printf -- '-e %s ' $kept) || true)
+          if [ -n "$old_tags" ]; then
+            echo "Removing $(echo "$old_tags" | wc -l) old tags"
+            echo "$old_tags" | xargs -n 50 git push --quiet origin --delete || echo "Could not remove some tags"
+          fi
